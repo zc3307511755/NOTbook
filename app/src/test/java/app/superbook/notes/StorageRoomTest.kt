@@ -417,4 +417,27 @@ class StorageRoomTest {
         backup.restore("backup-pass".toCharArray(), dest.readBytes(), emptyMap())
         assertEquals("sig-bytes", File(files.signatures, "custom.png").readText())
     }
+
+    @Test
+    fun restoreDoesNotReplaceNotebookKeyWhenBackupNotebookIsNewer() = runBlocking {
+        val secret = repo.createNotebook("私密")
+        val note = repo.createNote(
+            notebookUuid = secret.uuid,
+            document = NoteDocument(listOf(NoteBlock.Paragraph(text = "本地"))),
+        )
+        repo.encryptNotebook(secret.uuid, "old-pass".toCharArray())
+        val backup = BackupService(repo, files, {}, { null })
+        val dest = File(files.backupDir, "newer-notebook.sbk")
+        backup.createBackup("backup-pass".toCharArray(), dest)
+        assertTrue(repo.removeNotebookEncryption(secret.uuid, "old-pass".toCharArray()))
+        repo.encryptNotebook(secret.uuid, "new-pass".toCharArray())
+        val localNotebook = repo.getNotebook(secret.uuid)!!
+        repo.renameNotebook(secret.uuid, "私密改名")
+        val renamed = repo.getNotebook(secret.uuid)!!
+        repo.upsertNotebookEntity(renamed.copy(updatedAt = 1L))
+        backup.restore("backup-pass".toCharArray(), dest.readBytes(), mapOf(note.uuid to ConflictChoice.KEEP_LOCAL))
+        val after = repo.getNotebook(secret.uuid)!!
+        assertTrue(localNotebook.wrappedDek!!.contentEquals(after.wrappedDek!!))
+        assertEquals("本地", repo.decodeDocument(repo.getNote(note.uuid)!!).plainText())
+    }
 }

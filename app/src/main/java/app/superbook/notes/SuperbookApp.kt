@@ -15,6 +15,12 @@ class SuperbookApp : Application() {
     @Volatile
     var lastBackgroundAt: Long = 0L
 
+    @Volatile
+    var lockEnabledCached: Boolean = false
+
+    @Volatile
+    var lockTimeoutMinutesCached: Int = 1
+
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)

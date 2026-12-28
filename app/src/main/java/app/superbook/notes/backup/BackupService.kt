@@ -115,6 +115,10 @@ class BackupService(
         payload.notebooks.forEach { remote ->
             val local = repo.getNotebook(remote.uuid)
             if (local != null && local.updatedAt > remote.updatedAt) return@forEach
+            if (local != null && local.encrypted && remote.encrypted) {
+                val localWrapped = local.wrappedDek?.let { Base64.getEncoder().encodeToString(it) }
+                if (localWrapped != remote.wrappedDekB64) return@forEach
+            }
             repo.upsertNotebookEntity(remote.toEntity())
         }
         val localNotes = repo.allNotes().associateBy { it.uuid }

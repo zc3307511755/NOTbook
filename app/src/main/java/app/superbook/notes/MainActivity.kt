@@ -66,10 +66,18 @@ class MainActivity : ComponentActivity() {
         val app = application as SuperbookApp
         val leftAt = app.lastBackgroundAt
         if (leftAt <= 0L) return
+        if (app.lockEnabledCached) {
+            val timeoutMs = app.lockTimeoutMinutesCached * 60_000L
+            if (System.currentTimeMillis() - leftAt >= timeoutMs) {
+                app.container.session.lockApp()
+                app.container.files.clearSensitiveCache()
+                app.container.refreshWidgets()
+            }
+        }
         lifecycleScope.launch {
             if (!app.container.settings.lockEnabled()) return@launch
             val timeoutMs = app.container.settings.current().lockTimeoutMinutes * 60_000L
-            if (System.currentTimeMillis() - leftAt >= timeoutMs) {
+            if (System.currentTimeMillis() - leftAt >= timeoutMs && app.container.session.appUnlocked) {
                 app.container.session.lockApp()
                 app.container.files.clearSensitiveCache()
                 app.container.refreshWidgets()

@@ -18,6 +18,7 @@ class CountdownWidgetReceiver : AppWidgetProvider() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val app = context.applicationContext as SuperbookApp
+                val appLocked = app.container.settings.lockEnabled() && !app.container.session.appUnlocked
                 val now = System.currentTimeMillis()
                 val all = app.container.repo.allCountdowns()
                 fun nextAt(item: app.superbook.notes.data.db.CountdownEntity): Long {
@@ -32,7 +33,11 @@ class CountdownWidgetReceiver : AppWidgetProvider() {
                     ?: all.maxByOrNull { nextAt(it) }
                 appWidgetIds.forEach { id ->
                     val views = RemoteViews(context.packageName, R.layout.widget_countdown)
-                    if (item == null) {
+                    if (appLocked) {
+                        views.setTextViewText(R.id.widget_countdown_title, "已锁定")
+                        views.setTextViewText(R.id.widget_countdown_days, "—")
+                        views.setTextViewText(R.id.widget_countdown_sub, "打开应用解锁")
+                    } else if (item == null) {
                         views.setTextViewText(R.id.widget_countdown_title, "倒数日")
                         views.setTextViewText(R.id.widget_countdown_days, "—")
                         views.setTextViewText(R.id.widget_countdown_sub, "打开应用添加")
@@ -49,7 +54,10 @@ class CountdownWidgetReceiver : AppWidgetProvider() {
                             },
                         )
                     }
-                    views.setOnClickPendingIntent(R.id.widget_countdown_root, openCountdown(context, item?.uuid))
+                    views.setOnClickPendingIntent(
+                        R.id.widget_countdown_root,
+                        openCountdown(context, if (appLocked) null else item?.uuid),
+                    )
                     appWidgetManager.updateAppWidget(id, views)
                 }
             } finally {

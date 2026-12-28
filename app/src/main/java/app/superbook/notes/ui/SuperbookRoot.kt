@@ -65,6 +65,11 @@ data class LaunchRequest(val token: Long, val intent: Intent?)
 fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
     val settings by container.settings.settings.collectAsState(initial = AppSettings())
     val sessionRev by container.session.revision.collectAsState()
+    val superbookApp = androidx.compose.ui.platform.LocalContext.current.applicationContext as app.superbook.notes.SuperbookApp
+    androidx.compose.runtime.LaunchedEffect(settings.lockEnabled, settings.lockTimeoutMinutes) {
+        superbookApp.lockEnabledCached = settings.lockEnabled
+        superbookApp.lockTimeoutMinutesCached = settings.lockTimeoutMinutes
+    }
     val scope = rememberCoroutineScope()
     var gateReady by remember { mutableStateOf(false) }
     var locked by remember { mutableStateOf(false) }
@@ -80,8 +85,8 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
         gateReady = true
     }
 
-    LaunchedEffect(gateReady, launchRequest.token) {
-        if (!gateReady || launchRequest.token == 0L) return@LaunchedEffect
+    LaunchedEffect(gateReady, launchRequest.token, locked) {
+        if (!gateReady || locked || launchRequest.token == 0L) return@LaunchedEffect
         val startIntent = launchRequest.intent ?: return@LaunchedEffect
         val host = startIntent.data?.host
         val segment = startIntent.data?.pathSegments?.getOrNull(0)
