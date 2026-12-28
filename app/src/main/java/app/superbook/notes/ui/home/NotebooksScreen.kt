@@ -145,6 +145,10 @@ fun NotebookNotesScreen(
     onNew: () -> Unit,
 ) {
     val notes by container.repo.notesInNotebook(notebookId).collectAsState(initial = emptyList())
+    var previews by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    androidx.compose.runtime.LaunchedEffect(notes) {
+        previews = notes.associate { note -> note.uuid to notePreview(container, note) }
+    }
     val notebooks by container.repo.notebooks().collectAsState(initial = emptyList())
     val notebook = notebooks.firstOrNull { it.uuid == notebookId }
     val sessionRev by container.session.revision.collectAsState()
@@ -208,7 +212,7 @@ fun NotebookNotesScreen(
         }
         LazyColumn(Modifier.padding(padding), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(notes.filter { it.deletedAt == null }, key = { it.uuid }) { note ->
-                NoteCard(note, notebook?.name, container.repo.displayTitle(note), onOpen)
+                NoteCard(note, notebook?.name, container.repo.displayTitle(note), onOpen, previews[note.uuid])
             }
         }
     }

@@ -26,6 +26,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import app.superbook.notes.AppContainer
 import app.superbook.notes.domain.Limits
 import kotlinx.coroutines.launch
@@ -58,6 +61,13 @@ fun TrashScreen(container: AppContainer, onBack: () -> Unit) {
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp)) {
                             Text(container.repo.displayTitle(note), style = MaterialTheme.typography.titleMedium)
+                            note.deletedAt?.let { deletedAt ->
+                                Text(
+                                    "删除于 " + SimpleDateFormat("M月d日 HH:mm", Locale.CHINA).format(Date(deletedAt)),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                             Row {
                                 TextButton(onClick = { scope.launch { container.restoreNote(note.uuid) } }) { Text("恢复") }
                                 TextButton(onClick = { confirmId = note.uuid }) { Text("彻底删除") }
