@@ -28,7 +28,10 @@ class BackupService(
         val countdowns = repo.allCountdowns()
         val fileMap = mutableMapOf<String, ByteArray>()
         val backupAttachments = attachments.map { att ->
-            val bytes = files.fileFor(att.relativePath).takeIf { it.exists() }?.readBytes() ?: ByteArray(0)
+            val file = files.fileFor(att.relativePath)
+            if (!file.exists()) error("附件缺失，备份已停止：${att.relativePath}")
+            val bytes = file.readBytes()
+            if (att.sizeBytes > 0 && bytes.isEmpty()) error("附件是空的，备份已停止：${att.relativePath}")
             val entry = att.relativePath
             fileMap[entry] = bytes
             BackupAttachment(

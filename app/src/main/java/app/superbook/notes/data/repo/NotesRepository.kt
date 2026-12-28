@@ -300,13 +300,24 @@ class NotesRepository(
 
     suspend fun encryptNotebook(uuid: String, password: CharArray) {
         val item = db.notebooks().get(uuid) ?: return
+        if (item.encrypted) error("笔记本已经加密")
+        val notes = db.notes().all().filter { it.notebookUuid == uuid }
+        val decoded = notes.map { note ->
+            val doc = if (note.encrypted) {
+                val key = note.notebookUuid?.let { session.notebookKey(it) } ?: error("请先解锁笔记本")
+                val plain = CryptoEngine.decrypt(android.util.Base64.decode(note.bodyJson, android.util.Base64.NO_WRAP), key)
+                NoteDocument.parse(plain.decodeToString())
+            } else {
+                NoteDocument.parse(note.bodyJson)
+            }
+            note to doc
+        }
         val salt = CryptoEngine.newSalt()
         val kek = CryptoEngine.deriveKey(password, salt)
         val dekRaw = CryptoEngine.newDek()
         val dek = CryptoEngine.aesKey(dekRaw)
         val wrapped = CryptoEngine.wrapKey(dekRaw, kek)
-        db.notes().all().filter { it.notebookUuid == uuid }.forEach { note ->
-            val doc = if (note.encrypted) decodeDocument(note) else NoteDocument.parse(note.bodyJson)
+        decoded.forEach { (note, doc) ->
             val bodyCipher = CryptoEngine.encrypt(NoteDocument.stringify(doc).encodeToByteArray(), dek)
             val titleCipher = CryptoEngine.encrypt(doc.titleFromFirstLine().encodeToByteArray(), dek)
             db.notes().upsert(
@@ -352,8 +363,16 @@ class NotesRepository(
     suspend fun removeNotebookEncryption(uuid: String, password: CharArray): Boolean {
         if (!unlockNotebook(uuid, password)) return false
         val key = session.notebookKey(uuid) ?: return false
-        db.notes().all().filter { it.notebookUuid == uuid }.forEach { note ->
-            val doc = decodeDocument(note)
+        val decoded = db.notes().all().filter { it.notebookUuid == uuid }.map { note ->
+            val doc = if (!note.encrypted) {
+                NoteDocument.parse(note.bodyJson)
+            } else {
+                val plain = CryptoEngine.decrypt(android.util.Base64.decode(note.bodyJson, android.util.Base64.NO_WRAP), key)
+                NoteDocument.parse(plain.decodeToString())
+            }
+            note to doc
+        }
+        decoded.forEach { (note, doc) ->
             db.notes().upsert(
                 note.copy(
                     title = doc.titleFromFirstLine(),

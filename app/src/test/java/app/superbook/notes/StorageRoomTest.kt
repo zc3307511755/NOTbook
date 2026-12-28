@@ -173,6 +173,41 @@ class StorageRoomTest {
     }
 
     @Test
+    fun encryptingLockedNotebookDoesNotWipeNotes() = runBlocking {
+        val notebook = repo.createNotebook("私密")
+        val note = repo.createNote(
+            notebookUuid = notebook.uuid,
+            document = NoteDocument(listOf(NoteBlock.Paragraph(text = "不能被清空"))),
+        )
+        repo.encryptNotebook(notebook.uuid, "secret-pass".toCharArray())
+        val before = repo.getNote(note.uuid)!!.bodyJson
+        repo.session.lockNotebook(notebook.uuid)
+        try {
+            repo.encryptNotebook(notebook.uuid, "another-pass".toCharArray())
+            fail("already encrypted notebook should be refused")
+        } catch (e: IllegalStateException) {
+            assertTrue(e.message!!.contains("加密"))
+        }
+        assertEquals(before, repo.getNote(note.uuid)!!.bodyJson)
+        assertTrue(repo.unlockNotebook(notebook.uuid, "secret-pass".toCharArray()))
+        assertEquals("不能被清空", repo.decodeDocument(repo.getNote(note.uuid)!!).plainText())
+    }
+
+    @Test
+    fun backupStopsWhenAttachmentFileIsMissing() = runBlocking {
+        val note = repo.createNote(document = NoteDocument(listOf(NoteBlock.Paragraph(text = "有附件"))))
+        val att = repo.addAttachment(note.uuid, AttachmentKind.IMAGE, "jpg", "image/jpeg", "pic".encodeToByteArray())
+        files.delete(att.relativePath)
+        val backup = BackupService(repo, files, {}, { null })
+        try {
+            backup.createBackup("backup-pass".toCharArray(), File(files.backupDir, "missing.sbk"))
+            fail("missing attachment should stop backup")
+        } catch (e: IllegalStateException) {
+            assertTrue(e.message!!.contains("附件"))
+        }
+    }
+
+    @Test
     fun restoreWithoutChoiceKeepsLocalNote() = runBlocking {
         val note = repo.createNote(document = NoteDocument(listOf(NoteBlock.Paragraph(text = "备份里的"))))
         val backup = BackupService(repo, files, {}, { null })
