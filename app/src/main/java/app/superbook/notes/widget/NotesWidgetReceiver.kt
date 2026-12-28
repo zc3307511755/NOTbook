@@ -17,10 +17,14 @@ class NotesWidgetReceiver : AppWidgetProvider() {
             try {
                 val app = context.applicationContext as SuperbookApp
                 val appLocked = app.container.settings.lockEnabled() && !app.container.session.appUnlocked
+                val notebooks = app.container.repo.allNotebooks().associateBy { it.uuid }
                 val notes = app.container.repo.allNotes()
                     .filter { it.deletedAt == null }
                     .filter { note ->
-                        if (!note.encrypted) true
+                        val notebook = note.notebookUuid?.let { notebooks[it] }
+                        if (notebook?.deletedAt != null) return@filter false
+                        val lockedNotebook = notebook?.encrypted == true || note.encrypted
+                        if (!lockedNotebook) true
                         else !appLocked && note.notebookUuid?.let { app.container.session.isNotebookUnlocked(it) } == true
                     }
                     .sortedByDescending { it.updatedAt }
@@ -40,6 +44,9 @@ class NotesWidgetReceiver : AppWidgetProvider() {
                         views.setTextViewText(R.id.widget_notes_line1, "还没有笔记")
                         views.setTextViewText(R.id.widget_notes_line2, "")
                         views.setTextViewText(R.id.widget_notes_line3, "")
+                        lines.forEach { viewId ->
+                            views.setOnClickPendingIntent(viewId, openApp(context, id))
+                        }
                     } else {
                         lines.forEachIndexed { index, viewId ->
                             val note = notes.getOrNull(index)

@@ -52,6 +52,16 @@ class DomainLogicTest {
     }
 
     @Test
+    fun repeatingReminderWithLeadAdvancesPastCurrentFire() {
+        val eventAt = 1_000_000L
+        val lead = 15
+        val fireAt = ReminderMath.fireAt(eventAt, lead)
+        val next = ReminderMath.nextEventToFire(eventAt, lead, RepeatRules.DAILY, fireAt)
+        assertTrue(next != null && next > eventAt)
+        assertEquals(null, ReminderMath.nextEventToFire(eventAt, lead, RepeatRules.NONE, fireAt))
+    }
+
+    @Test
     fun trashExpiresAfterThirtyDays() {
         val deleted = 1_000_000L
         assertFalse(TrashPolicy.isExpired(deleted, deleted + 29 * 86_400_000L))

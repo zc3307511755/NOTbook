@@ -10,7 +10,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -26,26 +25,36 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.superbook.notes.AppContainer
 import app.superbook.notes.data.db.NoteEntity
+import app.superbook.notes.ui.components.SearchBarField
 import app.superbook.notes.ui.home.NoteCard
 import kotlinx.coroutines.delay
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.animation.ExperimentalSharedTransitionApi::class)
 @Composable
 fun SearchScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String, String) -> Unit) {
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<NoteEntity>>(emptyList()) }
     var searched by remember { mutableStateOf(false) }
+    var searching by remember { mutableStateOf(false) }
     var snippets by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     val notebooks by container.repo.notebooks().collectAsState(initial = emptyList())
     val names = notebooks.associate { it.uuid to it.name }
     LaunchedEffect(query) {
         searched = false
+        if (query.isBlank()) {
+            results = emptyList()
+            snippets = emptyMap()
+            searching = false
+            return@LaunchedEffect
+        }
+        searching = true
         delay(200)
         results = container.repo.search(query)
         snippets = results.associate { note ->
             val body = runCatching { container.repo.decodeDocument(note).plainText() }.getOrDefault("")
             note.uuid to body.replace('\n', ' ').trim().take(80)
         }
+        searching = false
         searched = true
     }
     Scaffold(
@@ -57,16 +66,20 @@ fun SearchScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String, S
         }
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
-            OutlinedTextField(
+            SearchBarField(
                 value = query,
                 onValueChange = { query = it },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("标题、正文或笔记本") },
-                singleLine = true,
+                placeholder = "标题、正文或笔记本",
             )
             if (query.isBlank()) {
                 Text(
                     "输入标题、正文或笔记本名称",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 24.dp),
+                )
+            } else if (searching) {
+                Text(
+                    "正在搜索…",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 24.dp),
                 )

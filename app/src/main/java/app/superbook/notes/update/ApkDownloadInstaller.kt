@@ -54,8 +54,14 @@ class ApkDownloadInstaller(private val context: Context) {
                 throw IllegalStateException("下载的文件不是有效的安装包")
             }
             val archive = context.packageManager.getPackageArchiveInfo(file.absolutePath, 0)
-            if (archive?.packageName != context.packageName) {
+            if (archive == null || archive.packageName != context.packageName) {
                 throw IllegalStateException("下载的安装包不是 Superbook")
+            }
+            val installed = context.packageManager.getPackageInfo(context.packageName, 0)
+            val downloadedCode = if (Build.VERSION.SDK_INT >= 28) archive.longVersionCode else archive.versionCode.toLong()
+            val currentCode = if (Build.VERSION.SDK_INT >= 28) installed.longVersionCode else installed.versionCode.toLong()
+            if (downloadedCode <= currentCode) {
+                throw IllegalStateException("下载的安装包不是更新的版本")
             }
             file
         } catch (t: Throwable) {

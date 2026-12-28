@@ -35,6 +35,7 @@ data class EditorState(
     val note: NoteEntity? = null,
     val document: NoteDocument = NoteDocument.empty(),
     val paperId: String = "sand",
+    val backgroundPath: String? = null,
     val notebookUuid: String? = null,
     val saving: Boolean = false,
     val savedAt: Long? = null,
@@ -82,7 +83,13 @@ class EditorViewModel(
             }
         }
         val doc = container.repo.decodeDocument(note)
-        val loaded = EditorState(note = note, document = doc, paperId = note.paperId, notebookUuid = note.notebookUuid)
+        val loaded = EditorState(
+            note = note,
+            document = doc,
+            paperId = note.paperId,
+            backgroundPath = note.backgroundPath,
+            notebookUuid = note.notebookUuid,
+        )
         savedFingerprint = fingerprint(loaded)
         _state.value = loaded
     }
@@ -128,8 +135,42 @@ class EditorViewModel(
     }
 
     fun setPaper(id: String) {
-        _state.value = _state.value.copy(paperId = id)
-        scheduleSave()
+        if (_state.value.locked || _state.value.missing) return
+        saveScope.launch {
+            flush()
+            runCatching { container.repo.setNotePaper(noteId, id) }
+                .onSuccess { note ->
+                    _state.value = _state.value.copy(note = note, paperId = id, backgroundPath = null)
+                    savedFingerprint = fingerprint(_state.value)
+                }
+                .onFailure { _state.value = _state.value.copy(message = it.message ?: "无法更换纸张") }
+        }
+    }
+
+    fun setBackgroundPhoto(bytes: ByteArray) {
+        if (_state.value.locked || _state.value.missing) return
+        saveScope.launch {
+            flush()
+            runCatching { container.repo.setNoteBackground(noteId, bytes) }
+                .onSuccess { note ->
+                    _state.value = _state.value.copy(note = note, backgroundPath = note.backgroundPath)
+                    savedFingerprint = fingerprint(_state.value)
+                }
+                .onFailure { _state.value = _state.value.copy(message = it.message ?: "无法设置背景") }
+        }
+    }
+
+    fun clearBackgroundPhoto() {
+        if (_state.value.locked || _state.value.missing) return
+        saveScope.launch {
+            flush()
+            runCatching { container.repo.clearNoteBackground(noteId) }
+                .onSuccess { note ->
+                    _state.value = _state.value.copy(note = note, backgroundPath = null)
+                    savedFingerprint = fingerprint(_state.value)
+                }
+                .onFailure { _state.value = _state.value.copy(message = it.message ?: "无法去掉背景") }
+        }
     }
 
     fun setNotebook(uuid: String?) {
@@ -331,6 +372,14 @@ class EditorViewModel(
         }
     }
 
+    fun persistLeavingBlocking(audio: ByteArray?) {
+        saveJob?.cancel()
+        runBlocking {
+            if (audio != null) addAttachmentNow(AttachmentKind.AUDIO, "m4a", "audio/mp4", audio)
+            flush()
+        }
+    }
+
     fun flushBlocking() {
         runBlocking { flush() }
     }
@@ -406,7 +455,7 @@ class EditorViewModel(
     }
 
     private fun fingerprint(state: EditorState): String {
-        return "${state.notebookUuid}|${state.paperId}|${NoteDocument.stringify(state.document)}"
+        return "${state.notebookUuid}|${state.paperId}|${state.backgroundPath}|${NoteDocument.stringify(state.document)}"
     }
 
     companion object {

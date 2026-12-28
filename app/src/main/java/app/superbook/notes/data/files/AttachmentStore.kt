@@ -13,6 +13,7 @@ class AttachmentStore(private val context: Context) {
     val papers: File = File(context.filesDir, "papers").apply { mkdirs() }
     val signatures: File = File(context.filesDir, "signatures").apply { mkdirs() }
     val countdownBg: File = File(context.filesDir, "countdown").apply { mkdirs() }
+    val noteBackgrounds: File = File(context.filesDir, "note-backgrounds").apply { mkdirs() }
     val shareDir: File = File(context.cacheDir, "share").apply { mkdirs() }
     val backupDir: File = File(context.filesDir, "backups").apply { mkdirs() }
     val migrationDir: File = File(context.cacheDir, "migration").apply { mkdirs() }
@@ -135,6 +136,48 @@ class AttachmentStore(private val context: Context) {
 
     fun deleteNoteDir(noteUuid: String) {
         File(root, noteUuid).deleteRecursively()
+    }
+
+    fun noteBackgroundFile(noteUuid: String, encrypted: Boolean): File {
+        val name = if (encrypted) "$noteUuid.jpg.sbx" else "$noteUuid.jpg"
+        return File(noteBackgrounds, name)
+    }
+
+    fun writeNoteBackground(noteUuid: String, bytes: ByteArray, encryptKey: SecretKey?): String {
+        val encrypted = encryptKey != null
+        noteBackgroundFile(noteUuid, true).delete()
+        noteBackgroundFile(noteUuid, false).delete()
+        val dest = noteBackgroundFile(noteUuid, encrypted)
+        dest.writeBytes(if (encryptKey != null) CryptoEngine.encrypt(bytes, encryptKey) else bytes)
+        return dest.absolutePath
+    }
+
+    fun readNoteBackground(path: String, decryptKey: SecretKey?): ByteArray {
+        val file = File(path)
+        val raw = file.readBytes()
+        return if (path.endsWith(".sbx")) {
+            CryptoEngine.decrypt(raw, decryptKey ?: error("请先解锁笔记本"))
+        } else {
+            raw
+        }
+    }
+
+    fun readableNoteBackground(path: String, decryptKey: SecretKey?, cacheName: String): File {
+        val src = File(path)
+        if (!path.endsWith(".sbx")) return src
+        val key = decryptKey ?: error("请先解锁笔记本")
+        val cache = File(context.cacheDir, "plain/$cacheName").apply { parentFile?.mkdirs() }
+        cache.writeBytes(CryptoEngine.decrypt(src.readBytes(), key))
+        return cache
+    }
+
+    fun deleteNoteBackground(noteUuid: String, path: String?) {
+        path?.let { stored ->
+            val file = File(stored)
+            if (file.absolutePath.startsWith(noteBackgrounds.absolutePath)) file.delete()
+        }
+        noteBackgroundFile(noteUuid, true).delete()
+        noteBackgroundFile(noteUuid, false).delete()
     }
 
     fun copyAllTo(target: File) {

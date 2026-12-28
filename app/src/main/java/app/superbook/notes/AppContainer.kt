@@ -23,6 +23,7 @@ class AppContainer(context: Context) {
         files = files,
         dbRestore = { db.restoreTxns().upsert(it) },
         dbRestoreGet = { db.restoreTxns().get(it) },
+        inTransaction = { block -> repo.inTransaction(block) },
     )
 
     init {

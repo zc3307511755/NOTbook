@@ -65,6 +65,9 @@ object Papers {
         "mist" to "青雾",
         "plain" to "素白",
         "night" to "夜纸",
+        "rose" to "浅玫瑰",
+        "sky" to "晴空",
+        "leaf" to "竹青",
     )
 
     fun background(id: String, dark: Boolean): Color = when (id) {
@@ -72,6 +75,9 @@ object Papers {
         "mist" -> if (dark) Color(0xFF141A1C) else Color(0xFFEEF4F3)
         "plain" -> if (dark) Color(0xFF1C1C1E) else Color(0xFFFFFEFE)
         "night" -> Color(0xFF121214)
+        "rose" -> if (dark) Color(0xFF1C1416) else Color(0xFFFBF1F2)
+        "sky" -> if (dark) Color(0xFF12161C) else Color(0xFFEFF5FB)
+        "leaf" -> if (dark) Color(0xFF121814) else Color(0xFFF1F7F1)
         else -> if (dark) Color(0xFF1A1814) else Color(0xFFFAF8F4)
     }
 }

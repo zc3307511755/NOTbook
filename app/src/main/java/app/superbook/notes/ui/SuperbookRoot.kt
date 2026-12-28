@@ -2,9 +2,12 @@ package app.superbook.notes.ui
 
 import android.content.Intent
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import app.superbook.notes.ui.components.pressFeedback
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -60,7 +63,7 @@ import kotlinx.coroutines.launch
 
 data class LaunchRequest(val token: Long, val intent: Intent?)
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
 @Composable
 fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
     val settings by container.settings.settings.collectAsState(initial = AppSettings())
@@ -117,8 +120,11 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
     if (gateReady) {
+    SharedTransitionLayout {
+    val sharedScope = this
     NavHost(navController = nav, startDestination = "home") {
         composable("home") {
+            val homeVisibility = this
             HomeScaffold(
                 settings = settings,
                 requestedTab = requestedTab,
@@ -131,7 +137,13 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
                     }
                 },
                 timeline = {
-                    TimelineScreen(container) { nav.navigate("editor/$it") }
+                    TimelineScreen(
+                        container = container,
+                        onOpen = { nav.navigate("editor/$it") },
+                        onSearch = { nav.navigate("search") },
+                        sharedTransitionScope = sharedScope,
+                        animatedVisibilityScope = homeVisibility,
+                    )
                 },
                 notebooks = {
                     NotebooksScreen(container, onOpenNotebook = { nav.navigate("notebook/$it") })
@@ -192,8 +204,11 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
                 startMode = entry.arguments?.getString("mode").orEmpty(),
                 startQuery = entry.arguments?.getString("q").orEmpty(),
                 onBack = { nav.popBackStack() },
+                sharedTransitionScope = sharedScope,
+                animatedVisibilityScope = this,
             )
         }
+    }
     }
     if (locked) {
         BackHandler { }
@@ -275,9 +290,13 @@ private fun HomeScaffold(
         },
         floatingActionButton = {
             if (tab != "countdown") {
+                val fabInteraction = remember { MutableInteractionSource() }
                 FloatingActionButton(
                     onClick = onNew,
-                    modifier = Modifier.semantics { contentDescription = "新建笔记" },
+                    modifier = Modifier
+                        .semantics { contentDescription = "新建笔记" }
+                        .pressFeedback(fabInteraction),
+                    interactionSource = fabInteraction,
                     containerColor = MaterialTheme.colorScheme.primary,
                 ) {
                     IconCompose(tint = MaterialTheme.colorScheme.onPrimary)

@@ -29,6 +29,7 @@ data class NoteEntity(
     val revision: Long,
     val deviceId: String,
     val dirty: Boolean,
+    val backgroundPath: String? = null,
 )
 
 @Entity(tableName = "notebooks")
