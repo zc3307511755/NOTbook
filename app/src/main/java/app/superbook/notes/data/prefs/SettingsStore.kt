@@ -92,6 +92,10 @@ class SettingsStore(private val context: Context) {
     }
     suspend fun setDefaultPaper(id: String) = context.dataStore.edit { it[Keys.paper] = id }
     suspend fun setSeeded() = context.dataStore.edit { it[Keys.seeded] = true }
+    suspend fun setLockTimeout(minutes: Int) = context.dataStore.edit {
+        it[Keys.lockTimeout] = minutes.coerceIn(0, 24 * 60)
+    }
+
     suspend fun setDailyReminder(enabled: Boolean, hour: Int, minute: Int) = context.dataStore.edit {
         it[Keys.dailyEnabled] = enabled
         it[Keys.dailyHour] = hour

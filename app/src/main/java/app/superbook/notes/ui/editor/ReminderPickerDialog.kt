@@ -41,6 +41,7 @@ fun ReminderPickerDialog(
     initialRepeat: String = RepeatRules.NONE,
     onDismiss: () -> Unit,
     onSave: (Long, Int, String) -> Unit,
+    onClear: (() -> Unit)? = null,
 ) {
     val initial = remember {
         Calendar.getInstance().apply {
@@ -70,7 +71,11 @@ fun ReminderPickerDialog(
                 Text("提前量")
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(0, 5, 15, 30, 60, 1440).forEach { m ->
-                        FilterChip(selected = lead == m, onClick = { lead = m }, label = { Text(if (m == 1440) "1天" else "${m}分") })
+                        FilterChip(
+                            selected = lead == m,
+                            onClick = { lead = m },
+                            label = { Text(if (m == 0) "准时" else if (m == 1440) "1天" else "${m}分钟") },
+                        )
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -89,7 +94,14 @@ fun ReminderPickerDialog(
             }
         },
         confirmButton = { TextButton(onClick = { onSave(eventAt, lead, repeat) }) { Text("保存") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+        dismissButton = {
+            Row {
+                if (onClear != null) {
+                    TextButton(onClick = onClear) { Text("取消提醒") }
+                }
+                TextButton(onClick = onDismiss) { Text("关闭") }
+            }
+        },
     )
 
     if (showDate) {

@@ -4,7 +4,9 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import app.superbook.notes.data.db.ReminderEntity
 import app.superbook.notes.data.repo.NotesRepository
 import app.superbook.notes.data.repo.ReminderTypes
@@ -17,7 +19,24 @@ class ReminderScheduler(
     private val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
 
     suspend fun rescheduleAll() {
-        repo.enabledReminders().forEach { schedule(it) }
+        repo.allReminders().forEach { reminder ->
+            if (reminder.enabled) schedule(reminder) else cancel(reminder.requestCode)
+        }
+    }
+
+    fun exactAlarmsAllowed(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            alarmManager.canScheduleExactAlarms()
+        } else {
+            true
+        }
+    }
+
+    fun exactAlarmSettingsIntent(): Intent? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
+        return Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+            data = Uri.parse("package:${context.packageName}")
+        }
     }
 
     fun schedule(reminder: ReminderEntity) {

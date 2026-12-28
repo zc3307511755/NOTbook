@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -16,6 +17,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -25,14 +27,21 @@ import androidx.compose.ui.unit.dp
 import app.superbook.notes.AppContainer
 import app.superbook.notes.data.db.NoteEntity
 import app.superbook.notes.ui.home.NoteCard
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SearchScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String) -> Unit) {
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<NoteEntity>>(emptyList()) }
+    var searched by remember { mutableStateOf(false) }
+    val notebooks by container.repo.notebooks().collectAsState(initial = emptyList())
+    val names = notebooks.associate { it.uuid to it.name }
     LaunchedEffect(query) {
+        searched = false
+        delay(200)
         results = container.repo.search(query)
+        searched = true
     }
     Scaffold(
         topBar = {
@@ -50,9 +59,22 @@ fun SearchScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String) -
                 label = { Text("标题、正文或笔记本") },
                 singleLine = true,
             )
+            if (query.isBlank()) {
+                Text(
+                    "输入标题、正文或笔记本名称",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 24.dp),
+                )
+            } else if (searched && results.isEmpty()) {
+                Text(
+                    "没有找到「$query」",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 24.dp),
+                )
+            }
             LazyColumn(contentPadding = PaddingValues(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(results, key = { it.uuid }) { note ->
-                    NoteCard(note, null, container.repo.displayTitle(note), onOpen)
+                    NoteCard(note, names[note.notebookUuid], container.repo.displayTitle(note), onOpen)
                 }
             }
         }

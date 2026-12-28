@@ -10,7 +10,7 @@ object UpdateReleaseParser {
         if (release == null) return UpdateCheckResult.NoPublishedRelease
         if (release.draft || release.prerelease) return UpdateCheckResult.NoPublishedRelease
         val apk = pickApkAsset(release.assets)
-            ?: return UpdateCheckResult.UpToDate
+            ?: return UpdateCheckResult.Error("这个版本没有可安装的 APK")
         val versionName = normalizeTag(release.tagName).ifBlank { normalizeTag(release.name) }
         if (versionName.isBlank()) return UpdateCheckResult.Error("无法识别发布版本号")
         val remoteCode = parseVersionCode(release.body)
@@ -43,6 +43,14 @@ object UpdateReleaseParser {
     fun parseVersionCode(body: String?): Int? {
         val match = body?.let { versionCodePattern.find(it) } ?: return null
         return match.groupValues.getOrNull(1)?.toIntOrNull()
+    }
+
+    fun hasZipMagic(header: ByteArray): Boolean {
+        return header.size >= 4 &&
+            header[0] == 'P'.code.toByte() &&
+            header[1] == 'K'.code.toByte() &&
+            header[2] == 3.toByte() &&
+            header[3] == 4.toByte()
     }
 
     fun compareSemver(a: String, b: String): Int {

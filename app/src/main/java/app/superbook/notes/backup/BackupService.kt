@@ -96,16 +96,22 @@ class BackupService(
                 choice == ConflictChoice.KEEP_LOCAL -> Unit
                 choice == ConflictChoice.IMPORT_COPY -> {
                     val copyId = UUID.randomUUID().toString()
-                    repo.upsertNoteEntity(remote.toEntity().copy(uuid = copyId, title = remote.title + "（导入）"))
-                    payload.attachments.filter { it.noteUuid == remote.uuid }.forEach { att ->
-                        val newAttId = UUID.randomUUID().toString()
-                        val bytes = fileMap[att.zipEntry] ?: return@forEach
-                        val newPath = "$copyId/${newAttId}-${att.relativePath.substringAfterLast('/')}"
-                        files.fileFor(newPath).apply { parentFile?.mkdirs() }.writeBytes(bytes)
-                        repo.upsertAttachmentEntity(
-                            att.toEntity().copy(uuid = newAttId, noteUuid = copyId, relativePath = newPath)
-                        )
+                    val idMap = linkedMapOf<String, String>()
+                    if (!remote.encrypted) {
+                        payload.attachments.filter { it.noteUuid == remote.uuid }.forEach { att ->
+                            val bytes = fileMap[att.zipEntry] ?: return@forEach
+                            val newAttId = UUID.randomUUID().toString()
+                            idMap[att.uuid] = newAttId
+                            val newPath = "$copyId/${newAttId}-${att.relativePath.substringAfterLast('/')}"
+                            files.fileFor(newPath).apply { parentFile?.mkdirs() }.writeBytes(bytes)
+                            repo.upsertAttachmentEntity(
+                                att.toEntity().copy(uuid = newAttId, noteUuid = copyId, relativePath = newPath)
+                            )
+                        }
                     }
+                    val title = if (remote.encrypted) remote.title else remote.title + "（导入）"
+                    val body = if (remote.encrypted) remote.bodyJson else rewriteAttachmentIds(remote.bodyJson, idMap)
+                    repo.upsertNoteEntity(remote.toEntity().copy(uuid = copyId, title = title, bodyJson = body))
                 }
                 else -> repo.upsertNoteEntity(remote.toEntity())
             }
@@ -127,6 +133,14 @@ class BackupService(
         createBackup(password, tmp)
         return tmp.readBytes()
     }
+}
+
+internal fun rewriteAttachmentIds(body: String, idMap: Map<String, String>): String {
+    var out = body
+    idMap.entries.sortedByDescending { it.key.length }.forEach { (old, newId) ->
+        out = out.replace(old, newId)
+    }
+    return out
 }
 
 private fun NoteEntity.toBackup() = BackupNote(uuid, title, bodyJson, notebookUuid, createdAt, updatedAt, pinnedAt, deletedAt, paperId, charCount, attachmentCount, encrypted, revision, deviceId)

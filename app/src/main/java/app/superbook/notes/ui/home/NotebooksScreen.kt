@@ -50,6 +50,9 @@ fun NotebooksScreen(container: AppContainer, onOpenNotebook: (String) -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
 
     Column(Modifier.fillMaxSize()) {
+        if (notebooks.isEmpty()) {
+            Text("还没有笔记本", modifier = Modifier.padding(24.dp), style = MaterialTheme.typography.titleMedium)
+        }
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
             items(notebooks, key = { it.uuid }) { nb ->
                 Card(
@@ -133,6 +136,8 @@ fun NotebookNotesScreen(
     val notebook = notebooks.firstOrNull { it.uuid == notebookId }
     val scope = rememberCoroutineScope()
     var encryptDialog by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var encryptError by remember { mutableStateOf<String?>(null) }
     var password by remember { mutableStateOf("") }
 
     Scaffold(
@@ -141,15 +146,16 @@ fun NotebookNotesScreen(
                 title = { Text(notebook?.name ?: "笔记本") },
                 navigationIcon = { TextButton(onClick = onBack) { Text("返回") } },
                 actions = {
-                    TextButton(onClick = { encryptDialog = true }) { Text(if (notebook?.encrypted == true) "加密设置" else "加密") }
-                    TextButton(onClick = {
-                        scope.launch { container.repo.deleteNotebook(notebookId); onBack() }
-                    }) { Text("删除") }
+                    TextButton(onClick = { encryptError = null; encryptDialog = true }) { Text(if (notebook?.encrypted == true) "加密设置" else "加密") }
+                    TextButton(onClick = { confirmDelete = true }) { Text("删除") }
                 },
             )
         },
         floatingActionButton = { FloatingActionButton(onClick = onNew) { Text("写") } },
     ) { padding ->
+        if (notes.none { it.deletedAt == null }) {
+            Text("这个笔记本还没有笔记", modifier = Modifier.padding(padding).padding(24.dp), style = MaterialTheme.typography.titleMedium)
+        }
         LazyColumn(Modifier.padding(padding), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(notes.filter { it.deletedAt == null }, key = { it.uuid }) { note ->
                 NoteCard(note, notebook?.name, container.repo.displayTitle(note), onOpen)
@@ -163,23 +169,51 @@ fun NotebookNotesScreen(
             title = { Text(if (notebook?.encrypted == true) "解除加密" else "加密笔记本") },
             text = {
                 Column {
-                    Text("加密后，未解锁时这些笔记不会出现在时间线和搜索中。")
-                    OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text("密码") }, visualTransformation = PasswordVisualTransformation())
+                    Text("加密后，未解锁时这些笔记不会出现在时间线和搜索中。密码至少 4 位。")
+                    OutlinedTextField(value = password, onValueChange = { password = it; encryptError = null }, label = { Text("密码") }, visualTransformation = PasswordVisualTransformation())
+                    if (encryptError != null) Text(encryptError!!, color = MaterialTheme.colorScheme.error)
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
+                    if (password.length < 4) {
+                        encryptError = "密码至少 4 位"
+                        return@TextButton
+                    }
                     scope.launch {
-                        if (notebook?.encrypted == true) {
+                        val ok = if (notebook?.encrypted == true) {
                             container.repo.removeNotebookEncryption(notebookId, password.toCharArray())
                         } else {
                             container.repo.encryptNotebook(notebookId, password.toCharArray())
+                            true
                         }
-                        encryptDialog = false
+                        if (ok) {
+                            password = ""
+                            encryptDialog = false
+                        } else {
+                            encryptError = "密码不正确"
+                        }
                     }
                 }) { Text("确定") }
             },
             dismissButton = { TextButton(onClick = { encryptDialog = false }) { Text("取消") } },
+        )
+    }
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("删除笔记本") },
+            text = { Text("其中的笔记会移到回收站，提醒会取消。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    scope.launch {
+                        container.deleteNotebook(notebookId)
+                        onBack()
+                    }
+                }) { Text("删除") }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("取消") } },
         )
     }
 }

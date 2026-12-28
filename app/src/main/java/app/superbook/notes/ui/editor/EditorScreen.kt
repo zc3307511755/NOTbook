@@ -6,6 +6,7 @@ import android.graphics.Paint
 import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -71,13 +72,17 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.superbook.notes.AppContainer
+import app.superbook.notes.data.db.ReminderEntity
 import app.superbook.notes.data.prefs.AppSettings
 import app.superbook.notes.data.repo.RepeatRules
+import app.superbook.notes.domain.Limits
 import app.superbook.notes.domain.model.AttachmentKind
 import app.superbook.notes.domain.model.NoteBlock
 import app.superbook.notes.ui.share.ShareNote
 import app.superbook.notes.ui.theme.Papers
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Calendar
 
@@ -105,22 +110,43 @@ fun EditorScreen(
     var recordFile by remember { mutableStateOf<File?>(null) }
     var cropBytes by remember { mutableStateOf<ByteArray?>(null) }
     var cameraUri by remember { mutableStateOf<Uri?>(null) }
+    var leaving by remember { mutableStateOf(false) }
+    var consumedMode by remember { mutableStateOf(false) }
+    var reminderReady by remember { mutableStateOf(false) }
+    var reminderInitial by remember { mutableStateOf<ReminderEntity?>(null) }
 
-    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) {
-            context.contentResolver.openInputStream(uri)?.use { cropBytes = it.readBytes() }
+    fun leave() {
+        if (leaving) return
+        leaving = true
+        scope.launch {
+            vm.flush()
+            onBack()
         }
     }
-    val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) {
-            context.contentResolver.openInputStream(uri)?.use { vm.addAttachment(AttachmentKind.VIDEO, "mp4", "video/mp4", it.readBytes()) }
+
+    fun loadImage(uri: Uri) {
+        val length = container.files.lengthOf(uri)
+        if (length > Limits.MAX_IMAGE_BYTES) {
+            vm.showMessage("图片过大，请选择小于 ${Limits.MAX_IMAGE_BYTES / (1024 * 1024)} MB 的图片")
+            return
         }
+        scope.launch {
+            val bytes = withContext(Dispatchers.IO) {
+                context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            }
+            if (bytes != null) cropBytes = bytes
+        }
+    }
+
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) loadImage(uri)
+    }
+    val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) vm.addAttachmentUri(AttachmentKind.VIDEO, "mp4", "video/mp4", uri)
     }
     val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val uri = cameraUri
-        if (ok && uri != null) {
-            context.contentResolver.openInputStream(uri)?.use { cropBytes = it.readBytes() }
-        }
+        if (ok && uri != null) loadImage(uri)
     }
     val ocrPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
@@ -135,14 +161,18 @@ fun EditorScreen(
             val uri = FileProvider.getUriForFile(context, context.packageName + ".files", file)
             cameraUri = uri
             takePicture.launch(uri)
+        } else {
+            vm.showMessage("需要相机权限才能拍照")
         }
     }
     val audioPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) recording = true
+        if (granted) recording = true else vm.showMessage("需要麦克风权限才能录音")
     }
 
-    LaunchedEffect(startMode, state.note) {
-        if (state.note == null) return@LaunchedEffect
+    LaunchedEffect(startMode, state.note?.uuid, state.locked, state.missing) {
+        if (consumedMode || state.locked || state.missing) return@LaunchedEffect
+        if (state.note == null || startMode.isBlank()) return@LaunchedEffect
+        consumedMode = true
         when (startMode) {
             "photo" -> cameraPermission.launch(Manifest.permission.CAMERA)
             "voice" -> audioPermission.launch(Manifest.permission.RECORD_AUDIO)
@@ -151,15 +181,42 @@ fun EditorScreen(
     }
 
     DisposableEffect(Unit) {
-        onDispose { vm.persistNowBlocking() }
+        onDispose {
+            val rec = recorder
+            recorder = null
+            if (rec != null) {
+                runCatching { rec.stop() }
+                runCatching { rec.release() }
+                val file = recordFile
+                if (file != null && file.exists() && file.length() > 0) {
+                    vm.addAttachment(AttachmentKind.AUDIO, "m4a", "audio/mp4", file.readBytes())
+                }
+            }
+            vm.enqueueFlush()
+        }
     }
 
+    BackHandler(enabled = !leaving) { leave() }
+
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    Scaffold(
+    if (state.missing || state.locked) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = { Text(if (state.missing) "无法打开" else "笔记已锁定") },
+                    navigationIcon = { TextButton(onClick = { leave() }) { Text("返回") } },
+                )
+            },
+        ) { padding ->
+            Column(Modifier.fillMaxSize().padding(padding).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(state.message ?: "无法打开这条笔记")
+            }
+        }
+    } else Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text(state.document.titleFromFirstLine()) },
-                navigationIcon = { TextButton(onClick = { vm.persistNowBlocking(); onBack() }) { Text("返回") } },
+                navigationIcon = { TextButton(onClick = { leave() }) { Text("返回") } },
                 actions = {
                     IconButton(onClick = { vm.undo() }, enabled = state.canUndo) { Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = "撤销") }
                     IconButton(onClick = { vm.redo() }, enabled = state.canRedo) { Icon(Icons.AutoMirrored.Outlined.Redo, contentDescription = "重做") }
@@ -171,12 +228,20 @@ fun EditorScreen(
                         DropdownMenuItem(text = { Text("提醒") }, onClick = { showReminder = true; menu = false })
                         DropdownMenuItem(text = { Text("分享长图") }, onClick = {
                             scope.launch {
-                                vm.persistNowBlocking()
+                                vm.flush()
                                 ShareNote.share(context, container, noteId)
                             }
                             menu = false
                         })
-                        DropdownMenuItem(text = { Text("删除") }, onClick = { vm.delete(); menu = false; onBack() })
+                        DropdownMenuItem(text = { Text("删除") }, onClick = {
+                            menu = false
+                            if (leaving) return@DropdownMenuItem
+                            leaving = true
+                            scope.launch {
+                                vm.deleteAndWait()
+                                onBack()
+                            }
+                        })
                     }
                 },
             )
@@ -193,11 +258,10 @@ fun EditorScreen(
                 FilterChip(selected = false, onClick = { cameraPermission.launch(Manifest.permission.CAMERA) }, label = { Text("拍照") })
                 FilterChip(selected = false, onClick = { videoPicker.launch("video/*") }, label = { Text("视频") })
                 FilterChip(selected = recording, onClick = {
-                    if (!recording) audioPermission.launch(Manifest.permission.RECORD_AUDIO) else {
-                        recorder?.apply { stop(); release() }
-                        recorder = null
+                    if (!recording) audioPermission.launch(Manifest.permission.RECORD_AUDIO) else stopRecording(vm, recorder, recordFile) { rec, file ->
+                        recorder = rec
+                        recordFile = file
                         recording = false
-                        recordFile?.readBytes()?.let { vm.addAttachment(AttachmentKind.AUDIO, "m4a", "audio/mp4", it) }
                     }
                 }, label = { Text(if (recording) "停止录音" else "录音") })
                 FilterChip(selected = false, onClick = { showSign = true }, label = { Text("签名") })
@@ -241,6 +305,7 @@ fun EditorScreen(
             LazyColumn(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 items(state.document.blocks, key = { it.id }) { block ->
                     val highlight = state.query.isNotBlank() && block.plainText().contains(state.query, ignoreCase = true)
+                    val canDelete = state.document.blocks.size > 1 || block is NoteBlock.Attachment
                     BlockEditor(
                         container = container,
                         noteId = noteId,
@@ -250,6 +315,11 @@ fun EditorScreen(
                         indentDefault = settings.indentFirstLine,
                         onChange = { vm.updateBlock(block.id, it) },
                         onToggle = { vm.toggleTodo(block.id) },
+                        onDelete = if (canDelete) {
+                            { vm.removeBlock(block.id) }
+                        } else {
+                            null
+                        },
                     )
                 }
                 item { Spacer(Modifier.height(80.dp)) }
@@ -260,16 +330,32 @@ fun EditorScreen(
     LaunchedEffect(recording) {
         if (recording && recorder == null) {
             val file = File(context.cacheDir, "rec-${System.currentTimeMillis()}.m4a")
-            recordFile = file
             val rec = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(context) else MediaRecorder()
-            rec.setAudioSource(MediaRecorder.AudioSource.MIC)
-            rec.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            rec.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            rec.setOutputFile(file.absolutePath)
-            rec.prepare()
-            rec.start()
-            recorder = rec
+            try {
+                rec.setAudioSource(MediaRecorder.AudioSource.MIC)
+                rec.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                rec.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                rec.setOutputFile(file.absolutePath)
+                rec.prepare()
+                rec.start()
+                recordFile = file
+                recorder = rec
+            } catch (_: Exception) {
+                runCatching { rec.release() }
+                file.delete()
+                recording = false
+                vm.showMessage("无法开始录音")
+            }
         }
+    }
+
+    LaunchedEffect(showReminder) {
+        if (!showReminder) {
+            reminderReady = false
+            return@LaunchedEffect
+        }
+        reminderInitial = container.repo.reminderFor(noteId)
+        reminderReady = true
     }
 
     if (showPaper) {
@@ -286,11 +372,25 @@ fun EditorScreen(
             confirmButton = { TextButton(onClick = { showPaper = false }) { Text("关闭") } },
         )
     }
-    if (showReminder) {
-        ReminderPickerDialog(onDismiss = { showReminder = false }, onSave = { at, lead, repeat ->
-            vm.saveReminder(at, lead, repeat)
-            showReminder = false
-        })
+    if (showReminder && reminderReady) {
+        ReminderPickerDialog(
+            initialEventAt = reminderInitial?.eventAt,
+            initialLead = reminderInitial?.leadTimeMinutes ?: 0,
+            initialRepeat = reminderInitial?.repeatRule ?: RepeatRules.NONE,
+            onDismiss = { showReminder = false },
+            onSave = { at, lead, repeat ->
+                vm.saveReminder(at, lead, repeat)
+                showReminder = false
+            },
+            onClear = if (reminderInitial != null) {
+                {
+                    vm.clearReminder()
+                    showReminder = false
+                }
+            } else {
+                null
+            },
+        )
     }
     if (showSign) {
         SignatureDialog(
@@ -334,12 +434,14 @@ private fun BlockEditor(
     indentDefault: Boolean,
     onChange: ((NoteBlock) -> NoteBlock) -> Unit,
     onToggle: () -> Unit,
+    onDelete: (() -> Unit)?,
 ) {
     val bg = if (highlight) MaterialTheme.colorScheme.secondary.copy(alpha = 0.15f) else Color.Transparent
+    Column(Modifier.fillMaxWidth()) {
     when (block) {
         is NoteBlock.Paragraph -> OutlinedTextField(
             value = block.text,
-            onValueChange = { text -> onChange { (it as NoteBlock.Paragraph).copy(text = text) } },
+            onValueChange = { text -> onChange { block -> (block as? NoteBlock.Paragraph)?.copy(text = text) ?: block } },
             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).background(bg),
             textStyle = TextStyle(
                 fontSize = 17.sp,
@@ -351,7 +453,7 @@ private fun BlockEditor(
             Checkbox(checked = block.checked, onCheckedChange = { onToggle() })
             OutlinedTextField(
                 value = block.text,
-                onValueChange = { text -> onChange { (it as NoteBlock.Todo).copy(text = text) } },
+                onValueChange = { text -> onChange { block -> (block as? NoteBlock.Todo)?.copy(text = text) ?: block } },
                 modifier = Modifier.weight(1f),
                 textStyle = TextStyle(textDecoration = if (block.checked) TextDecoration.LineThrough else TextDecoration.None),
                 placeholder = { Text("待办事项") },
@@ -361,12 +463,16 @@ private fun BlockEditor(
             Text("•  ", style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(
                 value = block.text,
-                onValueChange = { text -> onChange { (it as NoteBlock.Bullet).copy(text = text) } },
+                onValueChange = { text -> onChange { block -> (block as? NoteBlock.Bullet)?.copy(text = text) ?: block } },
                 modifier = Modifier.weight(1f),
             )
         }
         is NoteBlock.Attachment -> Box(Modifier.fillMaxWidth().background(bg)) {
             AttachmentPreview(container, noteId, notebookUuid, block)
+        }
+    }
+        if (onDelete != null) {
+            TextButton(onClick = onDelete, modifier = Modifier.align(Alignment.End)) { Text("删除这段") }
         }
     }
 }
@@ -418,6 +524,20 @@ fun SignatureDialog(onDismiss: () -> Unit, onSave: (Bitmap) -> Unit) {
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
     )
+}
+
+private fun stopRecording(
+    vm: EditorViewModel,
+    recorder: MediaRecorder?,
+    recordFile: File?,
+    update: (MediaRecorder?, File?) -> Unit,
+) {
+    update(null, null)
+    runCatching { recorder?.stop() }
+    runCatching { recorder?.release() }
+    if (recordFile != null && recordFile.exists() && recordFile.length() > 0) {
+        vm.addAttachment(AttachmentKind.AUDIO, "m4a", "audio/mp4", recordFile.readBytes())
+    }
 }
 
 private fun Color.luminance(): Float = 0.2126f * red + 0.7152f * green + 0.0722f * blue

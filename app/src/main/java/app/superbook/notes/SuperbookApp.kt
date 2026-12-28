@@ -12,6 +12,9 @@ class SuperbookApp : Application() {
         private set
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    @Volatile
+    var lastBackgroundAt: Long = 0L
+
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)

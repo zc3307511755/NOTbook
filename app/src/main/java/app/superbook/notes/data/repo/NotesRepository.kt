@@ -14,8 +14,11 @@ import app.superbook.notes.domain.Limits
 import app.superbook.notes.domain.model.AttachmentKind
 import app.superbook.notes.domain.model.NoteBlock
 import app.superbook.notes.domain.model.NoteDocument
+import android.net.Uri
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.withContext
 import java.util.UUID
 import javax.crypto.SecretKey
 
@@ -25,6 +28,11 @@ class NotesRepository(
     private val settings: SettingsStore,
     val session: UnlockSession,
 ) {
+    var onDataChanged: (() -> Unit)? = null
+
+    private fun changed() {
+        runCatching { onDataChanged?.invoke() }
+    }
     fun observeTimeline(): Flow<List<NoteEntity>> =
         combine(db.notes().observeActive(), db.notebooks().observeAll(), session.revision) { notes, notebooks, _ ->
             val encryptedIds = notebooks.filter { it.encrypted }.map { it.uuid }.toSet()
@@ -68,6 +76,7 @@ class NotesRepository(
             )
         }
         settings.setSeeded()
+        changed()
     }
 
     suspend fun getNote(uuid: String): NoteEntity? = db.notes().get(uuid)
@@ -82,11 +91,11 @@ class NotesRepository(
     suspend fun dailyReminder() = db.reminders().byType(ReminderTypes.DAILY_WRITE)
     suspend fun enabledReminders() = db.reminders().enabled()
 
-    suspend fun search(query: String): List<NoteEntity> {
+    suspend fun search(query: String): List<NoteEntity> = withContext(Dispatchers.IO) {
         val q = query.trim()
-        if (q.isBlank()) return emptyList()
+        if (q.isBlank()) return@withContext emptyList()
         val notebooks = db.notebooks().allActive().associateBy { it.uuid }
-        return db.notes().all()
+        db.notes().all()
             .filter { it.deletedAt == null }
             .filterVisible()
             .filter { note ->
@@ -126,6 +135,7 @@ class NotesRepository(
             dirty = true,
         )
         db.notes().upsert(note)
+        changed()
         return note
     }
 
@@ -134,11 +144,20 @@ class NotesRepository(
         document: NoteDocument,
         notebookUuid: String?,
         paperId: String,
-    ): NoteEntity {
+    ): NoteEntity = withContext(Dispatchers.IO) {
         require(document.charCount() <= Limits.MAX_NOTE_CHARS) { "正文超过 ${Limits.MAX_NOTE_CHARS} 字" }
         require(document.attachmentCount() <= Limits.MAX_ATTACHMENTS) { "附件不能超过 ${Limits.MAX_ATTACHMENTS} 个" }
         val existing = db.notes().get(uuid) ?: error("笔记不存在")
         val stored = protectForStorage(document, notebookUuid)
+        if (existing.notebookUuid != notebookUuid || existing.encrypted != stored.encrypted) {
+            reprotectAttachments(
+                noteUuid = uuid,
+                oldNotebook = existing.notebookUuid,
+                wasEncrypted = existing.encrypted,
+                newNotebook = notebookUuid,
+                nowEncrypted = stored.encrypted,
+            )
+        }
         val updated = existing.copy(
             title = stored.title,
             bodyJson = stored.bodyJson,
@@ -152,7 +171,8 @@ class NotesRepository(
             dirty = true,
         )
         db.notes().upsert(updated)
-        return updated
+        changed()
+        updated
     }
 
     suspend fun decodeDocument(note: NoteEntity): NoteDocument {
@@ -175,25 +195,46 @@ class NotesRepository(
     suspend fun pin(uuid: String, pinned: Boolean) {
         val note = db.notes().get(uuid) ?: return
         db.notes().upsert(note.copy(pinnedAt = if (pinned) System.currentTimeMillis() else null, updatedAt = System.currentTimeMillis(), dirty = true))
+        changed()
     }
 
-    suspend fun moveToTrash(uuid: String) {
-        val note = db.notes().get(uuid) ?: return
+    suspend fun moveToTrash(uuid: String): Int? {
+        val code = db.reminders().forNote(uuid)?.requestCode
+        val note = db.notes().get(uuid) ?: return null
         db.notes().upsert(note.copy(deletedAt = System.currentTimeMillis(), pinnedAt = null, dirty = true))
         db.reminders().deleteForNote(uuid)
+        changed()
+        return code
     }
 
     suspend fun restore(uuid: String) {
         val note = db.notes().get(uuid) ?: return
         db.notes().upsert(note.copy(deletedAt = null, updatedAt = System.currentTimeMillis(), dirty = true))
+        changed()
     }
 
     suspend fun permanentlyDelete(uuid: String) {
-        db.attachments().forNote(uuid).forEach { files.delete(it.relativePath) }
+        val own = db.attachments().forNote(uuid)
+        val others = db.attachments().all().filter { it.noteUuid != uuid }.map { it.relativePath }.toSet()
+        own.forEach { att ->
+            if (att.relativePath !in others) files.delete(att.relativePath)
+        }
         db.attachments().deleteForNote(uuid)
         db.reminders().deleteForNote(uuid)
-        files.deleteNoteDir(uuid)
+        val prefix = "$uuid/"
+        val stillUsed = db.attachments().all().any { it.relativePath.startsWith(prefix) }
+        if (!stillUsed) files.deleteNoteDir(uuid)
         db.notes().hardDelete(uuid)
+        changed()
+    }
+
+    suspend fun findAttachment(uuid: String): AttachmentEntity? = db.attachments().get(uuid)
+
+    suspend fun deleteAttachment(uuid: String) = withContext(Dispatchers.IO) {
+        val att = db.attachments().get(uuid) ?: return@withContext
+        val shared = db.attachments().all().any { it.uuid != att.uuid && it.relativePath == att.relativePath }
+        if (!shared) files.delete(att.relativePath)
+        db.attachments().delete(uuid)
     }
 
     suspend fun purgeExpiredTrash(now: Long = System.currentTimeMillis()) {
@@ -218,6 +259,7 @@ class NotesRepository(
             dirty = true,
         )
         db.notebooks().upsert(item)
+        changed()
         return item
     }
 
@@ -226,12 +268,14 @@ class NotesRepository(
         db.notebooks().upsert(item.copy(name = name.trim().ifBlank { item.name }, updatedAt = System.currentTimeMillis(), revision = item.revision + 1, dirty = true))
     }
 
-    suspend fun deleteNotebook(uuid: String) {
+    suspend fun deleteNotebook(uuid: String): List<Int> {
         val notes = db.notes().all().filter { it.notebookUuid == uuid && it.deletedAt == null }
-        notes.forEach { moveToTrash(it.uuid) }
-        val item = db.notebooks().get(uuid) ?: return
+        val codes = notes.mapNotNull { moveToTrash(it.uuid) }
+        val item = db.notebooks().get(uuid) ?: return codes
         db.notebooks().upsert(item.copy(deletedAt = System.currentTimeMillis(), dirty = true))
         session.lockNotebook(uuid)
+        changed()
+        return codes
     }
 
     suspend fun encryptNotebook(uuid: String, password: CharArray) {
@@ -312,6 +356,33 @@ class NotesRepository(
         ext: String,
         mime: String,
         bytes: ByteArray,
+    ): AttachmentEntity = withContext(Dispatchers.IO) {
+        if (bytes.size > Limits.LARGE_VIDEO_BYTES) error("附件不能超过 ${Limits.LARGE_VIDEO_BYTES / (1024 * 1024)} MB")
+        storeAttachment(noteUuid, kind, ext, mime) { id, key ->
+            files.importStream(noteUuid, id, ext, bytes.inputStream(), key)
+        }
+    }
+
+    suspend fun addAttachmentUri(
+        noteUuid: String,
+        kind: AttachmentKind,
+        ext: String,
+        mime: String,
+        uri: Uri,
+    ): AttachmentEntity = withContext(Dispatchers.IO) {
+        val length = files.lengthOf(uri)
+        if (length > Limits.LARGE_VIDEO_BYTES) error("附件不能超过 ${Limits.LARGE_VIDEO_BYTES / (1024 * 1024)} MB")
+        storeAttachment(noteUuid, kind, ext, mime) { id, key ->
+            files.importUri(noteUuid, id, ext, uri, key)
+        }
+    }
+
+    private suspend fun storeAttachment(
+        noteUuid: String,
+        kind: AttachmentKind,
+        ext: String,
+        mime: String,
+        write: (id: String, key: SecretKey?) -> Pair<String, Long>,
     ): AttachmentEntity {
         val note = db.notes().get(noteUuid) ?: error("笔记不存在")
         require(note.attachmentCount < Limits.MAX_ATTACHMENTS) { "附件不能超过 ${Limits.MAX_ATTACHMENTS} 个" }
@@ -319,7 +390,7 @@ class NotesRepository(
         val key = note.notebookUuid?.let { session.notebookKey(it) }
         val encrypt = note.encrypted
         if (encrypt) requireNotNull(key) { "请先解锁笔记本" }
-        val (path, size) = files.importStream(noteUuid, id, ext, bytes.inputStream(), if (encrypt) key else null)
+        val (path, size) = write(id, if (encrypt) key else null)
         val entity = AttachmentEntity(
             uuid = id,
             noteUuid = noteUuid,
@@ -332,6 +403,7 @@ class NotesRepository(
         )
         db.attachments().upsert(entity)
         db.notes().upsert(note.copy(attachmentCount = note.attachmentCount + 1, updatedAt = System.currentTimeMillis(), dirty = true))
+        changed()
         return entity
     }
 
@@ -387,6 +459,52 @@ class NotesRepository(
             bodyJson = android.util.Base64.encodeToString(body, android.util.Base64.NO_WRAP),
             encrypted = true,
         )
+    }
+
+    private suspend fun reprotectAttachments(
+        noteUuid: String,
+        oldNotebook: String?,
+        wasEncrypted: Boolean,
+        newNotebook: String?,
+        nowEncrypted: Boolean,
+    ) {
+        val oldKey = if (wasEncrypted) {
+            val id = oldNotebook ?: error("请先解锁原笔记本")
+            session.notebookKey(id) ?: error("请先解锁原笔记本")
+        } else {
+            null
+        }
+        val newKey = if (nowEncrypted) {
+            val id = newNotebook ?: error("请先解锁笔记本")
+            session.notebookKey(id) ?: error("请先解锁笔记本")
+        } else {
+            null
+        }
+        if (oldKey == null && newKey == null) return
+        val plains = db.attachments().forNote(noteUuid).map { att ->
+            val file = files.fileFor(att.relativePath)
+            val plain = when {
+                !file.exists() -> null
+                att.encrypted -> CryptoEngine.decrypt(file.readBytes(), oldKey ?: error("请先解锁原笔记本"))
+                else -> file.readBytes()
+            }
+            att to plain
+        }
+        val staged = plains.mapNotNull { (att, plain) ->
+            if (plain == null) return@mapNotNull null
+            val fileName = att.relativePath.substringAfterLast('/').removeSuffix(".sbx")
+            val storedName = if (newKey != null) "$fileName.sbx" else fileName
+            val newPath = "$noteUuid/$storedName"
+            val bytes = if (newKey != null) CryptoEngine.encrypt(plain, newKey) else plain
+            Triple(att, newPath, bytes)
+        }
+        staged.forEach { (_, newPath, bytes) ->
+            files.fileFor(newPath).apply { parentFile?.mkdirs() }.writeBytes(bytes)
+        }
+        staged.forEach { (att, newPath, _) ->
+            db.attachments().upsert(att.copy(relativePath = newPath, encrypted = newKey != null))
+            if (newPath != att.relativePath) files.delete(att.relativePath)
+        }
     }
 
     private suspend fun encryptAttachments(noteUuid: String, key: SecretKey) {

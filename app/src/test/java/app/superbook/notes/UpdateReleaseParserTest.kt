@@ -47,8 +47,16 @@ class UpdateReleaseParserTest {
     }
 
     @Test
-    fun evaluate_noApk_isUpToDate() {
+    fun evaluate_noApk_isError() {
         val release = GithubRelease(tagName = "v9.0.0", assets = emptyList())
-        assertThat(UpdateReleaseParser.evaluate(release)).isEqualTo(UpdateCheckResult.UpToDate)
+        val result = UpdateReleaseParser.evaluate(release)
+        assertThat(result).isInstanceOf(UpdateCheckResult.Error::class.java)
+        assertThat((result as UpdateCheckResult.Error).message).contains("APK")
+    }
+
+    @Test
+    fun hasZipMagic_detectsApkHeader() {
+        assertThat(UpdateReleaseParser.hasZipMagic(byteArrayOf(0x50, 0x4B, 0x03, 0x04, 0))).isTrue()
+        assertThat(UpdateReleaseParser.hasZipMagic("not an apk".encodeToByteArray())).isFalse()
     }
 }
