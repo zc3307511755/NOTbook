@@ -128,11 +128,14 @@ class EditorViewModel(
 
     fun indentFirstLine() {
         val blocks = _state.value.document.blocks.toMutableList()
-        val first = blocks.firstOrNull()
-        if (first is NoteBlock.Paragraph) {
-            blocks[0] = first.copy(firstLineIndent = !first.firstLineIndent)
-            commit(_state.value.document.copy(blocks = blocks))
+        val index = blocks.indexOfFirst { it is NoteBlock.Paragraph }
+        if (index < 0) {
+            _state.value = _state.value.copy(message = "请先添加一段文字再设置首行缩进")
+            return
         }
+        val paragraph = blocks[index] as NoteBlock.Paragraph
+        blocks[index] = paragraph.copy(firstLineIndent = !paragraph.firstLineIndent)
+        commit(_state.value.document.copy(blocks = blocks))
     }
 
     fun setPaper(id: String) {

@@ -72,6 +72,7 @@ fun TimelineScreen(
     var notes by remember { mutableStateOf<List<NoteEntity>?>(null) }
     var notebooks by remember { mutableStateOf(emptyMap<String, String>()) }
     var previews by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var reminders by remember { mutableStateOf(emptySet<String>()) }
     var refreshing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
@@ -80,13 +81,19 @@ fun TimelineScreen(
         notes = loaded
         notebooks = container.repo.notebooks().first().associate { it.uuid to it.name }
         previews = loaded.associate { note -> note.uuid to notePreview(container, note) }
+        reminders = container.repo.enabledReminders().mapNotNull { it.noteUuid }.toSet()
     }
 
     LaunchedEffect(Unit) {
+        container.repo.notebooks().collect { list ->
+            notebooks = list.associate { it.uuid to it.name }
+        }
+    }
+    LaunchedEffect(Unit) {
         container.repo.observeTimeline().collect { loaded ->
             notes = loaded
-            notebooks = container.repo.notebooks().first().associate { it.uuid to it.name }
             previews = loaded.associate { note -> note.uuid to notePreview(container, note) }
+            reminders = container.repo.enabledReminders().mapNotNull { it.noteUuid }.toSet()
         }
     }
 
@@ -122,6 +129,7 @@ fun TimelineScreen(
                             onOpen = onOpen,
                             snippet = previews[note.uuid],
                             container = container,
+                            hasReminder = note.uuid in reminders,
                             sharedTransitionScope = sharedTransitionScope,
                             animatedVisibilityScope = animatedVisibilityScope,
                         )
@@ -141,6 +149,7 @@ fun NoteCard(
     onOpen: (String) -> Unit,
     snippet: String? = null,
     container: AppContainer? = null,
+    hasReminder: Boolean = false,
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
 ) {
@@ -207,6 +216,7 @@ fun NoteCard(
                         notebookName,
                         fmt.format(Date(note.updatedAt)),
                         if (note.attachmentCount > 0) "${note.attachmentCount} 个附件" else null,
+                        if (hasReminder) "有提醒" else null,
                     ).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

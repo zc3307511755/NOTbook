@@ -27,6 +27,23 @@
 
 调试 APK：`app/build/outputs/apk/debug/app-debug.apk`
 
+## 签名与覆盖安装
+
+覆盖安装要求新旧 APK 使用同一签名证书。1.30.0 至 1.33.0 的已发布安装包各自使用了不同的 Android Debug 证书，因此无法互相覆盖，也不能被后续稳定签名包覆盖。从这些版本升级到 1.34.0 时，需要先备份笔记，卸载旧应用，再安装新包。
+
+从 1.34.0 起，调试包和正式包都使用同一把稳定签名密钥。证书 SHA-256：
+
+`70:34:2D:28:B9:B3:8B:A1:6C:19:C6:CF:72:0E:EA:0E:34:19:94:10:37:D7:42:22:4E:47:10:ED:5F:06:FB:41`
+
+密钥库和密码不放在本仓库。后续构建必须复用同一把密钥，不能再使用每次新建的 debug keystore。构建时设置：
+
+- `SUPERBOOK_KEYSTORE`
+- `SUPERBOOK_KEYSTORE_PASSWORD`
+- `SUPERBOOK_KEY_ALIAS`（默认 `superbook`）
+- `SUPERBOOK_KEY_PASSWORD`
+
+或设置 `SUPERBOOK_SIGNING_PROPERTIES` 指向包含 `storeFile`、`storePassword`、`keyAlias`、`keyPassword` 的私有属性文件。缺少稳定密钥时，打包会失败，避免再产出无法覆盖安装的 APK。
+
 ## 应用内更新
 
 设置 → **软件更新** 会从 [GitHub Releases](https://github.com/zc3307511755/NOTbook/releases/latest) 检查新版本。发布时请：
@@ -35,4 +52,4 @@
 2. 在 Release 中附带 `.apk` 资源（建议文件名包含 `superbook`）；
 3. 可选：在 Release 正文中写明 `versionCode: N`，便于与语义化版本并用。
 
-未发布任何 Release 时，应用会提示暂无更新。Release 里没有 APK 时，会说明这个版本没有可安装包，不会把它当成已是最新。下载会跟随 GitHub 安装包跳转，并在失败时给出可读原因。下载完成后会检查安装包是否完整，再交给系统安装。安装未知应用需要系统授权。
+未发布任何 Release 时，应用会提示暂无更新。Release 里没有 APK 时，会说明这个版本没有可安装包，不会把它当成已是最新。下载会跟随 GitHub 安装包跳转，并在失败时给出可读原因。下载完成后会检查安装包是否完整、版本是否更新、签名是否与当前应用一致，再交给系统安装。签名不一致时会提示先备份并卸载，不会假装可以覆盖安装。安装未知应用需要系统授权。

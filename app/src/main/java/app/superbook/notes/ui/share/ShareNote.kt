@@ -11,6 +11,7 @@ import androidx.core.content.FileProvider
 import app.superbook.notes.AppContainer
 import app.superbook.notes.domain.model.AttachmentKind
 import app.superbook.notes.domain.model.NoteBlock
+import app.superbook.notes.ui.theme.Papers
 import java.io.File
 
 object ShareNote {
@@ -29,7 +30,7 @@ object ShareNote {
         }
         val blocks = mutableListOf<ShareBlock>()
         blocks += ShareBlock.Text(doc.titleFromFirstLine(), title = true)
-        doc.blocks.forEach { block ->
+        ShareLayout.bodyBlocks(doc).forEach { block ->
             when (block) {
                 is NoteBlock.Todo -> wrap(paint, (if (block.checked) "☑ " else "☐ ") + block.text, width - 128)
                     .forEach { blocks += ShareBlock.Text(it, title = false) }
@@ -61,7 +62,8 @@ object ShareNote {
         height = height.coerceAtLeast(800)
         val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
-        canvas.drawColor(0xFFFBF7F0.toInt())
+        val paper = Papers.background(note.paperId, dark = false)
+        canvas.drawColor(android.graphics.Color.rgb((paper.red * 255).toInt(), (paper.green * 255).toInt(), (paper.blue * 255).toInt()))
         var y = 100f
         blocks.forEach { block ->
             when (block) {
@@ -102,9 +104,14 @@ object ShareNote {
         }.getOrNull() ?: return null
         val decoded = BitmapFactory.decodeFile(file.absolutePath) ?: return null
         val maxWidth = 1080 - 128
-        if (decoded.width <= maxWidth) return decoded
-        val height = (decoded.height * (maxWidth.toFloat() / decoded.width)).toInt().coerceAtLeast(1)
-        return Bitmap.createScaledBitmap(decoded, maxWidth, height, true)
+        val maxHeight = 1600
+        val widthScale = if (decoded.width > maxWidth) maxWidth.toFloat() / decoded.width else 1f
+        val heightScale = if (decoded.height * widthScale > maxHeight) maxHeight.toFloat() / decoded.height else widthScale
+        val scale = minOf(widthScale, heightScale)
+        if (scale >= 0.999f) return decoded
+        val width = (decoded.width * scale).toInt().coerceAtLeast(1)
+        val height = (decoded.height * scale).toInt().coerceAtLeast(1)
+        return Bitmap.createScaledBitmap(decoded, width, height, true)
     }
 
     private fun wrap(paint: Paint, text: String, maxWidth: Int): List<String> {

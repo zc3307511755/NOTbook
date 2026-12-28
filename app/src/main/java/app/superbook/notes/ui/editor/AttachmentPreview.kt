@@ -83,6 +83,9 @@ private fun VideoPreview(file: File) {
                 view.setVideoPath(file.absolutePath)
             }
         },
+        onRelease = { view ->
+            runCatching { view.stopPlayback() }
+        },
     )
 }
 

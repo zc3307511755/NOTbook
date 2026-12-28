@@ -12,3 +12,7 @@
 *.ap_
 *.aab
 /dist/
+*.jks
+*.keystore
+superbook-signing.properties
+

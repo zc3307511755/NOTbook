@@ -4,6 +4,9 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.content.pm.Signature
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -53,15 +56,21 @@ class ApkDownloadInstaller(private val context: Context) {
             if (file.length() < 1024 || read < 4 || !UpdateReleaseParser.hasZipMagic(header)) {
                 throw IllegalStateException("下载的文件不是有效的安装包")
             }
-            val archive = context.packageManager.getPackageArchiveInfo(file.absolutePath, 0)
+            val flags = signingFlags()
+            val archive = context.packageManager.getPackageArchiveInfo(file.absolutePath, flags)
             if (archive == null || archive.packageName != context.packageName) {
                 throw IllegalStateException("下载的安装包不是 Superbook")
             }
-            val installed = context.packageManager.getPackageInfo(context.packageName, 0)
+            archive.applicationInfo?.sourceDir = file.absolutePath
+            archive.applicationInfo?.publicSourceDir = file.absolutePath
+            val installed = context.packageManager.getPackageInfo(context.packageName, flags)
             val downloadedCode = if (Build.VERSION.SDK_INT >= 28) archive.longVersionCode else archive.versionCode.toLong()
             val currentCode = if (Build.VERSION.SDK_INT >= 28) installed.longVersionCode else installed.versionCode.toLong()
             if (downloadedCode <= currentCode) {
                 throw IllegalStateException("下载的安装包不是更新的版本")
+            }
+            if (!ApkSignatures.sameSigners(signerBytes(archive), signerBytes(installed))) {
+                throw IllegalStateException(ApkSignatures.MISMATCH_MESSAGE)
             }
             file
         } catch (t: Throwable) {
@@ -105,4 +114,35 @@ class ApkDownloadInstaller(private val context: Context) {
         "User-Agent" to UpdateHttp.USER_AGENT_PREFIX,
         "X-GitHub-Api-Version" to "2022-11-28",
     )
+
+    private fun signingFlags(): Int {
+        return if (Build.VERSION.SDK_INT >= 28) {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            @Suppress("DEPRECATION")
+            PackageManager.GET_SIGNATURES
+        }
+    }
+
+    private fun signerBytes(info: PackageInfo): List<ByteArray> {
+        val signatures: Array<Signature>? = if (Build.VERSION.SDK_INT >= 28) {
+            info.signingInfo?.apkContentsSigners
+        } else {
+            @Suppress("DEPRECATION")
+            info.signatures
+        }
+        return signatures?.map { it.toByteArray() }.orEmpty()
+    }
+}
+
+object ApkSignatures {
+    const val MISMATCH_MESSAGE =
+        "安装包签名与当前应用不一致，无法覆盖安装。请先备份笔记，卸载后再安装新版本。"
+
+    fun sameSigners(downloaded: List<ByteArray>, installed: List<ByteArray>): Boolean {
+        if (downloaded.isEmpty() || installed.isEmpty()) return false
+        if (downloaded.size != installed.size) return false
+        return downloaded.all { left -> installed.any { right -> left.contentEquals(right) } } &&
+            installed.all { right -> downloaded.any { left -> right.contentEquals(left) } }
+    }
 }

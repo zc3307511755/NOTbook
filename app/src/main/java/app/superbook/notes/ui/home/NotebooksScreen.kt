@@ -154,8 +154,10 @@ fun NotebookNotesScreen(
 ) {
     val notes by container.repo.notesInNotebook(notebookId).collectAsState(initial = emptyList())
     var previews by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var reminders by remember { mutableStateOf(emptySet<String>()) }
     androidx.compose.runtime.LaunchedEffect(notes) {
         previews = notes.associate { note -> note.uuid to notePreview(container, note) }
+        reminders = container.repo.enabledReminders().mapNotNull { it.noteUuid }.toSet()
     }
     val notebooks by container.repo.notebooks().collectAsState(initial = emptyList())
     val notebook = notebooks.firstOrNull { it.uuid == notebookId }
@@ -232,6 +234,7 @@ fun NotebookNotesScreen(
                         onOpen = onOpen,
                         snippet = previews[note.uuid],
                         container = container,
+                        hasReminder = note.uuid in reminders,
                         sharedTransitionScope = sharedTransitionScope,
                         animatedVisibilityScope = animatedVisibilityScope,
                     )
