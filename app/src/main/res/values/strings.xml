@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Superbook</string>
+    <string name="app_name_zh">超级本</string>
+    <string name="widget_notes">最近笔记</string>
+    <string name="widget_countdown">倒数日</string>
+    <string name="shortcut_voice">语音备忘</string>
+    <string name="shortcut_photo">拍照笔记</string>
+    <string name="shortcut_todo">添加待办</string>
+    <string name="notification_channel_reminders">提醒</string>
+    <string name="notification_channel_backup">备份与迁移</string>
+</resources>

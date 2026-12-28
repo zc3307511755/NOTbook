@@ -1,0 +1,153 @@
+package app.superbook.notes.ui.countdown
+
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import app.superbook.notes.AppContainer
+import app.superbook.notes.data.db.CountdownEntity
+import app.superbook.notes.domain.CountdownMath
+import coil.compose.AsyncImage
+import kotlinx.coroutines.launch
+import java.io.File
+import java.util.Calendar
+import java.util.UUID
+import kotlin.math.abs
+
+@Composable
+fun CountdownScreen(container: AppContainer) {
+    val items by container.repo.countdowns().collectAsState(initial = emptyList())
+    var editing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    Column(Modifier.fillMaxSize()) {
+        if (items.isEmpty()) {
+            Column(Modifier.weight(1f).padding(32.dp), verticalArrangement = Arrangement.Center) {
+                Text("还没有倒数日", style = MaterialTheme.typography.titleLarge)
+                Text("记录生日、考试或纪念日。", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else {
+            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(items, key = { it.uuid }) { item ->
+                    CountdownCard(item) {
+                        scope.launch { container.repo.deleteCountdown(item.uuid) }
+                    }
+                }
+            }
+        }
+        Button(onClick = { editing = true }, modifier = Modifier.padding(16.dp).fillMaxWidth()) { Text("添加日子") }
+    }
+    if (editing) {
+        CountdownEditor(container, onDismiss = { editing = false })
+    }
+}
+
+@Composable
+private fun CountdownCard(item: CountdownEntity, onDelete: () -> Unit) {
+    val days = CountdownMath.daysBetween(item.eventAt, System.currentTimeMillis(), item.countDown, item.repeatYearly)
+    Card(Modifier.fillMaxWidth()) {
+        Box {
+            if (item.backgroundPath != null) {
+                AsyncImage(model = File(item.backgroundPath), contentDescription = null, modifier = Modifier.fillMaxWidth().height(140.dp), contentScale = ContentScale.Crop)
+            }
+            Column(Modifier.padding(16.dp)) {
+                Text(item.title, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    abs(days).toString() + if (item.countDown) " 天后" else " 天了",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.secondary,
+                )
+                Text(if (item.repeatYearly) "每年重复" else "不重复", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = onDelete) { Text("删除") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CountdownEditor(container: AppContainer, onDismiss: () -> Unit) {
+    var title by remember { mutableStateOf("") }
+    var countDown by remember { mutableStateOf(true) }
+    var yearly by remember { mutableStateOf(false) }
+    var bg by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) {
+            val file = File(container.files.countdownBg, "${UUID.randomUUID()}.jpg")
+            context.contentResolver.openInputStream(uri)?.use { input -> file.outputStream().use { input.copyTo(it) } }
+            bg = file.absolutePath
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("新的日子") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(title, { title = it }, label = { Text("名称") })
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("倒计时", modifier = Modifier.weight(1f))
+                    Switch(countDown, { countDown = it })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("每年重复", modifier = Modifier.weight(1f))
+                    Switch(yearly, { yearly = it })
+                }
+                FilterChip(selected = bg != null, onClick = { picker.launch("image/*") }, label = { Text(if (bg == null) "自定义背景" else "已选背景") })
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                scope.launch {
+                    val cal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, 7) }
+                    container.repo.upsertCountdown(
+                        CountdownEntity(
+                            uuid = UUID.randomUUID().toString(),
+                            title = title.ifBlank { "未命名日子" },
+                            eventAt = cal.timeInMillis,
+                            countDown = countDown,
+                            repeatYearly = yearly,
+                            backgroundPath = bg,
+                            createdAt = System.currentTimeMillis(),
+                            updatedAt = System.currentTimeMillis(),
+                            pinned = false,
+                        )
+                    )
+                    onDismiss()
+                }
+            }) { Text("保存") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+    )
+}

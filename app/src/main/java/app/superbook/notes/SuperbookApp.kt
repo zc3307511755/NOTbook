@@ -1,0 +1,25 @@
+package app.superbook.notes
+
+import android.app.Application
+import app.superbook.notes.reminder.ReminderAlarmReceiver
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+class SuperbookApp : Application() {
+    lateinit var container: AppContainer
+        private set
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    override fun onCreate() {
+        super.onCreate()
+        container = AppContainer(this)
+        ReminderAlarmReceiver.ensureChannel(this)
+        appScope.launch {
+            container.repo.seedIfNeeded()
+            container.repo.purgeExpiredTrash()
+            container.scheduler.rescheduleAll()
+        }
+    }
+}

@@ -1,0 +1,114 @@
+package app.superbook.notes.backup
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class BackupHeader(
+    val magic: String = BackupCodec.MAGIC,
+    val version: Int = 1,
+    val kdf: String = "PBKDF2WithHmacSHA256",
+    val iterations: Int,
+    val saltB64: String,
+    val createdAt: Long,
+    val app: String = "Superbook",
+)
+
+@Serializable
+data class BackupPayload(
+    val notes: List<BackupNote>,
+    val notebooks: List<BackupNotebook>,
+    val attachments: List<BackupAttachment>,
+    val reminders: List<BackupReminder>,
+    val countdowns: List<BackupCountdown>,
+)
+
+@Serializable
+data class BackupNote(
+    val uuid: String,
+    val title: String,
+    val bodyJson: String,
+    val notebookUuid: String?,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val pinnedAt: Long?,
+    val deletedAt: Long?,
+    val paperId: String,
+    val charCount: Int,
+    val attachmentCount: Int,
+    val encrypted: Boolean,
+    val revision: Long,
+    val deviceId: String,
+)
+
+@Serializable
+data class BackupNotebook(
+    val uuid: String,
+    val name: String,
+    val sortOrder: Int,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val deletedAt: Long?,
+    val encrypted: Boolean,
+    val kdfSaltB64: String?,
+    val wrappedDekB64: String?,
+    val kdfIterations: Int,
+    val revision: Long,
+)
+
+@Serializable
+data class BackupAttachment(
+    val uuid: String,
+    val noteUuid: String,
+    val kind: String,
+    val relativePath: String,
+    val mimeType: String,
+    val sizeBytes: Long,
+    val createdAt: Long,
+    val encrypted: Boolean,
+    val zipEntry: String,
+)
+
+@Serializable
+data class BackupReminder(
+    val uuid: String,
+    val noteUuid: String?,
+    val type: String,
+    val eventAt: Long,
+    val leadTimeMinutes: Int,
+    val repeatRule: String,
+    val enabled: Boolean,
+    val requestCode: Int,
+    val updatedAt: Long,
+)
+
+@Serializable
+data class BackupCountdown(
+    val uuid: String,
+    val title: String,
+    val eventAt: Long,
+    val countDown: Boolean,
+    val repeatYearly: Boolean,
+    val backgroundPath: String?,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val pinned: Boolean,
+)
+
+data class BackupPreview(
+    val createdAt: Long,
+    val noteCount: Int,
+    val notebookCount: Int,
+    val attachmentCount: Int,
+    val reminderCount: Int,
+    val countdownCount: Int,
+    val conflicts: List<BackupConflict>,
+)
+
+data class BackupConflict(
+    val uuid: String,
+    val title: String,
+    val localUpdatedAt: Long,
+    val backupUpdatedAt: Long,
+)
+
+enum class ConflictChoice { KEEP_LOCAL, OVERWRITE, IMPORT_COPY }
