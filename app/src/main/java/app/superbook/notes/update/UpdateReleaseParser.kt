@@ -13,6 +13,8 @@ object UpdateReleaseParser {
             ?: return UpdateCheckResult.Error("这个版本没有可安装的 APK")
         val versionName = normalizeTag(release.tagName).ifBlank { normalizeTag(release.name) }
         if (versionName.isBlank()) return UpdateCheckResult.Error("无法识别发布版本号")
+        val apkUrl = resolveDownloadUrl(release, apk)
+            ?: return UpdateCheckResult.Error("这个版本没有可下载的安装包地址")
         val remoteCode = parseVersionCode(release.body)
         val newer = when {
             remoteCode != null -> remoteCode > BuildConfig.VERSION_CODE
@@ -24,16 +26,31 @@ object UpdateReleaseParser {
             versionCode = remoteCode,
             displayTitle = release.name.ifBlank { versionName },
             releaseNotes = release.body.orEmpty().trim(),
-            apkUrl = apk.browserDownloadUrl,
+            apkUrl = apkUrl,
             apkSizeBytes = apk.size,
+            apkApiUrl = apk.apiUrl,
         )
     }
 
     fun pickApkAsset(assets: List<GithubReleaseAsset>): GithubReleaseAsset? {
-        val apks = assets.filter { it.name.endsWith(".apk", ignoreCase = true) && it.browserDownloadUrl.isNotBlank() }
+        val apks = assets.filter { asset ->
+            asset.name.endsWith(".apk", ignoreCase = true) &&
+                (asset.browserDownloadUrl.isNotBlank() || asset.apiUrl.isNotBlank() || asset.name.isNotBlank())
+        }
         if (apks.isEmpty()) return null
         return apks.firstOrNull { it.name.contains("superbook", ignoreCase = true) }
             ?: apks.minByOrNull { it.name.length }
+    }
+
+    fun resolveDownloadUrl(release: GithubRelease, asset: GithubReleaseAsset): String? {
+        if (asset.browserDownloadUrl.isNotBlank()) return asset.browserDownloadUrl
+        val tag = release.tagName.trim().ifBlank {
+            normalizeTag(release.name).takeIf { it.isNotBlank() }?.let { "v$it" }.orEmpty()
+        }
+        if (tag.isNotBlank() && asset.name.isNotBlank()) {
+            return GithubReleaseClient.RELEASE_DOWNLOAD_PREFIX + tag + "/" + asset.name
+        }
+        return asset.apiUrl.takeIf { it.isNotBlank() }
     }
 
     fun normalizeTag(raw: String): String {

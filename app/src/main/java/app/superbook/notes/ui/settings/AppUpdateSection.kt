@@ -26,6 +26,7 @@ import app.superbook.notes.BuildConfig
 import app.superbook.notes.update.ApkDownloadInstaller
 import app.superbook.notes.update.GithubReleaseClient
 import app.superbook.notes.update.UpdateCheckResult
+import app.superbook.notes.update.UpdateHttp
 import app.superbook.notes.ui.components.SettingsGroup
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -85,11 +86,11 @@ fun AppUpdateSection() {
             downloading = true
             status = "正在下载…"
             runCatching {
-                val file = installer.downloadApk(update.apkUrl, update.versionName)
+                val file = installer.downloadApk(update.apkUrl, update.versionName, update.apkApiUrl)
                 installer.startInstall(activity, file)
                 status = "已下载，请完成安装"
             }.onFailure {
-                status = "下载失败：${it.message ?: "未知错误"}"
+                status = "下载失败：${UpdateHttp.userMessage(it)}"
             }
             downloading = false
         }

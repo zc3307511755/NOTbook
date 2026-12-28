@@ -18,6 +18,7 @@ data class GithubReleaseAsset(
     val name: String = "",
     @SerialName("browser_download_url") val browserDownloadUrl: String = "",
     val size: Long = 0,
+    @SerialName("url") val apiUrl: String = "",
 )
 
 sealed class UpdateCheckResult {
@@ -30,6 +31,7 @@ sealed class UpdateCheckResult {
         val releaseNotes: String,
         val apkUrl: String,
         val apkSizeBytes: Long,
+        val apkApiUrl: String = "",
     ) : UpdateCheckResult()
 
     data class Error(val message: String) : UpdateCheckResult()

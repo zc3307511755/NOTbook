@@ -5,6 +5,7 @@ import app.superbook.notes.update.GithubReleaseAsset
 import app.superbook.notes.update.UpdateCheckResult
 import app.superbook.notes.update.UpdateReleaseParser
 import com.google.common.truth.Truth.assertThat
+import kotlinx.serialization.json.Json
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -58,5 +59,47 @@ class UpdateReleaseParserTest {
     fun hasZipMagic_detectsApkHeader() {
         assertThat(UpdateReleaseParser.hasZipMagic(byteArrayOf(0x50, 0x4B, 0x03, 0x04, 0))).isTrue()
         assertThat(UpdateReleaseParser.hasZipMagic("not an apk".encodeToByteArray())).isFalse()
+    }
+
+    @Test
+    fun resolveDownloadUrl_buildsGithubAssetUrlWhenBrowserUrlMissing() {
+        val release = GithubRelease(tagName = "v1.1.0")
+        val asset = GithubReleaseAsset(name = "superbook-1.1.0.apk")
+        assertThat(UpdateReleaseParser.resolveDownloadUrl(release, asset))
+            .isEqualTo("https://github.com/zc3307511755/NOTbook/releases/download/v1.1.0/superbook-1.1.0.apk")
+    }
+
+    @Test
+    fun parsePublishedReleaseJson_readsBrowserDownloadUrl() {
+        val json = Json { ignoreUnknownKeys = true }
+        val release = json.decodeFromString<GithubRelease>(PUBLISHED_LATEST_JSON)
+        val apk = UpdateReleaseParser.pickApkAsset(release.assets)
+        assertThat(release.tagName).isEqualTo("v1.1.0")
+        assertThat(apk?.name).isEqualTo("superbook-1.1.0.apk")
+        assertThat(apk?.browserDownloadUrl)
+            .isEqualTo("https://github.com/zc3307511755/NOTbook/releases/download/v1.1.0/superbook-1.1.0.apk")
+        assertThat(apk?.apiUrl)
+            .isEqualTo("https://api.github.com/repos/zc3307511755/NOTbook/releases/assets/959112700")
+        assertThat(UpdateReleaseParser.parseVersionCode(release.body)).isEqualTo(2)
+    }
+
+    companion object {
+        private const val PUBLISHED_LATEST_JSON = """
+            {
+              "tag_name": "v1.1.0",
+              "name": "Superbook 1.1.0",
+              "draft": false,
+              "prerelease": false,
+              "body": "Superbook 1.1.0\n\nversionCode: 2\n",
+              "assets": [
+                {
+                  "url": "https://api.github.com/repos/zc3307511755/NOTbook/releases/assets/959112700",
+                  "name": "superbook-1.1.0.apk",
+                  "size": 88260730,
+                  "browser_download_url": "https://github.com/zc3307511755/NOTbook/releases/download/v1.1.0/superbook-1.1.0.apk"
+                }
+              ]
+            }
+        """
     }
 }
