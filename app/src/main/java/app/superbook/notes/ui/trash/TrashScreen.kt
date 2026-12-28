@@ -49,7 +49,7 @@ fun TrashScreen(container: AppContainer, onBack: () -> Unit) {
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             Text(
-                "删除的笔记会保留 ${Limits.TRASH_RETENTION_DAYS} 天。提醒会先停掉，恢复笔记时再安排。",
+                "删除的笔记会保留 ${Limits.TRASH_RETENTION_DAYS} 天。提醒会先停掉，恢复笔记时再安排。锁定笔记本里的笔记要先解锁才能看到。",
                 modifier = Modifier.padding(16.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

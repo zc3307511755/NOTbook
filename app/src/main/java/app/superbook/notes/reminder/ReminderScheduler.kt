@@ -20,7 +20,9 @@ class ReminderScheduler(
 
     suspend fun rescheduleAll() {
         repo.allReminders().forEach { reminder ->
-            if (reminder.enabled) schedule(reminder) else cancel(reminder.requestCode)
+            val note = reminder.noteUuid?.let { repo.getNote(it) }
+            val trashed = reminder.noteUuid != null && (note == null || note.deletedAt != null)
+            if (reminder.enabled && !trashed) schedule(reminder) else cancel(reminder.requestCode)
         }
     }
 

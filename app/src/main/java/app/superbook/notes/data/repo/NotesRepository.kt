@@ -44,7 +44,15 @@ class NotesRepository(
         }
 
     fun notebooks(): Flow<List<NotebookEntity>> = db.notebooks().observeAll()
-    fun trash(): Flow<List<NoteEntity>> = db.notes().observeTrash()
+    fun trash(): Flow<List<NoteEntity>> =
+        combine(db.notes().observeTrash(), db.notebooks().observeEvery(), session.revision) { notes, notebooks, _ ->
+            val encryptedIds = notebooks.filter { it.encrypted }.map { it.uuid }.toSet()
+            val unlocked = session.unlockedNotebookIds()
+            notes.filter { note ->
+                val nb = note.notebookUuid
+                nb == null || nb !in encryptedIds || nb in unlocked
+            }
+        }
     fun countdowns(): Flow<List<CountdownEntity>> = db.countdowns().observeAll()
     fun notesInNotebook(uuid: String): Flow<List<NoteEntity>> = db.notes().observeNotebook(uuid)
 
@@ -209,9 +217,6 @@ class NotesRepository(
         val note = db.notes().get(uuid) ?: return null
         val now = System.currentTimeMillis()
         db.notes().upsert(note.copy(deletedAt = now, pinnedAt = null, dirty = true))
-        if (reminder != null && reminder.enabled) {
-            db.reminders().upsert(reminder.copy(enabled = false, updatedAt = now))
-        }
         changed()
         return reminder?.takeIf { it.enabled }?.requestCode
     }
@@ -227,16 +232,8 @@ class NotesRepository(
             }
         }
         db.notes().upsert(note.copy(deletedAt = null, updatedAt = now, dirty = true))
-        val reminder = db.reminders().forNote(uuid)
-        val revived = if (reminder != null) {
-            val next = reminder.copy(enabled = true, updatedAt = now)
-            db.reminders().upsert(next)
-            next
-        } else {
-            null
-        }
         changed()
-        return revived
+        return db.reminders().forNote(uuid)?.takeIf { it.enabled }
     }
 
     suspend fun permanentlyDelete(uuid: String) {

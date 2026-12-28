@@ -69,7 +69,14 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
             text = "花一分钟记下今天。系统优化可能影响提醒送达。"
         } else {
             val note = noteUuid?.let { app.container.repo.getNote(it) }
-            title = note?.let { app.container.repo.displayTitle(it) }?.take(16) ?: "笔记提醒"
+            val appLocked = app.container.settings.lockEnabled() && !app.container.session.appUnlocked
+            val notebookLocked = note?.encrypted == true &&
+                note.notebookUuid?.let { !app.container.session.isNotebookUnlocked(it) } != false
+            title = if (note == null || appLocked || notebookLocked) {
+                "笔记提醒"
+            } else {
+                app.container.repo.displayTitle(note).take(16)
+            }
             text = "点击打开这条笔记"
         }
         val pi = PendingIntent.getActivity(

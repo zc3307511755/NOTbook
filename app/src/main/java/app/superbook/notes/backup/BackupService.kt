@@ -131,6 +131,7 @@ class BackupService(
             val noteId = remote.noteUuid
             if (noteId == null) {
                 val existing = repo.dailyReminder()
+                if (existing != null && existing.updatedAt > remote.updatedAt) return@forEach
                 if (existing != null && existing.uuid != remote.uuid) repo.deleteReminder(existing.uuid)
                 repo.upsertReminder(remote.toEntity())
                 return@forEach

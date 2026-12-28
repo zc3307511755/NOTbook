@@ -307,12 +307,26 @@ class StorageRoomTest {
         assertEquals(4242, repo.moveToTrash(note.uuid))
         val paused = repo.reminderFor(note.uuid)
         assertNotNull(paused)
-        assertFalse(paused!!.enabled)
+        assertTrue(paused!!.enabled)
         val revived = repo.restore(note.uuid)
         assertNotNull(revived)
         assertTrue(revived!!.enabled)
         assertEquals(note.uuid, revived.noteUuid)
+        repo.upsertReminder(reminder.copy(enabled = false, updatedAt = System.currentTimeMillis()))
+        repo.moveToTrash(note.uuid)
+        assertEquals(null, repo.restore(note.uuid))
+        assertFalse(repo.reminderFor(note.uuid)!!.enabled)
         repo.permanentlyDelete(note.uuid)
         assertEquals(null, repo.reminderFor(note.uuid))
+    }
+
+    @Test
+    fun lockingAppHidesEncryptedNotebookKeys() = runBlocking {
+        val secret = repo.createNotebook("私密")
+        repo.encryptNotebook(secret.uuid, "pw-secret".toCharArray())
+        assertTrue(repo.session.isNotebookUnlocked(secret.uuid))
+        repo.session.lockApp()
+        assertFalse(repo.session.isNotebookUnlocked(secret.uuid))
+        assertFalse(repo.session.appUnlocked)
     }
 }

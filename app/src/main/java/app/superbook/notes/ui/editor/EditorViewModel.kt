@@ -135,6 +135,21 @@ class EditorViewModel(
         if (_state.value.locked || _state.value.missing) return
         val prev = _state.value.notebookUuid
         if (prev == uuid) return
+        if (uuid != null) {
+            saveScope.launch {
+                val notebook = container.repo.getNotebook(uuid)
+                if (notebook?.encrypted == true && !container.session.isNotebookUnlocked(uuid)) {
+                    _state.value = _state.value.copy(message = "请先解锁该笔记本")
+                    return@launch
+                }
+                moveNotebook(uuid, prev)
+            }
+            return
+        }
+        moveNotebook(uuid, prev)
+    }
+
+    private fun moveNotebook(uuid: String?, prev: String?) {
         _state.value = _state.value.copy(notebookUuid = uuid)
         saveJob?.cancel()
         saveScope.launch {

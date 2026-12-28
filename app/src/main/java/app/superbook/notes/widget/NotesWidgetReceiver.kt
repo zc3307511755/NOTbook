@@ -37,9 +37,10 @@ class NotesWidgetReceiver : AppWidgetProvider() {
                         lines.forEachIndexed { index, viewId ->
                             val note = notes.getOrNull(index)
                             views.setTextViewText(viewId, note?.let { app.container.repo.displayTitle(it) }.orEmpty())
-                            if (note != null) {
-                                views.setOnClickPendingIntent(viewId, openNote(context, note.uuid))
-                            }
+                            views.setOnClickPendingIntent(
+                                viewId,
+                                if (note != null) openNote(context, note.uuid) else openApp(context, id),
+                            )
                         }
                     }
                     appWidgetManager.updateAppWidget(id, views)

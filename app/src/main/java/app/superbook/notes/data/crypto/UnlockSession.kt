@@ -23,6 +23,7 @@ class UnlockSession {
 
     fun lockApp() {
         appUnlocked = false
+        notebookKeys.clear()
         bump()
     }
 
