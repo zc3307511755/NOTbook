@@ -174,6 +174,17 @@ class StorageRoomTest {
     }
 
     @Test
+    fun restoringNoteAlsoRestoresDeletedNotebook() = runBlocking {
+        val notebook = repo.createNotebook("旧本")
+        val note = repo.createNote(notebookUuid = notebook.uuid, document = NoteDocument(listOf(NoteBlock.Paragraph(text = "回来"))))
+        repo.deleteNotebook(notebook.uuid)
+        assertTrue(repo.notebooks().first().none { it.uuid == notebook.uuid })
+        repo.restore(note.uuid)
+        assertTrue(repo.notebooks().first().any { it.uuid == notebook.uuid })
+        assertEquals(null, repo.getNote(note.uuid)!!.deletedAt)
+    }
+
+    @Test
     fun keepLocalRestoreDoesNotReplaceReminderOrNewerCountdown() = runBlocking {
         val note = repo.createNote(document = NoteDocument(listOf(NoteBlock.Paragraph(text = "备份"))))
         repo.upsertReminder(

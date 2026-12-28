@@ -219,6 +219,13 @@ class NotesRepository(
     suspend fun restore(uuid: String): ReminderEntity? {
         val note = db.notes().get(uuid) ?: return null
         val now = System.currentTimeMillis()
+        val notebookId = note.notebookUuid
+        if (notebookId != null) {
+            val notebook = db.notebooks().get(notebookId)
+            if (notebook?.deletedAt != null) {
+                db.notebooks().upsert(notebook.copy(deletedAt = null, updatedAt = now, dirty = true))
+            }
+        }
         db.notes().upsert(note.copy(deletedAt = null, updatedAt = now, dirty = true))
         val reminder = db.reminders().forNote(uuid)
         val revived = if (reminder != null) {

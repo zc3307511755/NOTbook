@@ -16,6 +16,7 @@ class BootReceiver : BroadcastReceiver() {
             try {
                 app.container.repo.purgeExpiredTrash()
                 app.container.scheduler.rescheduleAll()
+                app.container.refreshWidgets()
             } finally {
                 pending.finish()
             }
