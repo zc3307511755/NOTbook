@@ -25,3 +25,13 @@
 ```
 
 调试 APK：`app/build/outputs/apk/debug/app-debug.apk`
+
+## 应用内更新
+
+设置 → **软件更新** 会从 [GitHub Releases](https://github.com/zc3307511755/NOTbook/releases/latest) 检查新版本。发布时请：
+
+1. 将 `versionCode` / `versionName` 提高到高于商店中的版本；
+2. 在 Release 中附带 `.apk` 资源（建议文件名包含 `superbook`）；
+3. 可选：在 Release 正文中写明 `versionCode: N`，便于与语义化版本并用。
+
+未发布任何 Release 或 Release 中没有 APK 时，应用会提示已是最新或无可用更新，不会崩溃。
