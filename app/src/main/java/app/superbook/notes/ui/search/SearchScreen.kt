@@ -1,0 +1,60 @@
+package app.superbook.notes.ui.search
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import app.superbook.notes.AppContainer
+import app.superbook.notes.data.db.NoteEntity
+import app.superbook.notes.ui.home.NoteCard
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SearchScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String) -> Unit) {
+    var query by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<NoteEntity>>(emptyList()) }
+    LaunchedEffect(query) {
+        results = container.repo.search(query)
+    }
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("搜索") },
+                navigationIcon = { TextButton(onClick = onBack) { Text("返回") } },
+            )
+        }
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("标题、正文或笔记本") },
+                singleLine = true,
+            )
+            LazyColumn(contentPadding = PaddingValues(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(results, key = { it.uuid }) { note ->
+                    NoteCard(note, null, container.repo.displayTitle(note), onOpen)
+                }
+            }
+        }
+    }
+}

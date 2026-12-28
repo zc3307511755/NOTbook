@@ -1,0 +1,428 @@
+package app.superbook.notes.data.repo
+
+import app.superbook.notes.data.crypto.CryptoEngine
+import app.superbook.notes.data.crypto.UnlockSession
+import app.superbook.notes.data.db.AppDatabase
+import app.superbook.notes.data.db.AttachmentEntity
+import app.superbook.notes.data.db.CountdownEntity
+import app.superbook.notes.data.db.NoteEntity
+import app.superbook.notes.data.db.NotebookEntity
+import app.superbook.notes.data.db.ReminderEntity
+import app.superbook.notes.data.files.AttachmentStore
+import app.superbook.notes.data.prefs.SettingsStore
+import app.superbook.notes.domain.Limits
+import app.superbook.notes.domain.model.AttachmentKind
+import app.superbook.notes.domain.model.NoteBlock
+import app.superbook.notes.domain.model.NoteDocument
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import java.util.UUID
+import javax.crypto.SecretKey
+
+class NotesRepository(
+    private val db: AppDatabase,
+    private val files: AttachmentStore,
+    private val settings: SettingsStore,
+    val session: UnlockSession,
+) {
+    fun observeTimeline(): Flow<List<NoteEntity>> =
+        combine(db.notes().observeActive(), db.notebooks().observeAll(), session.revision) { notes, notebooks, _ ->
+            val encryptedIds = notebooks.filter { it.encrypted }.map { it.uuid }.toSet()
+            val unlocked = session.unlockedNotebookIds()
+            notes.filter { note ->
+                val nb = note.notebookUuid
+                nb == null || nb !in encryptedIds || nb in unlocked
+            }
+        }
+
+    fun notebooks(): Flow<List<NotebookEntity>> = db.notebooks().observeAll()
+    fun trash(): Flow<List<NoteEntity>> = db.notes().observeTrash()
+    fun countdowns(): Flow<List<CountdownEntity>> = db.countdowns().observeAll()
+    fun notesInNotebook(uuid: String): Flow<List<NoteEntity>> = db.notes().observeNotebook(uuid)
+
+    suspend fun seedIfNeeded() {
+        val current = settings.current()
+        settings.ensureDeviceId()
+        if (current.seeded) return
+        if (db.notebooks().all().isNotEmpty()) {
+            settings.setSeeded()
+            return
+        }
+        val now = System.currentTimeMillis()
+        listOf("日记", "待办", "灵感", "购物").forEachIndexed { index, name ->
+            db.notebooks().upsert(
+                NotebookEntity(
+                    uuid = UUID.randomUUID().toString(),
+                    name = name,
+                    sortOrder = index,
+                    createdAt = now,
+                    updatedAt = now,
+                    deletedAt = null,
+                    encrypted = false,
+                    kdfSalt = null,
+                    wrappedDek = null,
+                    kdfIterations = CryptoEngine.PBKDF2_ITERATIONS,
+                    revision = 1,
+                    dirty = true,
+                )
+            )
+        }
+        settings.setSeeded()
+    }
+
+    suspend fun getNote(uuid: String): NoteEntity? = db.notes().get(uuid)
+    suspend fun getNotebook(uuid: String): NotebookEntity? = db.notebooks().get(uuid)
+    suspend fun allNotes(): List<NoteEntity> = db.notes().all()
+    suspend fun allNotebooks(): List<NotebookEntity> = db.notebooks().all()
+    suspend fun allAttachments(): List<AttachmentEntity> = db.attachments().all()
+    suspend fun allReminders(): List<ReminderEntity> = db.reminders().all()
+    suspend fun allCountdowns(): List<CountdownEntity> = db.countdowns().all()
+    suspend fun attachmentsFor(noteUuid: String) = db.attachments().forNote(noteUuid)
+    suspend fun reminderFor(noteUuid: String) = db.reminders().forNote(noteUuid)
+    suspend fun dailyReminder() = db.reminders().byType(ReminderTypes.DAILY_WRITE)
+    suspend fun enabledReminders() = db.reminders().enabled()
+
+    suspend fun search(query: String): List<NoteEntity> {
+        val q = query.trim()
+        if (q.isBlank()) return emptyList()
+        val notebooks = db.notebooks().allActive().associateBy { it.uuid }
+        return db.notes().all()
+            .filter { it.deletedAt == null }
+            .filterVisible()
+            .filter { note ->
+                val notebookName = note.notebookUuid?.let { notebooks[it]?.name }.orEmpty()
+                val title = displayTitle(note)
+                val body = runCatching { decodeDocument(note).plainText() }.getOrDefault("")
+                title.contains(q, ignoreCase = true) ||
+                    body.contains(q, ignoreCase = true) ||
+                    notebookName.contains(q, ignoreCase = true)
+            }
+            .sortedByDescending { it.updatedAt }
+    }
+
+    suspend fun createNote(
+        notebookUuid: String? = null,
+        document: NoteDocument = NoteDocument.empty(),
+        paperId: String? = null,
+    ): NoteEntity {
+        val now = System.currentTimeMillis()
+        val paper = paperId ?: settings.current().defaultPaper
+        val stored = protectForStorage(document, notebookUuid)
+        val note = NoteEntity(
+            uuid = UUID.randomUUID().toString(),
+            title = stored.title,
+            bodyJson = stored.bodyJson,
+            notebookUuid = notebookUuid,
+            createdAt = now,
+            updatedAt = now,
+            pinnedAt = null,
+            deletedAt = null,
+            paperId = paper,
+            charCount = document.charCount(),
+            attachmentCount = document.attachmentCount(),
+            encrypted = stored.encrypted,
+            revision = 1,
+            deviceId = settings.ensureDeviceId(),
+            dirty = true,
+        )
+        db.notes().upsert(note)
+        return note
+    }
+
+    suspend fun saveNote(
+        uuid: String,
+        document: NoteDocument,
+        notebookUuid: String?,
+        paperId: String,
+    ): NoteEntity {
+        require(document.charCount() <= Limits.MAX_NOTE_CHARS) { "正文超过 ${Limits.MAX_NOTE_CHARS} 字" }
+        require(document.attachmentCount() <= Limits.MAX_ATTACHMENTS) { "附件不能超过 ${Limits.MAX_ATTACHMENTS} 个" }
+        val existing = db.notes().get(uuid) ?: error("笔记不存在")
+        val stored = protectForStorage(document, notebookUuid)
+        val updated = existing.copy(
+            title = stored.title,
+            bodyJson = stored.bodyJson,
+            notebookUuid = notebookUuid,
+            paperId = paperId,
+            charCount = document.charCount(),
+            attachmentCount = document.attachmentCount(),
+            encrypted = stored.encrypted,
+            updatedAt = System.currentTimeMillis(),
+            revision = existing.revision + 1,
+            dirty = true,
+        )
+        db.notes().upsert(updated)
+        return updated
+    }
+
+    suspend fun decodeDocument(note: NoteEntity): NoteDocument {
+        if (!note.encrypted) return NoteDocument.parse(note.bodyJson)
+        val notebookId = note.notebookUuid ?: return NoteDocument.empty()
+        val key = session.notebookKey(notebookId) ?: return NoteDocument.empty()
+        val plain = CryptoEngine.decrypt(android.util.Base64.decode(note.bodyJson, android.util.Base64.NO_WRAP), key)
+        return NoteDocument.parse(plain.decodeToString())
+    }
+
+    fun displayTitle(note: NoteEntity): String {
+        if (!note.encrypted) return note.title
+        val notebookId = note.notebookUuid ?: return "加密笔记"
+        val key = session.notebookKey(notebookId) ?: return "加密笔记"
+        return runCatching {
+            CryptoEngine.decrypt(android.util.Base64.decode(note.title, android.util.Base64.NO_WRAP), key).decodeToString()
+        }.getOrDefault("加密笔记")
+    }
+
+    suspend fun pin(uuid: String, pinned: Boolean) {
+        val note = db.notes().get(uuid) ?: return
+        db.notes().upsert(note.copy(pinnedAt = if (pinned) System.currentTimeMillis() else null, updatedAt = System.currentTimeMillis(), dirty = true))
+    }
+
+    suspend fun moveToTrash(uuid: String) {
+        val note = db.notes().get(uuid) ?: return
+        db.notes().upsert(note.copy(deletedAt = System.currentTimeMillis(), pinnedAt = null, dirty = true))
+        db.reminders().deleteForNote(uuid)
+    }
+
+    suspend fun restore(uuid: String) {
+        val note = db.notes().get(uuid) ?: return
+        db.notes().upsert(note.copy(deletedAt = null, updatedAt = System.currentTimeMillis(), dirty = true))
+    }
+
+    suspend fun permanentlyDelete(uuid: String) {
+        db.attachments().forNote(uuid).forEach { files.delete(it.relativePath) }
+        db.attachments().deleteForNote(uuid)
+        db.reminders().deleteForNote(uuid)
+        files.deleteNoteDir(uuid)
+        db.notes().hardDelete(uuid)
+    }
+
+    suspend fun purgeExpiredTrash(now: Long = System.currentTimeMillis()) {
+        val cutoff = now - Limits.TRASH_RETENTION_DAYS * 24L * 60L * 60L * 1000L
+        db.notes().expiredTrash(cutoff).forEach { permanentlyDelete(it.uuid) }
+    }
+
+    suspend fun createNotebook(name: String): NotebookEntity {
+        val now = System.currentTimeMillis()
+        val item = NotebookEntity(
+            uuid = UUID.randomUUID().toString(),
+            name = name.trim().ifBlank { "未命名笔记本" },
+            sortOrder = db.notebooks().allActive().size,
+            createdAt = now,
+            updatedAt = now,
+            deletedAt = null,
+            encrypted = false,
+            kdfSalt = null,
+            wrappedDek = null,
+            kdfIterations = CryptoEngine.PBKDF2_ITERATIONS,
+            revision = 1,
+            dirty = true,
+        )
+        db.notebooks().upsert(item)
+        return item
+    }
+
+    suspend fun renameNotebook(uuid: String, name: String) {
+        val item = db.notebooks().get(uuid) ?: return
+        db.notebooks().upsert(item.copy(name = name.trim().ifBlank { item.name }, updatedAt = System.currentTimeMillis(), revision = item.revision + 1, dirty = true))
+    }
+
+    suspend fun deleteNotebook(uuid: String) {
+        val notes = db.notes().all().filter { it.notebookUuid == uuid && it.deletedAt == null }
+        notes.forEach { moveToTrash(it.uuid) }
+        val item = db.notebooks().get(uuid) ?: return
+        db.notebooks().upsert(item.copy(deletedAt = System.currentTimeMillis(), dirty = true))
+        session.lockNotebook(uuid)
+    }
+
+    suspend fun encryptNotebook(uuid: String, password: CharArray) {
+        val item = db.notebooks().get(uuid) ?: return
+        val salt = CryptoEngine.newSalt()
+        val kek = CryptoEngine.deriveKey(password, salt)
+        val dekRaw = CryptoEngine.newDek()
+        val dek = CryptoEngine.aesKey(dekRaw)
+        val wrapped = CryptoEngine.wrapKey(dekRaw, kek)
+        db.notes().all().filter { it.notebookUuid == uuid }.forEach { note ->
+            val doc = if (note.encrypted) decodeDocument(note) else NoteDocument.parse(note.bodyJson)
+            val bodyCipher = CryptoEngine.encrypt(NoteDocument.stringify(doc).encodeToByteArray(), dek)
+            val titleCipher = CryptoEngine.encrypt(doc.titleFromFirstLine().encodeToByteArray(), dek)
+            db.notes().upsert(
+                note.copy(
+                    title = android.util.Base64.encodeToString(titleCipher, android.util.Base64.NO_WRAP),
+                    bodyJson = android.util.Base64.encodeToString(bodyCipher, android.util.Base64.NO_WRAP),
+                    encrypted = true,
+                    dirty = true,
+                )
+            )
+            encryptAttachments(note.uuid, dek)
+        }
+        db.notebooks().upsert(
+            item.copy(
+                encrypted = true,
+                kdfSalt = salt,
+                wrappedDek = wrapped,
+                kdfIterations = CryptoEngine.PBKDF2_ITERATIONS,
+                updatedAt = System.currentTimeMillis(),
+                dirty = true,
+            )
+        )
+        session.unlockNotebook(uuid, dek)
+    }
+
+    suspend fun unlockNotebook(uuid: String, password: CharArray): Boolean {
+        val item = db.notebooks().get(uuid) ?: return false
+        if (!item.encrypted) {
+            return true
+        }
+        val salt = item.kdfSalt ?: return false
+        val wrapped = item.wrappedDek ?: return false
+        return try {
+            val kek = CryptoEngine.deriveKey(password, salt, item.kdfIterations)
+            val dek = CryptoEngine.unwrapKey(wrapped, kek)
+            session.unlockNotebook(uuid, dek)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    suspend fun removeNotebookEncryption(uuid: String, password: CharArray): Boolean {
+        if (!unlockNotebook(uuid, password)) return false
+        val key = session.notebookKey(uuid) ?: return false
+        db.notes().all().filter { it.notebookUuid == uuid }.forEach { note ->
+            val doc = decodeDocument(note)
+            db.notes().upsert(
+                note.copy(
+                    title = doc.titleFromFirstLine(),
+                    bodyJson = NoteDocument.stringify(doc),
+                    encrypted = false,
+                    dirty = true,
+                )
+            )
+            decryptAttachments(note.uuid, key)
+        }
+        val item = db.notebooks().get(uuid) ?: return false
+        db.notebooks().upsert(item.copy(encrypted = false, kdfSalt = null, wrappedDek = null, updatedAt = System.currentTimeMillis(), dirty = true))
+        session.lockNotebook(uuid)
+        return true
+    }
+
+    suspend fun addAttachment(
+        noteUuid: String,
+        kind: AttachmentKind,
+        ext: String,
+        mime: String,
+        bytes: ByteArray,
+    ): AttachmentEntity {
+        val note = db.notes().get(noteUuid) ?: error("笔记不存在")
+        require(note.attachmentCount < Limits.MAX_ATTACHMENTS) { "附件不能超过 ${Limits.MAX_ATTACHMENTS} 个" }
+        val id = UUID.randomUUID().toString()
+        val key = note.notebookUuid?.let { session.notebookKey(it) }
+        val encrypt = note.encrypted
+        if (encrypt) requireNotNull(key) { "请先解锁笔记本" }
+        val (path, size) = files.importStream(noteUuid, id, ext, bytes.inputStream(), if (encrypt) key else null)
+        val entity = AttachmentEntity(
+            uuid = id,
+            noteUuid = noteUuid,
+            kind = kind.name,
+            relativePath = path,
+            mimeType = mime,
+            sizeBytes = size,
+            createdAt = System.currentTimeMillis(),
+            encrypted = encrypt,
+        )
+        db.attachments().upsert(entity)
+        db.notes().upsert(note.copy(attachmentCount = note.attachmentCount + 1, updatedAt = System.currentTimeMillis(), dirty = true))
+        return entity
+    }
+
+    suspend fun upsertReminder(reminder: ReminderEntity) = db.reminders().upsert(reminder)
+    suspend fun deleteReminder(uuid: String) = db.reminders().delete(uuid)
+    suspend fun upsertCountdown(item: CountdownEntity) = db.countdowns().upsert(item)
+    suspend fun deleteCountdown(uuid: String) = db.countdowns().delete(uuid)
+    suspend fun getCountdown(uuid: String) = db.countdowns().get(uuid)
+
+    suspend fun replaceAllFromBackup(
+        notes: List<NoteEntity>,
+        notebooks: List<NotebookEntity>,
+        attachments: List<AttachmentEntity>,
+        reminders: List<ReminderEntity>,
+        countdowns: List<CountdownEntity>,
+    ) {
+        notebooks.forEach { db.notebooks().upsert(it) }
+        notes.forEach { db.notes().upsert(it) }
+        attachments.forEach { db.attachments().upsert(it) }
+        reminders.forEach { db.reminders().upsert(it) }
+        countdowns.forEach { db.countdowns().upsert(it) }
+    }
+
+    suspend fun upsertNoteEntity(note: NoteEntity) = db.notes().upsert(note)
+    suspend fun upsertNotebookEntity(item: NotebookEntity) = db.notebooks().upsert(item)
+    suspend fun upsertAttachmentEntity(item: AttachmentEntity) = db.attachments().upsert(item)
+
+    fun unlockedIds(): List<String> {
+        val ids = session.unlockedNotebookIds().toList()
+        return ids.ifEmpty { listOf("__none__") }
+    }
+
+    private suspend fun List<NoteEntity>.filterVisible(): List<NoteEntity> {
+        val encryptedIds = db.notebooks().allActive().filter { it.encrypted }.map { it.uuid }.toSet()
+        val unlocked = session.unlockedNotebookIds()
+        return filter { note ->
+            val nb = note.notebookUuid
+            nb == null || nb !in encryptedIds || nb in unlocked
+        }
+    }
+
+    private suspend fun protectForStorage(document: NoteDocument, notebookUuid: String?): StoredBody {
+        val notebook = notebookUuid?.let { db.notebooks().get(it) }
+        val title = document.titleFromFirstLine()
+        if (notebook?.encrypted != true) {
+            return StoredBody(title, NoteDocument.stringify(document), false)
+        }
+        val key = session.notebookKey(notebook.uuid) ?: error("请先解锁笔记本")
+        val body = CryptoEngine.encrypt(NoteDocument.stringify(document).encodeToByteArray(), key)
+        val titleCipher = CryptoEngine.encrypt(title.encodeToByteArray(), key)
+        return StoredBody(
+            title = android.util.Base64.encodeToString(titleCipher, android.util.Base64.NO_WRAP),
+            bodyJson = android.util.Base64.encodeToString(body, android.util.Base64.NO_WRAP),
+            encrypted = true,
+        )
+    }
+
+    private suspend fun encryptAttachments(noteUuid: String, key: SecretKey) {
+        db.attachments().forNote(noteUuid).forEach { att ->
+            if (att.encrypted) return@forEach
+            val plain = files.fileFor(att.relativePath).readBytes()
+            val newPath = att.relativePath + ".sbx"
+            files.fileFor(newPath).apply { parentFile?.mkdirs() }.writeBytes(CryptoEngine.encrypt(plain, key))
+            files.delete(att.relativePath)
+            db.attachments().upsert(att.copy(relativePath = newPath, encrypted = true))
+        }
+    }
+
+    private suspend fun decryptAttachments(noteUuid: String, key: SecretKey) {
+        db.attachments().forNote(noteUuid).forEach { att ->
+            if (!att.encrypted) return@forEach
+            val plain = CryptoEngine.decrypt(files.fileFor(att.relativePath).readBytes(), key)
+            val newPath = att.relativePath.removeSuffix(".sbx")
+            files.fileFor(newPath).writeBytes(plain)
+            files.delete(att.relativePath)
+            db.attachments().upsert(att.copy(relativePath = newPath, encrypted = false))
+        }
+    }
+
+    private data class StoredBody(val title: String, val bodyJson: String, val encrypted: Boolean)
+}
+
+object ReminderTypes {
+    const val NOTE = "NOTE"
+    const val DAILY_WRITE = "DAILY_WRITE"
+}
+
+object RepeatRules {
+    const val NONE = "NONE"
+    const val DAILY = "DAILY"
+    const val WEEKLY = "WEEKLY"
+    const val MONTHLY = "MONTHLY"
+    const val YEARLY = "YEARLY"
+}

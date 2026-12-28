@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_voice"
+        android:shortcutId="voice"
+        android:shortcutShortLabel="@string/shortcut_voice">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="superbook://note/new?mode=voice"
+            android:targetClass="app.superbook.notes.MainActivity"
+            android:targetPackage="app.superbook.notes" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_photo"
+        android:shortcutId="photo"
+        android:shortcutShortLabel="@string/shortcut_photo">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="superbook://note/new?mode=photo"
+            android:targetClass="app.superbook.notes.MainActivity"
+            android:targetPackage="app.superbook.notes" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_todo"
+        android:shortcutId="todo"
+        android:shortcutShortLabel="@string/shortcut_todo">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="superbook://note/new?mode=todo"
+            android:targetClass="app.superbook.notes.MainActivity"
+            android:targetPackage="app.superbook.notes" />
+    </shortcut>
+</shortcuts>

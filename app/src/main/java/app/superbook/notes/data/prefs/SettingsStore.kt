@@ -1,0 +1,131 @@
+package app.superbook.notes.data.prefs
+
+import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import java.util.UUID
+
+private val Context.dataStore by preferencesDataStore("superbook_settings")
+
+data class AppSettings(
+    val darkMode: String = "system",
+    val indentFirstLine: Boolean = false,
+    val hideDivider: Boolean = false,
+    val useCustomSignature: Boolean = false,
+    val signaturePath: String? = null,
+    val showTimeline: Boolean = true,
+    val showNotebooks: Boolean = true,
+    val showCountdown: Boolean = true,
+    val dailyReminderEnabled: Boolean = false,
+    val dailyReminderHour: Int = 21,
+    val dailyReminderMinute: Int = 0,
+    val lockTimeoutMinutes: Int = 1,
+    val defaultPaper: String = "sand",
+    val deviceId: String = "",
+    val seeded: Boolean = false,
+)
+
+class SettingsStore(private val context: Context) {
+    private object Keys {
+        val darkMode = stringPreferencesKey("dark_mode")
+        val indent = booleanPreferencesKey("indent_first_line")
+        val hideDivider = booleanPreferencesKey("hide_divider")
+        val useSign = booleanPreferencesKey("use_custom_signature")
+        val signPath = stringPreferencesKey("signature_path")
+        val showTimeline = booleanPreferencesKey("tab_timeline")
+        val showNotebooks = booleanPreferencesKey("tab_notebooks")
+        val showCountdown = booleanPreferencesKey("tab_countdown")
+        val dailyEnabled = booleanPreferencesKey("daily_reminder")
+        val dailyHour = intPreferencesKey("daily_hour")
+        val dailyMinute = intPreferencesKey("daily_minute")
+        val lockTimeout = intPreferencesKey("lock_timeout")
+        val paper = stringPreferencesKey("default_paper")
+        val deviceId = stringPreferencesKey("device_id")
+        val seeded = booleanPreferencesKey("seeded")
+        val lockSalt = stringPreferencesKey("lock_salt")
+        val lockHash = stringPreferencesKey("lock_hash")
+        val lockEnabled = booleanPreferencesKey("lock_enabled")
+    }
+
+    val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
+        AppSettings(
+            darkMode = p[Keys.darkMode] ?: "system",
+            indentFirstLine = p[Keys.indent] ?: false,
+            hideDivider = p[Keys.hideDivider] ?: false,
+            useCustomSignature = p[Keys.useSign] ?: false,
+            signaturePath = p[Keys.signPath],
+            showTimeline = p[Keys.showTimeline] ?: true,
+            showNotebooks = p[Keys.showNotebooks] ?: true,
+            showCountdown = p[Keys.showCountdown] ?: true,
+            dailyReminderEnabled = p[Keys.dailyEnabled] ?: false,
+            dailyReminderHour = p[Keys.dailyHour] ?: 21,
+            dailyReminderMinute = p[Keys.dailyMinute] ?: 0,
+            lockTimeoutMinutes = p[Keys.lockTimeout] ?: 1,
+            defaultPaper = p[Keys.paper] ?: "sand",
+            deviceId = p[Keys.deviceId] ?: "",
+            seeded = p[Keys.seeded] ?: false,
+        )
+    }
+
+    suspend fun current(): AppSettings = settings.first()
+
+    suspend fun ensureDeviceId(): String {
+        val existing = current().deviceId
+        if (existing.isNotBlank()) return existing
+        val id = UUID.randomUUID().toString()
+        context.dataStore.edit { it[Keys.deviceId] = id }
+        return id
+    }
+
+    suspend fun setDarkMode(value: String) = context.dataStore.edit { it[Keys.darkMode] = value }
+    suspend fun setIndent(value: Boolean) = context.dataStore.edit { it[Keys.indent] = value }
+    suspend fun setHideDivider(value: Boolean) = context.dataStore.edit { it[Keys.hideDivider] = value }
+    suspend fun setUseSignature(value: Boolean) = context.dataStore.edit { it[Keys.useSign] = value }
+    suspend fun setSignaturePath(path: String?) = context.dataStore.edit {
+        if (path == null) it.remove(Keys.signPath) else it[Keys.signPath] = path
+    }
+    suspend fun setDefaultPaper(id: String) = context.dataStore.edit { it[Keys.paper] = id }
+    suspend fun setSeeded() = context.dataStore.edit { it[Keys.seeded] = true }
+    suspend fun setDailyReminder(enabled: Boolean, hour: Int, minute: Int) = context.dataStore.edit {
+        it[Keys.dailyEnabled] = enabled
+        it[Keys.dailyHour] = hour
+        it[Keys.dailyMinute] = minute
+    }
+
+    suspend fun setTabs(timeline: Boolean, notebooks: Boolean, countdown: Boolean) {
+        val visible = listOf(timeline, notebooks, countdown).count { it }
+        require(visible >= 1) { "至少保留一个栏目" }
+        context.dataStore.edit {
+            it[Keys.showTimeline] = timeline
+            it[Keys.showNotebooks] = notebooks
+            it[Keys.showCountdown] = countdown
+        }
+    }
+
+    suspend fun lockEnabled(): Boolean = context.dataStore.data.first()[Keys.lockEnabled] ?: false
+
+    suspend fun saveLock(saltB64: String, hashB64: String) = context.dataStore.edit {
+        it[Keys.lockSalt] = saltB64
+        it[Keys.lockHash] = hashB64
+        it[Keys.lockEnabled] = true
+    }
+
+    suspend fun clearLock() = context.dataStore.edit {
+        it.remove(Keys.lockSalt)
+        it.remove(Keys.lockHash)
+        it[Keys.lockEnabled] = false
+    }
+
+    suspend fun lockMaterial(): Pair<String, String>? {
+        val p = context.dataStore.data.first()
+        val salt = p[Keys.lockSalt] ?: return null
+        val hash = p[Keys.lockHash] ?: return null
+        return salt to hash
+    }
+}

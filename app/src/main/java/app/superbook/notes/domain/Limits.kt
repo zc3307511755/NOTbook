@@ -1,0 +1,10 @@
+package app.superbook.notes.domain
+
+object Limits {
+    const val MAX_NOTE_CHARS = 30_000
+    const val MAX_ATTACHMENTS = 30
+    const val LARGE_VIDEO_BYTES = 100L * 1024L * 1024L
+    const val TRASH_RETENTION_DAYS = 30
+    const val AUTOSAVE_DELAY_MS = 500L
+    const val TITLE_MAX = 80
+}
