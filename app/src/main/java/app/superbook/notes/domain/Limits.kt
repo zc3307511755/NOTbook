@@ -8,4 +8,5 @@ object Limits {
     const val TRASH_RETENTION_DAYS = 30
     const val AUTOSAVE_DELAY_MS = 500L
     const val TITLE_MAX = 80
+    const val MAX_BACKUP_BYTES = 200L * 1024L * 1024L
 }

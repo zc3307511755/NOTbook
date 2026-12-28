@@ -278,7 +278,7 @@ class EditorViewModel(
         if (current.locked || current.missing || current.note == null) return
         if (current.document.charCount() > 0 || current.document.attachmentCount() > 0) return
         if (current.note.pinnedAt != null) return
-        if (container.repo.reminderFor(noteId) != null) return
+        if (container.repo.reminderFor(noteId)?.enabled == true) return
         container.repo.permanentlyDelete(noteId)
     }
 

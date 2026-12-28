@@ -130,6 +130,10 @@ class NotesRepository(
     ): NoteEntity {
         val now = System.currentTimeMillis()
         val paper = paperId ?: settings.current().defaultPaper
+        val notebook = notebookUuid?.let { db.notebooks().get(it) }
+        if (notebook?.encrypted == true && !session.isNotebookUnlocked(notebook.uuid)) {
+            error("请先解锁笔记本")
+        }
         val stored = protectForStorage(document, notebookUuid)
         val note = NoteEntity(
             uuid = UUID.randomUUID().toString(),

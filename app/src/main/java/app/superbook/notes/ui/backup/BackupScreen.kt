@@ -83,7 +83,7 @@ fun BackupScreen(container: AppContainer, onBack: () -> Unit) {
         scope.launch {
             runCatching {
                 val blob = withContext(Dispatchers.IO) {
-                    context.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
+                    container.files.readUriCapped(uri, app.superbook.notes.domain.Limits.MAX_BACKUP_BYTES)
                 }
                 pendingBlob = blob
                 val next = withContext(Dispatchers.IO) {
