@@ -12,8 +12,6 @@ import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 
 class ApkDownloadInstaller(private val context: Context) {
 
@@ -32,27 +30,23 @@ class ApkDownloadInstaller(private val context: Context) {
         }
     }
 
-    suspend fun downloadApk(url: String, versionName: String): File = withContext(Dispatchers.IO) {
+    suspend fun downloadApk(
+        url: String,
+        versionName: String,
+        fallbackApiUrl: String = "",
+    ): File = withContext(Dispatchers.IO) {
         val safeName = versionName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
         val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.cacheDir
         dir.mkdirs()
         val file = File(dir, "superbook-update-$safeName.apk")
         if (file.exists()) file.delete()
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            instanceFollowRedirects = true
-            connectTimeout = 20_000
-            readTimeout = 300_000
-            requestMethod = "GET"
-            setRequestProperty("Accept", "application/vnd.android.package-archive, application/octet-stream, */*")
-            setRequestProperty("User-Agent", "Superbook-Android")
-        }
         try {
-            val code = connection.responseCode
-            if (code !in 200..299) {
-                throw IllegalStateException("下载失败（HTTP $code）")
-            }
-            connection.inputStream.use { input ->
-                file.outputStream().use { output -> input.copyTo(output) }
+            try {
+                downloadOnce(url, file, githubDownloadHeaders())
+            } catch (primary: Exception) {
+                if (fallbackApiUrl.isBlank() || fallbackApiUrl == url) throw primary
+                if (file.exists()) file.delete()
+                downloadOnce(fallbackApiUrl, file, githubApiAssetHeaders())
             }
             val header = ByteArray(4)
             val read = file.inputStream().use { it.read(header) }
@@ -67,8 +61,6 @@ class ApkDownloadInstaller(private val context: Context) {
         } catch (t: Throwable) {
             file.delete()
             throw t
-        } finally {
-            connection.disconnect()
         }
     }
 
@@ -86,4 +78,25 @@ class ApkDownloadInstaller(private val context: Context) {
         }
         activity.startActivity(intent)
     }
+
+    private fun downloadOnce(url: String, file: File, headers: Map<String, String>) {
+        UpdateHttp.downloadToFile(
+            startUrl = url,
+            destination = file,
+            headers = headers,
+            connectTimeoutMs = 20_000,
+            readTimeoutMs = 300_000,
+        )
+    }
+
+    private fun githubDownloadHeaders(): Map<String, String> = mapOf(
+        "Accept" to "application/octet-stream, application/vnd.android.package-archive, */*",
+        "User-Agent" to UpdateHttp.USER_AGENT_PREFIX,
+    )
+
+    private fun githubApiAssetHeaders(): Map<String, String> = mapOf(
+        "Accept" to "application/octet-stream",
+        "User-Agent" to UpdateHttp.USER_AGENT_PREFIX,
+        "X-GitHub-Api-Version" to "2022-11-28",
+    )
 }
