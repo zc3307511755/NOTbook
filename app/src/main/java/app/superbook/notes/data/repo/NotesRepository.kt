@@ -312,6 +312,11 @@ class NotesRepository(
         val item = db.notebooks().get(uuid) ?: return
         if (item.encrypted) error("笔记本已经加密")
         val notes = db.notes().all().filter { it.notebookUuid == uuid }
+        notes.forEach { note ->
+            db.attachments().forNote(note.uuid).forEach { att ->
+                if (!files.fileFor(att.relativePath).exists()) error("附件缺失，无法加密：${att.relativePath}")
+            }
+        }
         val decoded = notes.map { note ->
             val doc = if (note.encrypted) {
                 val key = note.notebookUuid?.let { session.notebookKey(it) } ?: error("请先解锁笔记本")
@@ -464,7 +469,12 @@ class NotesRepository(
     }
 
     suspend fun deleteCountdown(uuid: String) {
+        val item = db.countdowns().get(uuid)
         db.countdowns().delete(uuid)
+        item?.backgroundPath?.let { path ->
+            val file = java.io.File(path)
+            if (file.absolutePath.startsWith(files.countdownBg.absolutePath)) file.delete()
+        }
         changed()
     }
     suspend fun getCountdown(uuid: String) = db.countdowns().get(uuid)

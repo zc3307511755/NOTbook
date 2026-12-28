@@ -387,4 +387,23 @@ class StorageRoomTest {
         assertEquals(listOf(extra.uuid), repo.attachmentsFor(note.uuid).map { it.uuid })
         assertTrue(files.fileFor(repo.attachmentsFor(note.uuid).single().relativePath).exists())
     }
+
+    @Test
+    fun countdownBackgroundSurvivesBackupAndIsRemovedOnDelete() = runBlocking {
+        val photo = File(files.countdownBg, "src.jpg").apply { writeBytes("countdown-photo".encodeToByteArray()) }
+        repo.upsertCountdown(
+            CountdownEntity("cd-bg", "纪念日", 5_000L, true, false, photo.absolutePath, 1L, 1L, false),
+        )
+        val backup = BackupService(repo, files, {}, { null })
+        val dest = File(files.backupDir, "countdown-bg.sbk")
+        backup.createBackup("backup-pass".toCharArray(), dest)
+        photo.delete()
+        repo.deleteCountdown("cd-bg")
+        backup.restore("backup-pass".toCharArray(), dest.readBytes(), emptyMap())
+        val restored = repo.getCountdown("cd-bg")!!
+        assertTrue(File(restored.backgroundPath!!).exists())
+        assertEquals("countdown-photo", File(restored.backgroundPath!!).readText())
+        repo.deleteCountdown("cd-bg")
+        assertTrue(!File(restored.backgroundPath!!).exists())
+    }
 }

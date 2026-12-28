@@ -46,12 +46,24 @@ class BackupService(
                 zipEntry = entry,
             )
         }
+        val backupCountdowns = countdowns.map { item ->
+            val path = item.backgroundPath
+            if (path.isNullOrBlank()) {
+                item.toBackup()
+            } else {
+                val file = File(path)
+                if (!file.exists()) error("倒数日背景缺失，备份已停止：${item.title}")
+                val entry = "countdown/${item.uuid}.jpg"
+                fileMap[entry] = file.readBytes()
+                item.toBackup().copy(backgroundPath = entry)
+            }
+        }
         val payload = BackupPayload(
             notes = notes.map { it.toBackup() },
             notebooks = notebooks.map { it.toBackup() },
             attachments = backupAttachments,
             reminders = reminders.map { it.toBackup() },
-            countdowns = countdowns.map { it.toBackup() },
+            countdowns = backupCountdowns,
         )
         val blob = BackupCodec.encode(password, payload, fileMap)
         BackupCodec.writeTo(dest, blob)
@@ -174,7 +186,8 @@ class BackupService(
         payload.countdowns.forEach { remote ->
             val local = repo.getCountdown(remote.uuid)
             if (local != null && local.updatedAt > remote.updatedAt) return@forEach
-            repo.upsertCountdown(remote.toEntity())
+            val restored = remote.toEntity().copy(backgroundPath = restoreCountdownBackground(remote, fileMap))
+            repo.upsertCountdown(restored)
         }
         dbRestore(RestoreTxnEntity(restoreId, "COMMITTED", System.currentTimeMillis()))
     }
@@ -222,6 +235,17 @@ class BackupService(
         )
         repo.upsertNoteEntity(remote.toEntity().copy(uuid = copyId, title = title, bodyJson = body))
         return copyId
+    }
+
+    private fun restoreCountdownBackground(remote: BackupCountdown, fileMap: Map<String, ByteArray>): String? {
+        val key = remote.backgroundPath ?: return null
+        val bytes = fileMap[key] ?: fileMap["countdown/${remote.uuid}.jpg"]
+        if (bytes != null) {
+            val dest = File(files.countdownBg, "${remote.uuid}.jpg")
+            dest.writeBytes(bytes)
+            return dest.absolutePath
+        }
+        return key.takeIf { File(it).exists() }
     }
 
     private suspend fun encryptedNoteReadable(remote: BackupNote, payload: BackupPayload): Boolean {
