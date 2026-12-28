@@ -131,7 +131,7 @@ fun EditorScreen(
             runCatching { rec.stop() }
             runCatching { rec.release() }
             recording = false
-            recordFile?.takeIf { it.exists() && it.length() > 0 }?.readBytes()
+            recordFile?.takeIf { it.exists() && it.length() > 0 && it.length() <= Limits.LARGE_VIDEO_BYTES }?.readBytes()
         } else {
             null
         }
@@ -221,7 +221,7 @@ fun EditorScreen(
                 runCatching { rec.stop() }
                 runCatching { rec.release() }
                 val file = recordFile
-                if (file != null && file.exists() && file.length() > 0) {
+                if (file != null && file.exists() && file.length() > 0 && file.length() <= Limits.LARGE_VIDEO_BYTES) {
                     vm.addAttachment(AttachmentKind.AUDIO, "m4a", "audio/mp4", file.readBytes())
                 }
             }
@@ -606,8 +606,10 @@ private fun stopRecording(
     update(null, null)
     runCatching { recorder?.stop() }
     runCatching { recorder?.release() }
-    if (recordFile != null && recordFile.exists() && recordFile.length() > 0) {
+    if (recordFile != null && recordFile.exists() && recordFile.length() > 0 && recordFile.length() <= Limits.LARGE_VIDEO_BYTES) {
         vm.addAttachment(AttachmentKind.AUDIO, "m4a", "audio/mp4", recordFile.readBytes())
+    } else if (recordFile != null && recordFile.length() > Limits.LARGE_VIDEO_BYTES) {
+        vm.showMessage("录音过长，没有保存")
     }
 }
 

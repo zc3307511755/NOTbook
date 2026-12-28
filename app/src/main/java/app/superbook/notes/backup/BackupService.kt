@@ -70,6 +70,7 @@ class BackupService(
             countdowns = backupCountdowns,
         )
         val blob = BackupCodec.encode(password, payload, fileMap)
+        require(blob.size <= app.superbook.notes.domain.Limits.MAX_BACKUP_BYTES) { "备份超过 200 MB，无法保存" }
         BackupCodec.writeTo(dest, blob)
         return dest
     }

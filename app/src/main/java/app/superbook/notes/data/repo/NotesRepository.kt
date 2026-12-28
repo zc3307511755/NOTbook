@@ -473,7 +473,12 @@ class NotesRepository(
     suspend fun upsertReminder(reminder: ReminderEntity) = db.reminders().upsert(reminder)
     suspend fun deleteReminder(uuid: String) = db.reminders().delete(uuid)
     suspend fun upsertCountdown(item: CountdownEntity) {
+        val previous = db.countdowns().get(item.uuid)?.backgroundPath
         db.countdowns().upsert(item)
+        if (!previous.isNullOrBlank() && previous != item.backgroundPath) {
+            val file = java.io.File(previous)
+            if (file.absolutePath.startsWith(files.countdownBg.absolutePath)) file.delete()
+        }
         changed()
     }
 
@@ -584,7 +589,9 @@ class NotesRepository(
     private suspend fun encryptAttachments(noteUuid: String, key: SecretKey) {
         db.attachments().forNote(noteUuid).forEach { att ->
             if (att.encrypted) return@forEach
-            val plain = files.fileFor(att.relativePath).readBytes()
+            val source = files.fileFor(att.relativePath)
+            if (!source.exists()) error("附件缺失，无法加密：${att.relativePath}")
+            val plain = source.readBytes()
             val newPath = att.relativePath + ".sbx"
             files.fileFor(newPath).apply { parentFile?.mkdirs() }.writeBytes(CryptoEngine.encrypt(plain, key))
             files.delete(att.relativePath)
@@ -595,7 +602,9 @@ class NotesRepository(
     private suspend fun decryptAttachments(noteUuid: String, key: SecretKey) {
         db.attachments().forNote(noteUuid).forEach { att ->
             if (!att.encrypted) return@forEach
-            val plain = CryptoEngine.decrypt(files.fileFor(att.relativePath).readBytes(), key)
+            val source = files.fileFor(att.relativePath)
+            if (!source.exists()) error("附件缺失，无法解除加密：${att.relativePath}")
+            val plain = CryptoEngine.decrypt(source.readBytes(), key)
             val newPath = att.relativePath.removeSuffix(".sbx")
             files.fileFor(newPath).writeBytes(plain)
             files.delete(att.relativePath)
