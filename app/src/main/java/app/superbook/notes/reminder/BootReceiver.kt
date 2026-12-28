@@ -20,7 +20,7 @@ class BootReceiver : BroadcastReceiver() {
         val app = context.applicationContext as SuperbookApp
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                app.container.repo.purgeExpiredTrash()
+                app.container.purgeExpiredTrash()
                 app.container.scheduler.rescheduleAll()
                 app.container.refreshWidgets()
             } finally {

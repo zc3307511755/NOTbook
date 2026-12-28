@@ -33,6 +33,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import app.superbook.notes.AppContainer
 import app.superbook.notes.backup.BackupPreview
+import app.superbook.notes.backup.BackupWork
 import app.superbook.notes.backup.ConflictChoice
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -65,17 +66,19 @@ fun BackupScreen(container: AppContainer, onBack: () -> Unit) {
     val createDoc = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
+            val tmp = File(context.cacheDir, "superbook-export.sbk")
+            BackupWork.start(context)
             runCatching {
-                val tmp = File(context.cacheDir, "superbook-export.sbk")
                 withContext(Dispatchers.IO) {
                     container.backup.createBackup(password.toCharArray(), tmp)
                     context.contentResolver.openOutputStream(uri)?.use { out ->
                         tmp.inputStream().use { it.copyTo(out) }
                     } ?: error("无法写入所选位置")
                 }
-                tmp.delete()
                 status = "备份已保存到你选择的位置"
             }.onFailure { status = it.message ?: "备份失败" }
+            tmp.delete()
+            BackupWork.stop(context)
         }
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
@@ -203,8 +206,9 @@ fun BackupScreen(container: AppContainer, onBack: () -> Unit) {
                         val blob = pendingBlob ?: return@launch
                         val done = "恢复完成：保留本地 $keep 条，覆盖 $overwrite 条，副本 $copy 条"
                         val passwords = notebookPasswords.mapValues { it.value.toCharArray() }
+                        BackupWork.start(context)
                         runCatching {
-                            withContext(Dispatchers.IO) {
+                            val result = withContext(Dispatchers.IO) {
                                 container.backup.restore(
                                     password.toCharArray(),
                                     blob,
@@ -215,8 +219,9 @@ fun BackupScreen(container: AppContainer, onBack: () -> Unit) {
                             container.scheduler.rescheduleAll()
                             val signature = File(container.files.signatures, "custom.png")
                             if (signature.exists()) container.settings.setSignaturePath(signature.absolutePath)
-                            status = done
+                            status = done + result.summarySuffix()
                         }.onFailure { status = it.message ?: "恢复失败" }
+                        BackupWork.stop(context)
                     }
                 }) { Text("开始恢复") }
             },

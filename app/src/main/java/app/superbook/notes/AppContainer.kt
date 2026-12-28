@@ -44,4 +44,13 @@ class AppContainer(context: Context) {
     suspend fun deleteNotebook(uuid: String) {
         repo.deleteNotebook(uuid).forEach { scheduler.cancel(it) }
     }
+
+    suspend fun permanentlyDelete(uuid: String) {
+        repo.permanentlyDelete(uuid)?.let { scheduler.cancel(it) }
+    }
+
+    suspend fun purgeExpiredTrash() {
+        repo.expiredTrashRequestCodes().forEach { scheduler.cancel(it) }
+        repo.purgeExpiredTrash()
+    }
 }

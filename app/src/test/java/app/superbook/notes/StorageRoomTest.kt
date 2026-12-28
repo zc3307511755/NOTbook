@@ -557,4 +557,66 @@ class StorageRoomTest {
         assertEquals("本地还在", repo.decodeDocument(repo.getNote(note.uuid)!!).plainText())
         assertEquals(1, repo.allNotes().count { it.uuid == note.uuid || it.title.contains("导入") })
     }
+
+    @Test
+    fun migrationWithoutChoiceKeepsExistingLocalNote() = runBlocking {
+        val note = repo.createNote(document = NoteDocument(listOf(NoteBlock.Paragraph(text = "旧手机"))))
+        val backup = BackupService(repo, files, {}, { null })
+        val dest = File(files.backupDir, "migrate.sbk")
+        backup.createBackup("backup-pass".toCharArray(), dest)
+        repo.saveNote(note.uuid, NoteDocument(listOf(NoteBlock.Paragraph(text = "新手机后来写的"))), null, "sand")
+        backup.restore("backup-pass".toCharArray(), dest.readBytes(), emptyMap())
+        assertEquals("新手机后来写的", repo.decodeDocument(repo.getNote(note.uuid)!!).plainText())
+        backup.restore(
+            "backup-pass".toCharArray(),
+            dest.readBytes(),
+            mapOf(note.uuid to ConflictChoice.OVERWRITE),
+        )
+        assertEquals("旧手机", repo.decodeDocument(repo.getNote(note.uuid)!!).plainText())
+    }
+
+    @Test
+    fun keepLocalRestoreDoesNotReplaceAttachments() = runBlocking {
+        val note = repo.createNote(document = NoteDocument(listOf(NoteBlock.Paragraph(text = "图"))))
+        val kept = repo.addAttachment(note.uuid, AttachmentKind.IMAGE, "jpg", "image/jpeg", "keep".encodeToByteArray())
+        val backup = BackupService(repo, files, {}, { null })
+        val dest = File(files.backupDir, "keep-att.sbk")
+        backup.createBackup("backup-pass".toCharArray(), dest)
+        val extra = repo.addAttachment(note.uuid, AttachmentKind.IMAGE, "jpg", "image/jpeg", "local-extra".encodeToByteArray())
+        backup.restore("backup-pass".toCharArray(), dest.readBytes(), emptyMap())
+        val ids = repo.attachmentsFor(note.uuid).map { it.uuid }.toSet()
+        assertEquals(setOf(kept.uuid, extra.uuid), ids)
+        assertTrue(files.fileFor(extra.relativePath).exists())
+    }
+
+    @Test
+    fun restoreReportsSkippedEncryptedOverwrite() = runBlocking {
+        val secret = repo.createNotebook("私密")
+        val note = repo.createNote(
+            notebookUuid = secret.uuid,
+            document = NoteDocument(listOf(NoteBlock.Paragraph(text = "旧密钥"))),
+        )
+        repo.encryptNotebook(secret.uuid, "old-pass".toCharArray())
+        val backup = BackupService(repo, files, {}, { null })
+        val dest = File(files.backupDir, "rekey-report.sbk")
+        backup.createBackup("backup-pass".toCharArray(), dest)
+        assertTrue(repo.removeNotebookEncryption(secret.uuid, "old-pass".toCharArray()))
+        repo.encryptNotebook(secret.uuid, "new-pass".toCharArray())
+        val result = backup.restore(
+            "backup-pass".toCharArray(),
+            dest.readBytes(),
+            mapOf(note.uuid to ConflictChoice.OVERWRITE),
+        )
+        assertEquals(1, result.skippedEncrypted)
+        assertTrue(result.summarySuffix().contains("加密笔记"))
+    }
+
+    @Test
+    fun migrationExportDeletesTemporaryPayload() = runBlocking {
+        repo.createNote(document = NoteDocument(listOf(NoteBlock.Paragraph(text = "迁移"))))
+        val backup = BackupService(repo, files, {}, { null })
+        val blob = backup.exportPlainPayloadForMigration("backup-pass".toCharArray())
+        assertTrue(blob.isNotEmpty())
+        assertTrue(!File(files.migrationDir, "payload.sbk").exists())
+    }
 }

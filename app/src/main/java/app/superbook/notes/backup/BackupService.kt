@@ -110,13 +110,16 @@ class BackupService(
         choices: Map<String, ConflictChoice>,
         restoreId: String = UUID.randomUUID().toString(),
         notebookPasswords: Map<String, CharArray> = emptyMap(),
-    ) {
+        defaultChoice: ConflictChoice = ConflictChoice.KEEP_LOCAL,
+    ): RestoreResult {
         val existing = dbRestoreGet(restoreId)
-        if (existing?.state == "COMMITTED") return
+        if (existing?.state == "COMMITTED") return RestoreResult()
         val (payload, fileMap) = BackupCodec.decode(password, blob)
+        preflight(payload, fileMap)
+        val preferBackup = defaultChoice == ConflictChoice.OVERWRITE
         payload.notebooks.forEach { remote ->
             val local = repo.getNotebook(remote.uuid)
-            if (local != null && local.updatedAt > remote.updatedAt) return@forEach
+            if (!preferBackup && local != null && local.updatedAt > remote.updatedAt) return@forEach
             if (local != null && local.encrypted && remote.encrypted) {
                 val localWrapped = local.wrappedDek?.let { Base64.getEncoder().encodeToString(it) }
                 if (localWrapped != remote.wrappedDekB64) return@forEach
@@ -126,25 +129,30 @@ class BackupService(
         val localNotes = repo.allNotes().associateBy { it.uuid }
         val copyIds = mutableMapOf<String, String>()
         val skippedNotes = mutableSetOf<String>()
+        var skippedEncrypted = 0
+        var skippedTrashedBackup = 0
         payload.notes.forEach { remote ->
             val local = localNotes[remote.uuid]
-            val choice = choices[remote.uuid] ?: if (local == null) ConflictChoice.OVERWRITE else ConflictChoice.KEEP_LOCAL
+            val choice = choiceFor(remote.uuid, local != null, choices, defaultChoice)
             when {
                 local == null -> {
                     if (!encryptedNoteReadable(remote, payload)) {
                         skippedNotes += remote.uuid
+                        skippedEncrypted++
                         return@forEach
                     }
                     repo.upsertNoteEntity(remote.toEntity())
                 }
                 remote.deletedAt != null && local.deletedAt == null -> {
                     skippedNotes += remote.uuid
+                    skippedTrashedBackup++
                 }
                 choice == ConflictChoice.KEEP_LOCAL -> Unit
                 choice == ConflictChoice.IMPORT_COPY -> copyIds[remote.uuid] = importCopy(remote, payload, fileMap, notebookPasswords)
                 else -> {
                     if (!encryptedNoteReadable(remote, payload)) {
                         skippedNotes += remote.uuid
+                        skippedEncrypted++
                         return@forEach
                     }
                     repo.upsertNoteEntity(remote.toEntity())
@@ -152,7 +160,8 @@ class BackupService(
             }
         }
         payload.attachments.forEach { att ->
-            val choice = choices[att.noteUuid]
+            val localNote = localNotes[att.noteUuid]
+            val choice = choiceFor(att.noteUuid, localNote != null, choices, defaultChoice)
             if (choice == ConflictChoice.KEEP_LOCAL || choice == ConflictChoice.IMPORT_COPY || att.noteUuid in skippedNotes) return@forEach
             val bytes = fileMap[att.zipEntry] ?: error("备份缺少附件：${att.relativePath}")
             require(files.isSafeRelativePath(att.relativePath)) { "备份附件路径无效" }
@@ -161,7 +170,7 @@ class BackupService(
         }
         payload.notes.forEach { remote ->
             val local = localNotes[remote.uuid] ?: return@forEach
-            val choice = choices[remote.uuid] ?: ConflictChoice.KEEP_LOCAL
+            val choice = choiceFor(remote.uuid, localExists = true, choices, defaultChoice)
             if (choice != ConflictChoice.OVERWRITE || remote.uuid in skippedNotes) return@forEach
             val keep = payload.attachments.filter { it.noteUuid == remote.uuid }.map { it.uuid }.toSet()
             repo.pruneUnusedAttachments(remote.uuid, keep)
@@ -169,15 +178,15 @@ class BackupService(
         payload.reminders.forEach { remote ->
             val noteId = remote.noteUuid
             if (noteId == null) {
-                val existing = repo.dailyReminder()
-                if (existing != null && existing.updatedAt > remote.updatedAt) return@forEach
-                if (existing != null && existing.uuid != remote.uuid) repo.deleteReminder(existing.uuid)
+                val daily = repo.dailyReminder()
+                if (!preferBackup && daily != null && daily.updatedAt > remote.updatedAt) return@forEach
+                if (daily != null && daily.uuid != remote.uuid) repo.deleteReminder(daily.uuid)
                 repo.upsertReminder(remote.toEntity())
                 return@forEach
             }
             val localNote = localNotes[noteId]
             if (noteId in skippedNotes) return@forEach
-            val choice = choices[noteId] ?: if (localNote == null) ConflictChoice.OVERWRITE else ConflictChoice.KEEP_LOCAL
+            val choice = choiceFor(noteId, localNote != null, choices, defaultChoice)
             when (choice) {
                 ConflictChoice.KEEP_LOCAL -> Unit
                 ConflictChoice.IMPORT_COPY -> {
@@ -191,15 +200,15 @@ class BackupService(
                     )
                 }
                 ConflictChoice.OVERWRITE -> {
-                    val existing = repo.reminderFor(noteId)
-                    if (existing != null && existing.uuid != remote.uuid) repo.deleteReminder(existing.uuid)
+                    val existingReminder = repo.reminderFor(noteId)
+                    if (existingReminder != null && existingReminder.uuid != remote.uuid) repo.deleteReminder(existingReminder.uuid)
                     repo.upsertReminder(remote.toEntity())
                 }
             }
         }
         payload.countdowns.forEach { remote ->
             val local = repo.getCountdown(remote.uuid)
-            if (local != null && local.updatedAt > remote.updatedAt) return@forEach
+            if (!preferBackup && local != null && local.updatedAt > remote.updatedAt) return@forEach
             val restored = remote.toEntity().copy(backgroundPath = restoreCountdownBackground(remote, fileMap))
             repo.upsertCountdown(restored)
         }
@@ -207,6 +216,31 @@ class BackupService(
             File(files.signatures, "custom.png").writeBytes(bytes)
         }
         dbRestore(RestoreTxnEntity(restoreId, "COMMITTED", System.currentTimeMillis()))
+        return RestoreResult(skippedEncrypted, skippedTrashedBackup)
+    }
+
+    private fun choiceFor(
+        noteUuid: String,
+        localExists: Boolean,
+        choices: Map<String, ConflictChoice>,
+        defaultChoice: ConflictChoice,
+    ): ConflictChoice {
+        choices[noteUuid]?.let { return it }
+        if (!localExists) return ConflictChoice.OVERWRITE
+        return defaultChoice
+    }
+
+    private fun preflight(payload: BackupPayload, fileMap: Map<String, ByteArray>) {
+        payload.attachments.forEach { att ->
+            require(files.isSafeRelativePath(att.relativePath)) { "备份附件路径无效" }
+            if (fileMap[att.zipEntry] == null) error("备份缺少附件：${att.relativePath}")
+        }
+        payload.countdowns.forEach { remote ->
+            val key = remote.backgroundPath ?: return@forEach
+            if (key.startsWith("countdown/") && fileMap[key] == null && fileMap["countdown/${remote.uuid}.jpg"] == null) {
+                error("备份缺少倒数日背景：${remote.title}")
+            }
+        }
     }
 
     private suspend fun importCopy(
@@ -291,8 +325,12 @@ class BackupService(
 
     suspend fun exportPlainPayloadForMigration(password: CharArray): ByteArray {
         val tmp = File(files.migrationDir, "payload.sbk")
-        createBackup(password, tmp)
-        return tmp.readBytes()
+        try {
+            createBackup(password, tmp)
+            return tmp.readBytes()
+        } finally {
+            tmp.delete()
+        }
     }
 }
 

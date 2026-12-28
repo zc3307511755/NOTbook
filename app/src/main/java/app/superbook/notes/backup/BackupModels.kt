@@ -115,3 +115,16 @@ data class BackupConflict(
 )
 
 enum class ConflictChoice { KEEP_LOCAL, OVERWRITE, IMPORT_COPY }
+
+data class RestoreResult(
+    val skippedEncrypted: Int = 0,
+    val skippedTrashedBackup: Int = 0,
+) {
+    fun summarySuffix(): String {
+        val parts = buildList {
+            if (skippedEncrypted > 0) add("有 $skippedEncrypted 条加密笔记因笔记本密钥不一致未覆盖")
+            if (skippedTrashedBackup > 0) add("有 $skippedTrashedBackup 条备份里已删除的笔记未覆盖本地仍在用的笔记")
+        }
+        return if (parts.isEmpty()) "" else "。" + parts.joinToString("；")
+    }
+}

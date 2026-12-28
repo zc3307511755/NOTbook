@@ -65,6 +65,9 @@ import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextIndent
@@ -213,19 +216,24 @@ fun EditorScreen(
         }
     }
 
-    DisposableEffect(Unit) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) vm.flushBlocking()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
             val rec = recorder
             recorder = null
-            if (rec != null) {
+            val audio = if (rec != null) {
                 runCatching { rec.stop() }
                 runCatching { rec.release() }
-                val file = recordFile
-                if (file != null && file.exists() && file.length() > 0 && file.length() <= Limits.LARGE_VIDEO_BYTES) {
-                    vm.addAttachment(AttachmentKind.AUDIO, "m4a", "audio/mp4", file.readBytes())
-                }
+                recordFile?.takeIf { it.exists() && it.length() > 0 && it.length() <= Limits.LARGE_VIDEO_BYTES }?.readBytes()
+            } else {
+                null
             }
-            vm.enqueueFlush()
+            vm.persistLeaving(audio)
         }
     }
 
