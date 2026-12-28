@@ -101,11 +101,7 @@ fun BackupScreen(container: AppContainer, onBack: () -> Unit) {
         }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(title = { Text("本地备份") }, navigationIcon = { TextButton(onClick = onBack) { Text("返回") } })
-        }
-    ) { padding ->
+    app.superbook.notes.ui.components.SecondaryScaffold(title = "本地备份", onBack = onBack) { padding ->
         Column(
             Modifier.fillMaxSize().padding(padding).padding(16.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),

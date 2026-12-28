@@ -17,14 +17,11 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -37,12 +34,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import app.superbook.notes.AppContainer
+import app.superbook.notes.ui.components.BlackPlusButton
 import app.superbook.notes.ui.components.EmptyStateMotion
 import app.superbook.notes.ui.components.GlassSurface
+import app.superbook.notes.ui.components.SecondaryScaffold
 import kotlinx.coroutines.launch
 
 @Composable
-fun NotebooksScreen(container: AppContainer, onOpenNotebook: (String) -> Unit) {
+fun NotebooksScreen(
+    container: AppContainer,
+    onOpenNotebook: (String) -> Unit,
+    createSignal: Int = 0,
+) {
     val notebooks by container.repo.notebooks().collectAsState(initial = emptyList())
     var counts by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     val scope = rememberCoroutineScope()
@@ -57,11 +60,14 @@ fun NotebooksScreen(container: AppContainer, onOpenNotebook: (String) -> Unit) {
     var unlockId by remember { mutableStateOf<String?>(null) }
     var password by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    androidx.compose.runtime.LaunchedEffect(createSignal) {
+        if (createSignal > 0) creating = true
+    }
 
     Column(Modifier.fillMaxSize()) {
         if (notebooks.isEmpty()) {
-            EmptyStateMotion("还没有笔记本", "点下面的按钮新建一个。", Modifier.weight(1f))
-        } else LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
+            EmptyStateMotion("还没有笔记本", "点右下角按钮新建一个。", Modifier.weight(1f))
+        } else LazyColumn(contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.weight(1f)) {
             items(notebooks, key = { it.uuid }) { nb ->
                 GlassSurface(
                     modifier = Modifier.fillMaxWidth(),
@@ -93,7 +99,6 @@ fun NotebooksScreen(container: AppContainer, onOpenNotebook: (String) -> Unit) {
                 }
             }
         }
-        Button(onClick = { creating = true }, modifier = Modifier.padding(16.dp).fillMaxWidth()) { Text("新建笔记本") }
     }
 
     if (creating) {
@@ -174,14 +179,7 @@ fun NotebookNotesScreen(
     var password by remember { mutableStateOf("") }
 
     if (locked) {
-        Scaffold(
-            topBar = {
-                TopAppBar(
-                    title = { Text(notebook?.name ?: "笔记本") },
-                    navigationIcon = { TextButton(onClick = onBack) { Text("返回") } },
-                )
-            },
-        ) { padding ->
+        SecondaryScaffold(title = notebook?.name ?: "笔记本", onBack = onBack) { padding ->
             Column(Modifier.padding(padding).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("这个笔记本已锁定")
                 OutlinedTextField(
@@ -200,22 +198,18 @@ fun NotebookNotesScreen(
             }
         }
     } else {
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(notebook?.name ?: "笔记本") },
-                navigationIcon = { TextButton(onClick = onBack) { Text("返回") } },
-                actions = {
-                    TextButton(onClick = {
-                        rename = notebook?.name.orEmpty()
-                        renaming = true
-                    }) { Text("重命名") }
-                    TextButton(onClick = { encryptError = null; encryptDialog = true }) { Text(if (notebook?.encrypted == true) "加密设置" else "加密") }
-                    TextButton(onClick = { confirmDelete = true }) { Text("删除") }
-                },
-            )
+    SecondaryScaffold(
+        title = notebook?.name ?: "笔记本",
+        onBack = onBack,
+        actions = {
+            TextButton(onClick = {
+                rename = notebook?.name.orEmpty()
+                renaming = true
+            }) { Text("重命名") }
+            TextButton(onClick = { encryptError = null; encryptDialog = true }) { Text(if (notebook?.encrypted == true) "加密设置" else "加密") }
+            TextButton(onClick = { confirmDelete = true }) { Text("删除") }
         },
-        floatingActionButton = { FloatingActionButton(onClick = onNew) { Text("写") } },
+        floating = { BlackPlusButton(onClick = onNew, contentDescription = "新建笔记") },
     ) { padding ->
         val visible = notes.filter { it.deletedAt == null }
         if (visible.isEmpty()) {
@@ -225,7 +219,7 @@ fun NotebookNotesScreen(
                 Modifier.padding(padding),
             )
         } else {
-            LazyColumn(Modifier.padding(padding), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            LazyColumn(Modifier.padding(padding), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(visible, key = { it.uuid }) { note ->
                     NoteCard(
                         note = note,

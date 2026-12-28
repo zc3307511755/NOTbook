@@ -28,15 +28,15 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun GlassSurface(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(18.dp),
+    shape: Shape = RoundedCornerShape(22.dp),
     tonal: Color = MaterialTheme.colorScheme.surface,
     shadow: Dp = 10.dp,
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val fill = if (dark) tonal.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.78f)
-    val stroke = if (dark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.86f)
+    val fill = if (dark) tonal.copy(alpha = 0.92f) else Color.White
+    val stroke = if (dark) Color.White.copy(alpha = 0.10f) else Color.White
     val interaction = remember { MutableInteractionSource() }
     Surface(
         modifier = modifier

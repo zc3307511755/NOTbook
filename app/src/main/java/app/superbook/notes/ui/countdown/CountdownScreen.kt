@@ -17,7 +17,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -58,7 +57,7 @@ import java.util.UUID
 import kotlin.math.abs
 
 @Composable
-fun CountdownScreen(container: AppContainer, focusId: String? = null) {
+fun CountdownScreen(container: AppContainer, focusId: String? = null, createSignal: Int = 0) {
     val items by container.repo.countdowns().collectAsState(initial = emptyList())
     val listState = rememberLazyListState()
     var editing by remember { mutableStateOf<CountdownEntity?>(null) }
@@ -70,14 +69,17 @@ fun CountdownScreen(container: AppContainer, focusId: String? = null) {
         val index = items.indexOfFirst { it.uuid == focusId }
         if (index >= 0) listState.animateScrollToItem(index)
     }
+    LaunchedEffect(createSignal) {
+        if (createSignal > 0) creating = true
+    }
     Column(Modifier.fillMaxSize()) {
         if (items.isEmpty()) {
-            EmptyStateMotion("还没有倒数日", "记录生日、考试或纪念日。", Modifier.weight(1f))
+            EmptyStateMotion("还没有倒数日", "点右下角按钮，记录生日、考试或纪念日。", Modifier.weight(1f))
         } else {
             LazyColumn(
                 Modifier.weight(1f),
                 state = listState,
-                contentPadding = PaddingValues(16.dp),
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 items(items, key = { it.uuid }) { item ->
@@ -90,7 +92,6 @@ fun CountdownScreen(container: AppContainer, focusId: String? = null) {
                 }
             }
         }
-        Button(onClick = { creating = true }, modifier = Modifier.padding(16.dp).fillMaxWidth()) { Text("添加日子") }
     }
     if (creating || editing != null) {
         CountdownEditor(

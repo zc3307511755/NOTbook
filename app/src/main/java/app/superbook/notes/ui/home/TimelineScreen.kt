@@ -3,19 +3,14 @@ package app.superbook.notes.ui.home
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,17 +30,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.superbook.notes.AppContainer
 import app.superbook.notes.data.db.NoteEntity
 import app.superbook.notes.ui.components.EmptyStateMotion
-import app.superbook.notes.ui.components.GlassSurface
-import app.superbook.notes.ui.components.SearchBarField
+import app.superbook.notes.ui.components.PaperCard
 import app.superbook.notes.ui.components.SkeletonNoteList
 import app.superbook.notes.ui.components.luminance
 import app.superbook.notes.ui.theme.Papers
@@ -59,6 +54,37 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
+
+internal data class TimelineSection(val label: String, val notes: List<NoteEntity>)
+
+internal fun timelineDateLabel(
+    millis: Long,
+    zone: TimeZone = TimeZone.getDefault(),
+    locale: Locale = Locale.CHINA,
+): String {
+    val day = SimpleDateFormat("M月d日", locale).apply { timeZone = zone }
+    val week = SimpleDateFormat("EEEE", locale).apply { timeZone = zone }
+    val date = Date(millis)
+    return "${day.format(date)} · ${week.format(date)}"
+}
+
+internal fun groupTimelineNotes(
+    notes: List<NoteEntity>,
+    zone: TimeZone = TimeZone.getDefault(),
+): List<TimelineSection> {
+    val pinned = notes.filter { it.pinnedAt != null }
+    val rest = notes.filter { it.pinnedAt == null }
+    val sections = mutableListOf<TimelineSection>()
+    if (pinned.isNotEmpty()) sections += TimelineSection("置顶", pinned)
+    val grouped = linkedMapOf<String, MutableList<NoteEntity>>()
+    rest.forEach { note ->
+        val key = timelineDateLabel(note.updatedAt, zone)
+        grouped.getOrPut(key) { mutableListOf() }.add(note)
+    }
+    grouped.forEach { (label, list) -> sections += TimelineSection(label, list) }
+    return sections
+}
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
 @Composable
@@ -97,31 +123,39 @@ fun TimelineScreen(
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
-        SearchBarField(value = "", onValueChange = {}, readOnly = true, onClick = onSearch)
-        val current = notes
-        when {
-            current == null -> SkeletonNoteList(Modifier.fillMaxSize())
-            current.isEmpty() -> EmptyStateMotion("还没有笔记", "点右下角按钮开始记录。", Modifier.fillMaxSize())
-            else -> PullToRefreshBox(
-                isRefreshing = refreshing,
-                onRefresh = {
-                    scope.launch {
-                        refreshing = true
-                        try {
-                            reload()
-                        } finally {
-                            refreshing = false
-                        }
+    val current = notes
+    when {
+        current == null -> SkeletonNoteList(Modifier.fillMaxSize())
+        current.isEmpty() -> EmptyStateMotion("还没有笔记", "点右下角按钮开始记录。", Modifier.fillMaxSize())
+        else -> PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = {
+                scope.launch {
+                    refreshing = true
+                    try {
+                        reload()
+                    } finally {
+                        refreshing = false
                     }
-                },
-                modifier = Modifier.fillMaxSize(),
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            val sections = remember(current) { groupTimelineNotes(current) }
+            LazyColumn(
+                contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                LazyColumn(
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    items(current, key = { it.uuid }) { note ->
+                sections.forEach { section ->
+                    item(key = "header-${section.label}") {
+                        Text(
+                            section.label,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp),
+                            modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 2.dp),
+                        )
+                    }
+                    items(section.notes, key = { it.uuid }) { note ->
                         NoteCard(
                             note = note,
                             notebookName = notebooks[note.notebookUuid],
@@ -153,7 +187,7 @@ fun NoteCard(
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
 ) {
-    val fmt = SimpleDateFormat("M月d日 HH:mm", Locale.CHINA)
+    val timeFmt = SimpleDateFormat("HH:mm", Locale.CHINA)
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val paper = Papers.background(note.paperId, dark)
     val context = LocalContext.current
@@ -182,22 +216,22 @@ fun NoteCard(
     } else {
         Modifier
     }
-    GlassSurface(
+    val cardColor = if (dark) paper else paper
+    PaperCard(
         modifier = Modifier.fillMaxWidth().then(shared),
+        color = cardColor,
         onClick = { onOpen(note.uuid) },
     ) {
-        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-            Box(
-                Modifier
-                    .width(6.dp)
-                    .fillMaxHeight()
-                    .background(paper),
-            )
-            Column(Modifier.weight(1f).padding(horizontal = 14.dp, vertical = 14.dp)) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         title,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -206,15 +240,15 @@ fun NoteCard(
                         Icon(
                             Icons.Filled.PushPin,
                             contentDescription = "置顶",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(start = 8.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 8.dp).size(16.dp),
                         )
                     }
                 }
                 Text(
                     listOfNotNull(
+                        timeFmt.format(Date(note.updatedAt)),
                         notebookName,
-                        fmt.format(Date(note.updatedAt)),
                         if (note.attachmentCount > 0) "${note.attachmentCount} 个附件" else null,
                         if (hasReminder) "有提醒" else null,
                     ).joinToString(" · "),
@@ -225,11 +259,11 @@ fun NoteCard(
                 if (!snippet.isNullOrBlank()) {
                     Text(
                         snippet,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 4.dp),
+                        modifier = Modifier.padding(top = 8.dp),
                     )
                 }
             }
@@ -243,7 +277,7 @@ fun NoteCard(
                         .build(),
                     contentDescription = "笔记背景",
                     modifier = Modifier
-                        .padding(end = 12.dp, top = 14.dp, bottom = 14.dp)
+                        .padding(start = 12.dp)
                         .size(56.dp)
                         .clip(RoundedCornerShape(12.dp)),
                     contentScale = ContentScale.Crop,

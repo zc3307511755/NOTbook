@@ -316,9 +316,17 @@ fun EditorScreen(
         topBar = {
             TopAppBar(
                 title = { Text(state.document.titleFromFirstLine()) },
-                navigationIcon = { TextButton(onClick = { leave() }) { Text("返回") } },
+                navigationIcon = {
+                    app.superbook.notes.ui.components.FrostedCircleButton(
+                        onClick = { leave() },
+                        contentDescription = "返回",
+                        size = 40.dp,
+                    ) {
+                        app.superbook.notes.ui.icons.IconBack(tint = MaterialTheme.colorScheme.onBackground)
+                    }
+                },
                 colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+                    containerColor = Color.Transparent,
                 ),
                 actions = {
                     IconButton(onClick = { vm.undo() }, enabled = state.canUndo) { Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = "撤销") }

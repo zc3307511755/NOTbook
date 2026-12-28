@@ -1,6 +1,7 @@
 package app.superbook.notes.ui.icons
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -8,11 +9,15 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.superbook.notes.R
 
 @Composable
 fun SuperbookMark(
@@ -21,57 +26,40 @@ fun SuperbookMark(
     ink: Color = Color.Black,
     onInk: Color = Color.White,
 ) {
-    Canvas(modifier.size(size)) {
-        val w = this.size.width
-        val h = this.size.height
-        val pad = w * 0.18f
-        val bookW = w - pad * 2
-        val bookH = h - pad * 2
-        val left = pad
-        val top = pad
-        drawRoundRect(
-            color = ink,
-            topLeft = Offset(left, top),
-            size = Size(bookW, bookH),
-            cornerRadius = CornerRadius(bookW * 0.12f, bookH * 0.12f),
-        )
-        val spineW = bookW * 0.22f
-        drawRoundRect(
-            color = onInk.copy(alpha = 0.12f),
-            topLeft = Offset(left, top),
-            size = Size(spineW, bookH),
-            cornerRadius = CornerRadius(bookW * 0.12f, bookH * 0.12f),
-        )
-        val lineX = left + spineW + bookW * 0.12f
-        val lineW = bookW * 0.52f
-        val stroke = bookH * 0.045f
-        repeat(3) { i ->
-            val y = top + bookH * (0.35f + i * 0.15f)
-            drawLine(onInk, Offset(lineX, y), Offset(lineX + lineW * (1f - i * 0.12f), y), strokeWidth = stroke)
-        }
-        val sPath = Path().apply {
-            moveTo(left + bookW * 0.38f, top + bookH * 0.52f)
-            cubicTo(
-                left + bookW * 0.72f, top + bookH * 0.38f,
-                left + bookW * 0.78f, top + bookH * 0.72f,
-                left + bookW * 0.48f, top + bookH * 0.78f,
-            )
-        }
-        drawPath(sPath, onInk, style = Stroke(width = stroke * 1.4f, cap = StrokeCap.Round))
-    }
+    Image(
+        painter = painterResource(R.drawable.superbook_mark),
+        contentDescription = null,
+        modifier = modifier.size(size),
+        contentScale = ContentScale.Fit,
+        colorFilter = if (ink == Color.Black || ink == Color(0xFF111113)) null else ColorFilter.tint(ink),
+    )
 }
 
 @Composable
 fun IconTimeline(modifier: Modifier = Modifier, tint: Color) {
     Canvas(modifier.size(24.dp)) {
         val s = size.minDimension
-        val stroke = s * 0.09f
-        drawLine(tint, Offset(s * 0.22f, s * 0.28f), Offset(s * 0.78f, s * 0.28f), strokeWidth = stroke, cap = StrokeCap.Round)
-        drawLine(tint, Offset(s * 0.22f, s * 0.5f), Offset(s * 0.62f, s * 0.5f), strokeWidth = stroke, cap = StrokeCap.Round)
-        drawLine(tint, Offset(s * 0.22f, s * 0.72f), Offset(s * 0.7f, s * 0.72f), strokeWidth = stroke, cap = StrokeCap.Round)
-        drawCircle(tint, s * 0.055f, Offset(s * 0.16f, s * 0.28f))
-        drawCircle(tint, s * 0.055f, Offset(s * 0.16f, s * 0.5f))
-        drawCircle(tint, s * 0.055f, Offset(s * 0.16f, s * 0.72f))
+        val stroke = s * 0.08f
+        drawCircle(tint, s * 0.34f, center = Offset(s * 0.52f, s * 0.54f), style = Stroke(width = stroke))
+        drawLine(tint, Offset(s * 0.52f, s * 0.54f), Offset(s * 0.52f, s * 0.36f), strokeWidth = stroke, cap = StrokeCap.Round)
+        drawLine(tint, Offset(s * 0.52f, s * 0.54f), Offset(s * 0.66f, s * 0.60f), strokeWidth = stroke, cap = StrokeCap.Round)
+        val arrow = Path().apply {
+            moveTo(s * 0.22f, s * 0.30f)
+            cubicTo(s * 0.18f, s * 0.46f, s * 0.22f, s * 0.62f, s * 0.34f, s * 0.70f)
+        }
+        drawPath(arrow, tint, style = Stroke(width = stroke, cap = StrokeCap.Round))
+        drawLine(tint, Offset(s * 0.16f, s * 0.28f), Offset(s * 0.30f, s * 0.22f), strokeWidth = stroke, cap = StrokeCap.Round)
+        drawLine(tint, Offset(s * 0.16f, s * 0.28f), Offset(s * 0.28f, s * 0.38f), strokeWidth = stroke, cap = StrokeCap.Round)
+    }
+}
+
+@Composable
+fun IconBack(modifier: Modifier = Modifier, tint: Color) {
+    Canvas(modifier.size(22.dp)) {
+        val s = size.minDimension
+        val stroke = s * 0.10f
+        drawLine(tint, Offset(s * 0.62f, s * 0.22f), Offset(s * 0.32f, s * 0.50f), strokeWidth = stroke, cap = StrokeCap.Round)
+        drawLine(tint, Offset(s * 0.32f, s * 0.50f), Offset(s * 0.62f, s * 0.78f), strokeWidth = stroke, cap = StrokeCap.Round)
     }
 }
 

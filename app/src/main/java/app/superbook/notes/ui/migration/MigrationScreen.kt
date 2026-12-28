@@ -117,9 +117,7 @@ fun MigrationScreen(container: AppContainer, onBack: () -> Unit) {
         onDispose { server?.stop() }
     }
 
-    Scaffold(
-        topBar = { TopAppBar(title = { Text("局域网迁移") }, navigationIcon = { TextButton(onClick = onBack) { Text("返回") } }) }
-    ) { padding ->
+    app.superbook.notes.ui.components.SecondaryScaffold(title = "局域网迁移", onBack = onBack) { padding ->
         Column(
             Modifier.fillMaxSize().padding(padding).padding(16.dp).verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
