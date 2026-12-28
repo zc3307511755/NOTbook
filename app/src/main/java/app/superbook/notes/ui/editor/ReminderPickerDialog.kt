@@ -27,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.superbook.notes.data.repo.RepeatRules
+import app.superbook.notes.domain.ReminderMath
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -41,6 +42,7 @@ fun ReminderPickerDialog(
     initialRepeat: String = RepeatRules.NONE,
     onDismiss: () -> Unit,
     onSave: (Long, Int, String) -> Unit,
+    onClear: (() -> Unit)? = null,
 ) {
     val initial = remember {
         Calendar.getInstance().apply {
@@ -52,6 +54,7 @@ fun ReminderPickerDialog(
     var repeat by remember { mutableStateOf(initialRepeat) }
     var showDate by remember { mutableStateOf(false) }
     var showTime by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
     val formatted = remember(eventAt) {
         SimpleDateFormat("yyyy年M月d日 HH:mm", Locale.CHINA).format(Date(eventAt))
     }
@@ -62,6 +65,7 @@ fun ReminderPickerDialog(
         text = {
             Column {
                 Text("提醒时间：$formatted")
+                if (error != null) Text(error!!)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = { showDate = true }) { Text("选择日期") }
                     TextButton(onClick = { showTime = true }) { Text("选择时间") }
@@ -70,7 +74,11 @@ fun ReminderPickerDialog(
                 Text("提前量")
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(0, 5, 15, 30, 60, 1440).forEach { m ->
-                        FilterChip(selected = lead == m, onClick = { lead = m }, label = { Text(if (m == 1440) "1天" else "${m}分") })
+                        FilterChip(
+                            selected = lead == m,
+                            onClick = { lead = m },
+                            label = { Text(if (m == 0) "准时" else if (m == 1440) "1天" else "${m}分钟") },
+                        )
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -88,8 +96,23 @@ fun ReminderPickerDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(eventAt, lead, repeat) }) { Text("保存") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+        confirmButton = {
+            TextButton(onClick = {
+                if (ReminderMath.oneShotExpired(eventAt, lead, repeat, System.currentTimeMillis())) {
+                    error = "提醒时间已经过了"
+                } else {
+                    onSave(eventAt, lead, repeat)
+                }
+            }) { Text("保存") }
+        },
+        dismissButton = {
+            Row {
+                if (onClear != null) {
+                    TextButton(onClick = onClear) { Text("取消提醒") }
+                }
+                TextButton(onClick = onDismiss) { Text("关闭") }
+            }
+        },
     )
 
     if (showDate) {

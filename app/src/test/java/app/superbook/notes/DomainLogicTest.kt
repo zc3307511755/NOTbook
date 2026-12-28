@@ -44,6 +44,14 @@ class DomainLogicTest {
     }
 
     @Test
+    fun pastOneShotReminderIsExpired() {
+        val now = 1_000_000L
+        assertTrue(ReminderMath.oneShotExpired(now - 60_000L, 0, RepeatRules.NONE, now))
+        assertFalse(ReminderMath.oneShotExpired(now + 60_000L, 0, RepeatRules.NONE, now))
+        assertFalse(ReminderMath.oneShotExpired(now - 60_000L, 0, RepeatRules.DAILY, now))
+    }
+
+    @Test
     fun trashExpiresAfterThirtyDays() {
         val deleted = 1_000_000L
         assertFalse(TrashPolicy.isExpired(deleted, deleted + 29 * 86_400_000L))

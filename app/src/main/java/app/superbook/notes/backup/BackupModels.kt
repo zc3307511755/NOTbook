@@ -109,6 +109,9 @@ data class BackupConflict(
     val title: String,
     val localUpdatedAt: Long,
     val backupUpdatedAt: Long,
+    val encrypted: Boolean = false,
+    val notebookUuid: String? = null,
+    val notebookName: String? = null,
 )
 
 enum class ConflictChoice { KEEP_LOCAL, OVERWRITE, IMPORT_COPY }

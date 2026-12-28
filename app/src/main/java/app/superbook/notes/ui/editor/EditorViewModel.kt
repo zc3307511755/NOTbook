@@ -2,24 +2,31 @@ package app.superbook.notes.ui.editor
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import app.superbook.notes.AppContainer
 import app.superbook.notes.data.db.NoteEntity
 import app.superbook.notes.data.repo.ReminderTypes
-import app.superbook.notes.data.repo.RepeatRules
 import app.superbook.notes.domain.Limits
 import app.superbook.notes.domain.ReminderMath
 import app.superbook.notes.domain.model.AttachmentKind
 import app.superbook.notes.domain.model.NoteBlock
 import app.superbook.notes.domain.model.NoteDocument
 import app.superbook.notes.ocr.OcrScanner
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.util.UUID
 
@@ -34,6 +41,8 @@ data class EditorState(
     val query: String = "",
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
+    val locked: Boolean = false,
+    val missing: Boolean = false,
 )
 
 class EditorViewModel(
@@ -46,19 +55,43 @@ class EditorViewModel(
     private val redo = ArrayDeque<NoteDocument>()
     private var saveJob: Job? = null
     private var applyingHistory = false
+    private val saveMutex = Mutex()
+    private val saveScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var savedFingerprint: String? = null
 
     init {
         viewModelScope.launch { load() }
     }
 
     private suspend fun load() {
-        val note = container.repo.getNote(noteId) ?: return
+        val note = container.repo.getNote(noteId)
+        if (note == null) {
+            _state.value = EditorState(missing = true, message = "笔记不存在或已被删除")
+            return
+        }
+        if (note.deletedAt != null) {
+            _state.value = EditorState(note = note, missing = true, message = "这条笔记在回收站里，请先恢复再编辑")
+            return
+        }
+        if (note.encrypted) {
+            val notebookId = note.notebookUuid
+            if (notebookId == null || container.session.notebookKey(notebookId) == null) {
+                _state.value = EditorState(note = note, locked = true, message = "请先解锁笔记本后再编辑")
+                return
+            }
+        }
         val doc = container.repo.decodeDocument(note)
-        _state.value = EditorState(note = note, document = doc, paperId = note.paperId, notebookUuid = note.notebookUuid)
+        val loaded = EditorState(note = note, document = doc, paperId = note.paperId, notebookUuid = note.notebookUuid)
+        savedFingerprint = fingerprint(loaded)
+        _state.value = loaded
     }
 
     fun setQuery(q: String) {
         _state.value = _state.value.copy(query = q)
+    }
+
+    fun showMessage(message: String) {
+        _state.value = _state.value.copy(message = message)
     }
 
     fun updateBlock(id: String, transform: (NoteBlock) -> NoteBlock) {
@@ -75,6 +108,15 @@ class EditorViewModel(
     fun addTodo() = insert(NoteBlock.Todo())
     fun addBullet(indent: Boolean = false) = insert(NoteBlock.Bullet(indent = indent))
 
+    fun removeBlock(id: String) {
+        val current = _state.value
+        if (current.locked || current.missing) return
+        val block = current.document.blocks.find { it.id == id } ?: return
+        val remaining = current.document.blocks.filterNot { it.id == id }
+        val nextBlocks = remaining.ifEmpty { listOf(NoteBlock.Paragraph()) }
+        commit(current.document.copy(blocks = nextBlocks))
+    }
+
     fun indentFirstLine() {
         val blocks = _state.value.document.blocks.toMutableList()
         val first = blocks.firstOrNull()
@@ -90,8 +132,35 @@ class EditorViewModel(
     }
 
     fun setNotebook(uuid: String?) {
+        if (_state.value.locked || _state.value.missing) return
+        val prev = _state.value.notebookUuid
+        if (prev == uuid) return
+        if (uuid != null) {
+            saveScope.launch {
+                val notebook = container.repo.getNotebook(uuid)
+                if (notebook?.encrypted == true && !container.session.isNotebookUnlocked(uuid)) {
+                    _state.value = _state.value.copy(message = "请先解锁该笔记本")
+                    return@launch
+                }
+                moveNotebook(uuid, prev)
+            }
+            return
+        }
+        moveNotebook(uuid, prev)
+    }
+
+    private fun moveNotebook(uuid: String?, prev: String?) {
         _state.value = _state.value.copy(notebookUuid = uuid)
-        scheduleSave()
+        saveJob?.cancel()
+        saveScope.launch {
+            val result = flush()
+            if (result.isFailure) {
+                _state.value = _state.value.copy(
+                    notebookUuid = prev,
+                    message = result.exceptionOrNull()?.message ?: "无法移动到该笔记本",
+                )
+            }
+        }
     }
 
     fun undo() {
@@ -113,16 +182,55 @@ class EditorViewModel(
     }
 
     fun addAttachment(kind: AttachmentKind, ext: String, mime: String, bytes: ByteArray) {
-        viewModelScope.launch {
+        saveScope.launch { addAttachmentNow(kind, ext, mime, bytes) }
+    }
+
+    suspend fun addAttachmentNow(kind: AttachmentKind, ext: String, mime: String, bytes: ByteArray) {
+        val doc = _state.value.document
+        if (doc.attachmentCount() >= Limits.MAX_ATTACHMENTS) {
+            _state.value = _state.value.copy(message = "附件不能超过 ${Limits.MAX_ATTACHMENTS} 个")
+            return
+        }
+        if (bytes.size > Limits.LARGE_VIDEO_BYTES) {
+            _state.value = _state.value.copy(message = "附件不能超过 ${Limits.LARGE_VIDEO_BYTES / (1024 * 1024)} MB")
+            return
+        }
+        saveJob?.cancel()
+        val result = saveMutex.withLock {
+            val written = writeUnlocked(_state.value)
+            if (written.isFailure) return@withLock written
+            runCatching {
+                val att = container.repo.addAttachment(noteId, kind, ext, mime, bytes)
+                commit(documentWithAttachment(att.uuid, kind), schedule = false)
+                writeUnlocked(_state.value).getOrThrow()
+            }
+        }
+        result.onFailure { _state.value = _state.value.copy(message = it.message ?: "附件保存失败") }
+    }
+
+    fun addAttachmentUri(kind: AttachmentKind, ext: String, mime: String, uri: Uri) {
+        saveScope.launch {
             val doc = _state.value.document
             if (doc.attachmentCount() >= Limits.MAX_ATTACHMENTS) {
                 _state.value = _state.value.copy(message = "附件不能超过 ${Limits.MAX_ATTACHMENTS} 个")
                 return@launch
             }
-            persistNow()
-            val att = container.repo.addAttachment(noteId, kind, ext, mime, bytes)
-            insert(NoteBlock.Attachment(attachmentId = att.uuid, kind = kind))
-            persistNow()
+            val length = container.files.lengthOf(uri)
+            if (length > Limits.LARGE_VIDEO_BYTES) {
+                _state.value = _state.value.copy(message = "附件不能超过 ${Limits.LARGE_VIDEO_BYTES / (1024 * 1024)} MB")
+                return@launch
+            }
+            saveJob?.cancel()
+            val result = saveMutex.withLock {
+                val written = writeUnlocked(_state.value)
+                if (written.isFailure) return@withLock written
+                runCatching {
+                    val att = container.repo.addAttachmentUri(noteId, kind, ext, mime, uri)
+                    commit(documentWithAttachment(att.uuid, kind), schedule = false)
+                    writeUnlocked(_state.value).getOrThrow()
+                }
+            }
+            result.onFailure { _state.value = _state.value.copy(message = it.message ?: "附件保存失败") }
         }
     }
 
@@ -151,15 +259,35 @@ class EditorViewModel(
     }
 
     fun pin(pinned: Boolean) {
-        viewModelScope.launch { container.repo.pin(noteId, pinned); load() }
+        saveScope.launch {
+            flush()
+            container.repo.pin(noteId, pinned)
+            val note = container.repo.getNote(noteId)
+            _state.value = _state.value.copy(note = note ?: _state.value.note)
+        }
     }
 
-    fun delete() {
-        viewModelScope.launch { persistNow(); container.repo.moveToTrash(noteId) }
+    suspend fun deleteAndWait() {
+        flush()
+        container.trashNote(noteId)
+    }
+
+    suspend fun discardIfEmpty() {
+        flush()
+        val current = _state.value
+        if (current.locked || current.missing || current.note == null) return
+        if (current.document.charCount() > 0 || current.document.attachmentCount() > 0) return
+        if (current.note.pinnedAt != null) return
+        if (container.repo.reminderFor(noteId)?.enabled == true) return
+        container.repo.permanentlyDelete(noteId)
     }
 
     fun saveReminder(eventAt: Long, lead: Int, repeat: String) {
-        viewModelScope.launch {
+        saveScope.launch {
+            if (ReminderMath.oneShotExpired(eventAt, lead, repeat, System.currentTimeMillis())) {
+                _state.value = _state.value.copy(message = "提醒时间已经过了")
+                return@launch
+            }
             val reminder = app.superbook.notes.data.db.ReminderEntity(
                 uuid = container.repo.reminderFor(noteId)?.uuid ?: UUID.randomUUID().toString(),
                 noteUuid = noteId,
@@ -173,19 +301,53 @@ class EditorViewModel(
             )
             container.repo.upsertReminder(reminder)
             container.scheduler.schedule(reminder)
-            _state.value = _state.value.copy(message = "已设置提醒")
+            val delayNote = if (container.scheduler.exactAlarmsAllowed()) "" else "。系统未允许精确闹钟，提醒可能延迟"
+            _state.value = _state.value.copy(message = "已设置提醒$delayNote")
         }
     }
 
-    fun persistNowBlocking() {
-        viewModelScope.launch { persistNow() }
+    fun clearReminder() {
+        saveScope.launch {
+            val existing = container.repo.reminderFor(noteId) ?: return@launch
+            container.scheduler.cancel(existing.requestCode)
+            container.repo.deleteReminder(existing.uuid)
+            _state.value = _state.value.copy(message = "已取消提醒")
+        }
+    }
+
+    fun enqueueFlush() {
+        saveJob?.cancel()
+        saveScope.launch { flush() }
+    }
+
+    suspend fun flush(): Result<Unit> {
+        saveJob?.cancel()
+        return withContext(NonCancellable) {
+            saveMutex.withLock { writeUnlocked(_state.value) }
+        }
+    }
+
+    override fun onCleared() {
+        val snapshot = _state.value
+        saveJob?.cancel()
+        saveScope.launch {
+            withContext(NonCancellable) {
+                saveMutex.withLock { writeUnlocked(snapshot) }
+            }
+        }
+        super.onCleared()
+    }
+
+    private fun documentWithAttachment(id: String, kind: AttachmentKind): NoteDocument {
+        return _state.value.document.copy(blocks = _state.value.document.blocks + NoteBlock.Attachment(attachmentId = id, kind = kind))
     }
 
     private fun insert(block: NoteBlock) {
         commit(_state.value.document.copy(blocks = _state.value.document.blocks + block))
     }
 
-    private fun commit(next: NoteDocument) {
+    private fun commit(next: NoteDocument, schedule: Boolean = true) {
+        if (_state.value.locked || _state.value.missing) return
         if (next.charCount() > Limits.MAX_NOTE_CHARS) {
             _state.value = _state.value.copy(message = "正文超过 ${Limits.MAX_NOTE_CHARS} 字")
             return
@@ -196,28 +358,40 @@ class EditorViewModel(
             redo.clear()
         }
         _state.value = _state.value.copy(document = next, canUndo = undo.isNotEmpty(), canRedo = redo.isNotEmpty(), message = null)
-        scheduleSave()
+        if (schedule) scheduleSave()
     }
 
     private fun scheduleSave() {
         saveJob?.cancel()
         saveJob = viewModelScope.launch {
             delay(Limits.AUTOSAVE_DELAY_MS)
-            persistNow()
+            saveMutex.withLock { writeUnlocked(_state.value) }
         }
     }
 
-    private suspend fun persistNow() {
-        val current = _state.value
-        if (current.note == null) return
-        _state.value = current.copy(saving = true)
-        runCatching {
-            container.repo.saveNote(noteId, current.document, current.notebookUuid, current.paperId)
+    private suspend fun writeUnlocked(snapshot: EditorState): Result<Unit> {
+        if (snapshot.note == null || snapshot.locked || snapshot.missing) return Result.success(Unit)
+        val fp = fingerprint(snapshot)
+        if (fp == savedFingerprint) return Result.success(Unit)
+        _state.value = _state.value.copy(saving = true)
+        return runCatching {
+            container.repo.saveNote(noteId, snapshot.document, snapshot.notebookUuid, snapshot.paperId)
         }.onSuccess {
+            savedFingerprint = fp
             _state.value = _state.value.copy(note = it, saving = false, savedAt = System.currentTimeMillis())
+            val keep = buildSet {
+                addAll(snapshot.document.attachmentIds())
+                undo.forEach { addAll(it.attachmentIds()) }
+                redo.forEach { addAll(it.attachmentIds()) }
+            }
+            runCatching { container.repo.pruneUnusedAttachments(noteId, keep) }
         }.onFailure {
-            _state.value = _state.value.copy(saving = false, message = it.message)
-        }
+            _state.value = _state.value.copy(saving = false, message = it.message ?: "保存失败")
+        }.map { }
+    }
+
+    private fun fingerprint(state: EditorState): String {
+        return "${state.notebookUuid}|${state.paperId}|${NoteDocument.stringify(state.document)}"
     }
 
     companion object {

@@ -4,7 +4,9 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import app.superbook.notes.data.db.ReminderEntity
 import app.superbook.notes.data.repo.NotesRepository
 import app.superbook.notes.data.repo.ReminderTypes
@@ -17,7 +19,26 @@ class ReminderScheduler(
     private val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
 
     suspend fun rescheduleAll() {
-        repo.enabledReminders().forEach { schedule(it) }
+        repo.allReminders().forEach { reminder ->
+            val note = reminder.noteUuid?.let { repo.getNote(it) }
+            val trashed = reminder.noteUuid != null && (note == null || note.deletedAt != null)
+            if (reminder.enabled && !trashed) schedule(reminder) else cancel(reminder.requestCode)
+        }
+    }
+
+    fun exactAlarmsAllowed(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            alarmManager.canScheduleExactAlarms()
+        } else {
+            true
+        }
+    }
+
+    fun exactAlarmSettingsIntent(): Intent? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
+        return Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+            data = Uri.parse("package:${context.packageName}")
+        }
     }
 
     fun schedule(reminder: ReminderEntity) {
@@ -31,6 +52,12 @@ class ReminderScheduler(
                 ReminderMath.nextEventAt(reminder.eventAt, reminder.repeatRule),
                 reminder.leadTimeMinutes,
             )
+        }
+        if (reminder.type != ReminderTypes.DAILY_WRITE &&
+            ReminderMath.oneShotExpired(reminder.eventAt, reminder.leadTimeMinutes, reminder.repeatRule, System.currentTimeMillis())
+        ) {
+            cancel(reminder.requestCode)
+            return
         }
         val intent = Intent(context, ReminderAlarmReceiver::class.java).apply {
             action = ACTION_FIRE

@@ -67,14 +67,22 @@ interface NoteDao {
             OR notes.notebookUuid IN (:unlocked)
           )
           AND (
-            notes.title LIKE '%' || :q || '%'
-            OR notes.bodyJson LIKE '%' || :q || '%'
-            OR IFNULL(notebooks.name, '') LIKE '%' || :q || '%'
+            notes.title LIKE '%' || :q || '%' ESCAPE '\'
+            OR notes.bodyJson LIKE '%' || :q || '%' ESCAPE '\'
+            OR IFNULL(notebooks.name, '') LIKE '%' || :q || '%' ESCAPE '\'
           )
         ORDER BY notes.updatedAt DESC
         """
     )
     suspend fun search(q: String, unlocked: List<String>): List<NoteEntity>
+
+    @Query(
+        """
+        SELECT * FROM notes
+        WHERE deletedAt IS NULL AND notebookUuid IN (:notebookIds)
+        """
+    )
+    suspend fun inNotebooks(notebookIds: List<String>): List<NoteEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(note: NoteEntity)
@@ -93,6 +101,9 @@ interface NoteDao {
 interface NotebookDao {
     @Query("SELECT * FROM notebooks WHERE deletedAt IS NULL ORDER BY sortOrder ASC, createdAt ASC")
     fun observeAll(): Flow<List<NotebookEntity>>
+
+    @Query("SELECT * FROM notebooks")
+    fun observeEvery(): Flow<List<NotebookEntity>>
 
     @Query("SELECT * FROM notebooks WHERE deletedAt IS NULL ORDER BY sortOrder ASC, createdAt ASC")
     suspend fun allActive(): List<NotebookEntity>

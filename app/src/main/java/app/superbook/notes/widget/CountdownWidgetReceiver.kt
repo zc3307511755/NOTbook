@@ -1,12 +1,9 @@
 package app.superbook.notes.widget
 
-import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.Context
-import android.content.Intent
 import android.widget.RemoteViews
-import app.superbook.notes.MainActivity
 import app.superbook.notes.R
 import app.superbook.notes.SuperbookApp
 import app.superbook.notes.domain.CountdownMath
@@ -21,10 +18,26 @@ class CountdownWidgetReceiver : AppWidgetProvider() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val app = context.applicationContext as SuperbookApp
-                val item = app.container.repo.allCountdowns().minByOrNull { kotlin.math.abs(it.eventAt - System.currentTimeMillis()) }
+                val appLocked = app.container.settings.lockEnabled() && !app.container.session.appUnlocked
+                val now = System.currentTimeMillis()
+                val all = app.container.repo.allCountdowns()
+                fun nextAt(item: app.superbook.notes.data.db.CountdownEntity): Long {
+                    return if (item.repeatYearly) {
+                        CountdownMath.nextYearly(item.eventAt, now, item.countDown)
+                    } else {
+                        item.eventAt
+                    }
+                }
+                val today = CountdownMath.startOfDay(now)
+                val item = all.filter { nextAt(it) >= today }.minByOrNull { nextAt(it) }
+                    ?: all.maxByOrNull { nextAt(it) }
                 appWidgetIds.forEach { id ->
                     val views = RemoteViews(context.packageName, R.layout.widget_countdown)
-                    if (item == null) {
+                    if (appLocked) {
+                        views.setTextViewText(R.id.widget_countdown_title, "已锁定")
+                        views.setTextViewText(R.id.widget_countdown_days, "—")
+                        views.setTextViewText(R.id.widget_countdown_sub, "打开应用解锁")
+                    } else if (item == null) {
                         views.setTextViewText(R.id.widget_countdown_title, "倒数日")
                         views.setTextViewText(R.id.widget_countdown_days, "—")
                         views.setTextViewText(R.id.widget_countdown_sub, "打开应用添加")
@@ -34,16 +47,17 @@ class CountdownWidgetReceiver : AppWidgetProvider() {
                         views.setTextViewText(R.id.widget_countdown_days, abs(days).toString())
                         views.setTextViewText(
                             R.id.widget_countdown_sub,
-                            if (item.countDown) "天后" else "天了",
+                            when {
+                                item.countDown && days < 0 -> "天前"
+                                item.countDown -> "天后"
+                                else -> "天了"
+                            },
                         )
                     }
-                    val open = PendingIntent.getActivity(
-                        context,
-                        40_000 + id,
-                        Intent(context, MainActivity::class.java).apply { putExtra("open_countdown", true) },
-                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    views.setOnClickPendingIntent(
+                        R.id.widget_countdown_root,
+                        openCountdown(context, if (appLocked) null else item?.uuid),
                     )
-                    views.setOnClickPendingIntent(R.id.widget_countdown_root, open)
                     appWidgetManager.updateAppWidget(id, views)
                 }
             } finally {

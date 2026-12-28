@@ -42,7 +42,14 @@ import kotlinx.coroutines.launch
 @Composable
 fun NotebooksScreen(container: AppContainer, onOpenNotebook: (String) -> Unit) {
     val notebooks by container.repo.notebooks().collectAsState(initial = emptyList())
+    var counts by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     val scope = rememberCoroutineScope()
+    androidx.compose.runtime.LaunchedEffect(notebooks) {
+        counts = container.repo.allNotes()
+            .filter { it.deletedAt == null && it.notebookUuid != null }
+            .groupingBy { it.notebookUuid!! }
+            .eachCount()
+    }
     var creating by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     var unlockId by remember { mutableStateOf<String?>(null) }
@@ -50,6 +57,9 @@ fun NotebooksScreen(container: AppContainer, onOpenNotebook: (String) -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
 
     Column(Modifier.fillMaxSize()) {
+        if (notebooks.isEmpty()) {
+            Text("还没有笔记本", modifier = Modifier.padding(24.dp), style = MaterialTheme.typography.titleMedium)
+        }
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
             items(notebooks, key = { it.uuid }) { nb ->
                 Card(
@@ -64,7 +74,17 @@ fun NotebooksScreen(container: AppContainer, onOpenNotebook: (String) -> Unit) {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(nb.name, style = MaterialTheme.typography.titleMedium)
-                            Text(if (nb.encrypted) "已加密" else "本地笔记本", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                listOf(
+                                    if (nb.encrypted) "已加密" else "本地笔记本",
+                                    if (nb.encrypted && !container.session.isNotebookUnlocked(nb.uuid)) {
+                                        "解锁后可见"
+                                    } else {
+                                        "${counts[nb.uuid] ?: 0} 条笔记"
+                                    },
+                                ).joinToString(" · "),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                         if (nb.encrypted) Icon(Icons.Filled.Lock, contentDescription = "加密")
                     }
@@ -129,30 +149,74 @@ fun NotebookNotesScreen(
     onNew: () -> Unit,
 ) {
     val notes by container.repo.notesInNotebook(notebookId).collectAsState(initial = emptyList())
+    var previews by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    androidx.compose.runtime.LaunchedEffect(notes) {
+        previews = notes.associate { note -> note.uuid to notePreview(container, note) }
+    }
     val notebooks by container.repo.notebooks().collectAsState(initial = emptyList())
     val notebook = notebooks.firstOrNull { it.uuid == notebookId }
+    val sessionRev by container.session.revision.collectAsState()
+    val locked = sessionRev >= 0 && notebook?.encrypted == true && !container.session.isNotebookUnlocked(notebookId)
     val scope = rememberCoroutineScope()
+    var unlockPassword by remember { mutableStateOf("") }
+    var unlockError by remember { mutableStateOf<String?>(null) }
     var encryptDialog by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
+    var rename by remember { mutableStateOf("") }
+    var encryptError by remember { mutableStateOf<String?>(null) }
     var password by remember { mutableStateOf("") }
 
+    if (locked) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = { Text(notebook?.name ?: "笔记本") },
+                    navigationIcon = { TextButton(onClick = onBack) { Text("返回") } },
+                )
+            },
+        ) { padding ->
+            Column(Modifier.padding(padding).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("这个笔记本已锁定")
+                OutlinedTextField(
+                    value = unlockPassword,
+                    onValueChange = { unlockPassword = it; unlockError = null },
+                    label = { Text("密码") },
+                    visualTransformation = PasswordVisualTransformation(),
+                )
+                if (unlockError != null) Text(unlockError!!, color = MaterialTheme.colorScheme.error)
+                Button(onClick = {
+                    scope.launch {
+                        val ok = container.repo.unlockNotebook(notebookId, unlockPassword.toCharArray())
+                        if (!ok) unlockError = "密码不正确" else unlockPassword = ""
+                    }
+                }) { Text("解锁") }
+            }
+        }
+    } else {
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text(notebook?.name ?: "笔记本") },
                 navigationIcon = { TextButton(onClick = onBack) { Text("返回") } },
                 actions = {
-                    TextButton(onClick = { encryptDialog = true }) { Text(if (notebook?.encrypted == true) "加密设置" else "加密") }
                     TextButton(onClick = {
-                        scope.launch { container.repo.deleteNotebook(notebookId); onBack() }
-                    }) { Text("删除") }
+                        rename = notebook?.name.orEmpty()
+                        renaming = true
+                    }) { Text("重命名") }
+                    TextButton(onClick = { encryptError = null; encryptDialog = true }) { Text(if (notebook?.encrypted == true) "加密设置" else "加密") }
+                    TextButton(onClick = { confirmDelete = true }) { Text("删除") }
                 },
             )
         },
         floatingActionButton = { FloatingActionButton(onClick = onNew) { Text("写") } },
     ) { padding ->
+        if (notes.none { it.deletedAt == null }) {
+            Text("这个笔记本还没有笔记", modifier = Modifier.padding(padding).padding(24.dp), style = MaterialTheme.typography.titleMedium)
+        }
         LazyColumn(Modifier.padding(padding), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(notes.filter { it.deletedAt == null }, key = { it.uuid }) { note ->
-                NoteCard(note, notebook?.name, container.repo.displayTitle(note), onOpen)
+                NoteCard(note, notebook?.name, container.repo.displayTitle(note), onOpen, previews[note.uuid])
             }
         }
     }
@@ -163,23 +227,73 @@ fun NotebookNotesScreen(
             title = { Text(if (notebook?.encrypted == true) "解除加密" else "加密笔记本") },
             text = {
                 Column {
-                    Text("加密后，未解锁时这些笔记不会出现在时间线和搜索中。")
-                    OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text("密码") }, visualTransformation = PasswordVisualTransformation())
+                    Text("加密后，未解锁时这些笔记不会出现在时间线和搜索中。密码至少 4 位。")
+                    OutlinedTextField(value = password, onValueChange = { password = it; encryptError = null }, label = { Text("密码") }, visualTransformation = PasswordVisualTransformation())
+                    if (encryptError != null) Text(encryptError!!, color = MaterialTheme.colorScheme.error)
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
+                    if (password.length < 4) {
+                        encryptError = "密码至少 4 位"
+                        return@TextButton
+                    }
                     scope.launch {
-                        if (notebook?.encrypted == true) {
-                            container.repo.removeNotebookEncryption(notebookId, password.toCharArray())
-                        } else {
-                            container.repo.encryptNotebook(notebookId, password.toCharArray())
+                        val ok = runCatching {
+                            if (notebook?.encrypted == true) {
+                                container.repo.removeNotebookEncryption(notebookId, password.toCharArray())
+                            } else {
+                                container.repo.encryptNotebook(notebookId, password.toCharArray())
+                                true
+                            }
+                        }.getOrElse {
+                            encryptError = it.message ?: "加密失败"
+                            false
                         }
-                        encryptDialog = false
+                        if (ok) {
+                            password = ""
+                            encryptDialog = false
+                        } else if (encryptError == null) {
+                            encryptError = "密码不正确"
+                        }
                     }
                 }) { Text("确定") }
             },
             dismissButton = { TextButton(onClick = { encryptDialog = false }) { Text("取消") } },
         )
+    }
+    if (renaming) {
+        AlertDialog(
+            onDismissRequest = { renaming = false },
+            title = { Text("重命名笔记本") },
+            text = { OutlinedTextField(value = rename, onValueChange = { rename = it }, label = { Text("名称") }) },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        container.repo.renameNotebook(notebookId, rename)
+                        renaming = false
+                    }
+                }) { Text("保存") }
+            },
+            dismissButton = { TextButton(onClick = { renaming = false }) { Text("取消") } },
+        )
+    }
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("删除笔记本") },
+            text = { Text("其中的笔记会移到回收站，提醒会取消。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    scope.launch {
+                        container.deleteNotebook(notebookId)
+                        onBack()
+                    }
+                }) { Text("删除") }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("取消") } },
+        )
+    }
     }
 }

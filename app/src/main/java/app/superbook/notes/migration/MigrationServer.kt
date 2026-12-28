@@ -86,9 +86,14 @@ class MigrationServer(
                     }
                     onStatus("正在接收加密数据")
                     val plain = MigrationCrypto.decrypt(request.body, key)
-                    kotlinx.coroutines.runBlocking { onPayload(plain) }
-                    writeHttp(output, 200, """{"ok":true}""")
-                    onStatus("迁移完成")
+                    try {
+                        kotlinx.coroutines.runBlocking { onPayload(plain) }
+                        writeHttp(output, 200, """{"ok":true}""")
+                        onStatus("迁移完成")
+                    } catch (e: Exception) {
+                        writeHttp(output, 500, """{"ok":false}""")
+                        onStatus("迁移失败：${e.message ?: "无法写入数据"}")
+                    }
                 }
                 else -> writeHttp(output, 404, """{"ok":false}""")
             }
@@ -112,6 +117,7 @@ class MigrationServer(
         val first = text.lineSequence().first()
         val path = first.split(" ").getOrNull(1) ?: "/"
         val length = Regex("Content-Length:\\s*(\\d+)", RegexOption.IGNORE_CASE).find(text)?.groupValues?.get(1)?.toInt() ?: 0
+        if (length < 0 || length > 200 * 1024 * 1024) return null
         val body = ByteArray(length)
         var read = 0
         while (read < length) {
@@ -119,6 +125,7 @@ class MigrationServer(
             if (n < 0) break
             read += n
         }
+        if (read < length) return null
         return HttpReq(path, body)
     }
 

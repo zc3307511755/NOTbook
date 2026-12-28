@@ -6,6 +6,7 @@ import android.graphics.Paint
 import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.Icons
@@ -71,15 +73,22 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.superbook.notes.AppContainer
+import app.superbook.notes.data.db.ReminderEntity
 import app.superbook.notes.data.prefs.AppSettings
 import app.superbook.notes.data.repo.RepeatRules
+import app.superbook.notes.domain.Limits
 import app.superbook.notes.domain.model.AttachmentKind
 import app.superbook.notes.domain.model.NoteBlock
 import app.superbook.notes.ui.share.ShareNote
 import app.superbook.notes.ui.theme.Papers
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -87,6 +96,7 @@ fun EditorScreen(
     container: AppContainer,
     noteId: String,
     startMode: String,
+    startQuery: String = "",
     onBack: () -> Unit,
 ) {
     val vm: EditorViewModel = viewModel(factory = EditorViewModel.factory(container, noteId))
@@ -96,7 +106,7 @@ fun EditorScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var menu by remember { mutableStateOf(false) }
-    var showSearch by remember { mutableStateOf(false) }
+    var showSearch by remember { mutableStateOf(startQuery.isNotBlank()) }
     var showPaper by remember { mutableStateOf(false) }
     var showReminder by remember { mutableStateOf(false) }
     var showSign by remember { mutableStateOf(false) }
@@ -105,27 +115,70 @@ fun EditorScreen(
     var recordFile by remember { mutableStateOf<File?>(null) }
     var cropBytes by remember { mutableStateOf<ByteArray?>(null) }
     var cameraUri by remember { mutableStateOf<Uri?>(null) }
+    var leaving by remember { mutableStateOf(false) }
+    var consumedMode by remember { mutableStateOf(false) }
+    var reminderReady by remember { mutableStateOf(false) }
+    var reminderInitial by remember { mutableStateOf<ReminderEntity?>(null) }
+    var reminderLabel by remember { mutableStateOf<String?>(null) }
+    var confirmDelete by remember { mutableStateOf(false) }
 
-    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) {
-            context.contentResolver.openInputStream(uri)?.use { cropBytes = it.readBytes() }
+    fun leave() {
+        if (leaving) return
+        leaving = true
+        val rec = recorder
+        recorder = null
+        val audio = if (rec != null) {
+            runCatching { rec.stop() }
+            runCatching { rec.release() }
+            recording = false
+            recordFile?.takeIf { it.exists() && it.length() > 0 && it.length() <= Limits.LARGE_VIDEO_BYTES }?.readBytes()
+        } else {
+            null
+        }
+        recordFile = null
+        scope.launch {
+            if (audio != null) vm.addAttachmentNow(AttachmentKind.AUDIO, "m4a", "audio/mp4", audio)
+            vm.discardIfEmpty()
+            onBack()
         }
     }
-    val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) {
-            context.contentResolver.openInputStream(uri)?.use { vm.addAttachment(AttachmentKind.VIDEO, "mp4", "video/mp4", it.readBytes()) }
+
+    fun loadImage(uri: Uri) {
+        val length = container.files.lengthOf(uri)
+        if (length > Limits.MAX_IMAGE_BYTES) {
+            vm.showMessage("图片过大，请选择小于 ${Limits.MAX_IMAGE_BYTES / (1024 * 1024)} MB 的图片")
+            return
         }
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    container.files.readUriCapped(uri, Limits.MAX_IMAGE_BYTES)
+                }
+            }.onSuccess { cropBytes = it }
+                .onFailure { vm.showMessage(it.message ?: "无法读取图片") }
+        }
+    }
+
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) loadImage(uri)
+    }
+    val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) vm.addAttachmentUri(AttachmentKind.VIDEO, "mp4", "video/mp4", uri)
     }
     val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val uri = cameraUri
-        if (ok && uri != null) {
-            context.contentResolver.openInputStream(uri)?.use { cropBytes = it.readBytes() }
-        }
+        if (ok && uri != null) loadImage(uri)
     }
     val ocrPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
-            context.contentResolver.openInputStream(uri)?.use { stream ->
-                decodeBitmap(stream.readBytes())?.let { vm.scanBitmap(it) }
+            scope.launch {
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        decodeBitmap(container.files.readUriCapped(uri, Limits.MAX_IMAGE_BYTES))
+                    }
+                }.onSuccess { bitmap ->
+                    if (bitmap != null) vm.scanBitmap(bitmap) else vm.showMessage("无法识别这张图片")
+                }.onFailure { vm.showMessage(it.message ?: "无法读取图片") }
             }
         }
     }
@@ -135,14 +188,24 @@ fun EditorScreen(
             val uri = FileProvider.getUriForFile(context, context.packageName + ".files", file)
             cameraUri = uri
             takePicture.launch(uri)
+        } else {
+            vm.showMessage("需要相机权限才能拍照")
         }
     }
     val audioPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) recording = true
+        if (granted) recording = true else vm.showMessage("需要麦克风权限才能录音")
     }
 
-    LaunchedEffect(startMode, state.note) {
-        if (state.note == null) return@LaunchedEffect
+    LaunchedEffect(startQuery, state.note?.uuid, state.locked, state.missing) {
+        if (startQuery.isBlank() || state.note == null || state.locked || state.missing) return@LaunchedEffect
+        showSearch = true
+        vm.setQuery(startQuery)
+    }
+
+    LaunchedEffect(startMode, state.note?.uuid, state.locked, state.missing) {
+        if (consumedMode || state.locked || state.missing) return@LaunchedEffect
+        if (state.note == null || startMode.isBlank()) return@LaunchedEffect
+        consumedMode = true
         when (startMode) {
             "photo" -> cameraPermission.launch(Manifest.permission.CAMERA)
             "voice" -> audioPermission.launch(Manifest.permission.RECORD_AUDIO)
@@ -151,15 +214,42 @@ fun EditorScreen(
     }
 
     DisposableEffect(Unit) {
-        onDispose { vm.persistNowBlocking() }
+        onDispose {
+            val rec = recorder
+            recorder = null
+            if (rec != null) {
+                runCatching { rec.stop() }
+                runCatching { rec.release() }
+                val file = recordFile
+                if (file != null && file.exists() && file.length() > 0 && file.length() <= Limits.LARGE_VIDEO_BYTES) {
+                    vm.addAttachment(AttachmentKind.AUDIO, "m4a", "audio/mp4", file.readBytes())
+                }
+            }
+            vm.enqueueFlush()
+        }
     }
 
+    BackHandler(enabled = !leaving) { leave() }
+
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    Scaffold(
+    if (state.missing || state.locked) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = { Text(if (state.missing) "无法打开" else "笔记已锁定") },
+                    navigationIcon = { TextButton(onClick = { leave() }) { Text("返回") } },
+                )
+            },
+        ) { padding ->
+            Column(Modifier.fillMaxSize().padding(padding).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(state.message ?: "无法打开这条笔记")
+            }
+        }
+    } else Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text(state.document.titleFromFirstLine()) },
-                navigationIcon = { TextButton(onClick = { vm.persistNowBlocking(); onBack() }) { Text("返回") } },
+                navigationIcon = { TextButton(onClick = { leave() }) { Text("返回") } },
                 actions = {
                     IconButton(onClick = { vm.undo() }, enabled = state.canUndo) { Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = "撤销") }
                     IconButton(onClick = { vm.redo() }, enabled = state.canRedo) { Icon(Icons.AutoMirrored.Outlined.Redo, contentDescription = "重做") }
@@ -171,12 +261,15 @@ fun EditorScreen(
                         DropdownMenuItem(text = { Text("提醒") }, onClick = { showReminder = true; menu = false })
                         DropdownMenuItem(text = { Text("分享长图") }, onClick = {
                             scope.launch {
-                                vm.persistNowBlocking()
+                                vm.flush()
                                 ShareNote.share(context, container, noteId)
                             }
                             menu = false
                         })
-                        DropdownMenuItem(text = { Text("删除") }, onClick = { vm.delete(); menu = false; onBack() })
+                        DropdownMenuItem(text = { Text("删除") }, onClick = {
+                            menu = false
+                            confirmDelete = true
+                        })
                     }
                 },
             )
@@ -186,6 +279,7 @@ fun EditorScreen(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(8.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                FilterChip(selected = false, onClick = { vm.addParagraph() }, label = { Text("段落") })
                 FilterChip(selected = false, onClick = { vm.addTodo() }, label = { Text("待办") }, leadingIcon = { Icon(Icons.Outlined.CheckBox, null) })
                 FilterChip(selected = false, onClick = { vm.addBullet() }, label = { Text("列表") })
                 FilterChip(selected = false, onClick = { vm.indentFirstLine() }, label = { Text("首行缩进") })
@@ -193,11 +287,10 @@ fun EditorScreen(
                 FilterChip(selected = false, onClick = { cameraPermission.launch(Manifest.permission.CAMERA) }, label = { Text("拍照") })
                 FilterChip(selected = false, onClick = { videoPicker.launch("video/*") }, label = { Text("视频") })
                 FilterChip(selected = recording, onClick = {
-                    if (!recording) audioPermission.launch(Manifest.permission.RECORD_AUDIO) else {
-                        recorder?.apply { stop(); release() }
-                        recorder = null
+                    if (!recording) audioPermission.launch(Manifest.permission.RECORD_AUDIO) else stopRecording(vm, recorder, recordFile) { rec, file ->
+                        recorder = rec
+                        recordFile = file
                         recording = false
-                        recordFile?.readBytes()?.let { vm.addAttachment(AttachmentKind.AUDIO, "m4a", "audio/mp4", it) }
                     }
                 }, label = { Text(if (recording) "停止录音" else "录音") })
                 FilterChip(selected = false, onClick = { showSign = true }, label = { Text("签名") })
@@ -226,6 +319,14 @@ fun EditorScreen(
                     }
                 }
             }
+            reminderLabel?.let { label ->
+                Text(
+                    "提醒 $label",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+            }
             if (showSearch) {
                 OutlinedTextField(
                     value = state.query,
@@ -238,9 +339,16 @@ fun EditorScreen(
             if (state.message != null) {
                 Text(state.message!!, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.padding(horizontal = 16.dp))
             }
-            LazyColumn(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            val listState = rememberLazyListState()
+            LaunchedEffect(state.query, state.document.blocks) {
+                if (state.query.isBlank()) return@LaunchedEffect
+                val index = state.document.blocks.indexOfFirst { it.plainText().contains(state.query, ignoreCase = true) }
+                if (index >= 0) listState.animateScrollToItem(index)
+            }
+            LazyColumn(Modifier.weight(1f).padding(horizontal = 12.dp), state = listState) {
                 items(state.document.blocks, key = { it.id }) { block ->
                     val highlight = state.query.isNotBlank() && block.plainText().contains(state.query, ignoreCase = true)
+                    val canDelete = state.document.blocks.size > 1 || block is NoteBlock.Attachment
                     BlockEditor(
                         container = container,
                         noteId = noteId,
@@ -250,6 +358,11 @@ fun EditorScreen(
                         indentDefault = settings.indentFirstLine,
                         onChange = { vm.updateBlock(block.id, it) },
                         onToggle = { vm.toggleTodo(block.id) },
+                        onDelete = if (canDelete) {
+                            { vm.removeBlock(block.id) }
+                        } else {
+                            null
+                        },
                     )
                 }
                 item { Spacer(Modifier.height(80.dp)) }
@@ -260,18 +373,62 @@ fun EditorScreen(
     LaunchedEffect(recording) {
         if (recording && recorder == null) {
             val file = File(context.cacheDir, "rec-${System.currentTimeMillis()}.m4a")
-            recordFile = file
             val rec = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(context) else MediaRecorder()
-            rec.setAudioSource(MediaRecorder.AudioSource.MIC)
-            rec.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            rec.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            rec.setOutputFile(file.absolutePath)
-            rec.prepare()
-            rec.start()
-            recorder = rec
+            try {
+                rec.setAudioSource(MediaRecorder.AudioSource.MIC)
+                rec.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                rec.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                rec.setOutputFile(file.absolutePath)
+                rec.prepare()
+                rec.start()
+                recordFile = file
+                recorder = rec
+            } catch (_: Exception) {
+                runCatching { rec.release() }
+                file.delete()
+                recording = false
+                vm.showMessage("无法开始录音")
+            }
         }
     }
 
+    LaunchedEffect(showReminder) {
+        if (!showReminder) {
+            reminderReady = false
+            return@LaunchedEffect
+        }
+        reminderInitial = container.repo.reminderFor(noteId)
+        reminderReady = true
+    }
+
+    LaunchedEffect(noteId, state.message, showReminder) {
+        val reminder = container.repo.reminderFor(noteId)
+        reminderLabel = if (reminder?.enabled == true) {
+            SimpleDateFormat("M月d日 HH:mm", Locale.CHINA).format(Date(reminder.eventAt))
+        } else {
+            null
+        }
+    }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("删除笔记") },
+            text = { Text("笔记会移到回收站，提醒会先停掉。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    if (leaving) return@TextButton
+                    leaving = true
+                    scope.launch {
+                        vm.deleteAndWait()
+                        onBack()
+                    }
+                }) { Text("删除") }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("取消") } },
+        )
+    }
     if (showPaper) {
         AlertDialog(
             onDismissRequest = { showPaper = false },
@@ -286,11 +443,25 @@ fun EditorScreen(
             confirmButton = { TextButton(onClick = { showPaper = false }) { Text("关闭") } },
         )
     }
-    if (showReminder) {
-        ReminderPickerDialog(onDismiss = { showReminder = false }, onSave = { at, lead, repeat ->
-            vm.saveReminder(at, lead, repeat)
-            showReminder = false
-        })
+    if (showReminder && reminderReady) {
+        ReminderPickerDialog(
+            initialEventAt = reminderInitial?.eventAt,
+            initialLead = reminderInitial?.leadTimeMinutes ?: 0,
+            initialRepeat = reminderInitial?.repeatRule ?: RepeatRules.NONE,
+            onDismiss = { showReminder = false },
+            onSave = { at, lead, repeat ->
+                vm.saveReminder(at, lead, repeat)
+                showReminder = false
+            },
+            onClear = if (reminderInitial != null) {
+                {
+                    vm.clearReminder()
+                    showReminder = false
+                }
+            } else {
+                null
+            },
+        )
     }
     if (showSign) {
         SignatureDialog(
@@ -334,12 +505,14 @@ private fun BlockEditor(
     indentDefault: Boolean,
     onChange: ((NoteBlock) -> NoteBlock) -> Unit,
     onToggle: () -> Unit,
+    onDelete: (() -> Unit)?,
 ) {
     val bg = if (highlight) MaterialTheme.colorScheme.secondary.copy(alpha = 0.15f) else Color.Transparent
+    Column(Modifier.fillMaxWidth()) {
     when (block) {
         is NoteBlock.Paragraph -> OutlinedTextField(
             value = block.text,
-            onValueChange = { text -> onChange { (it as NoteBlock.Paragraph).copy(text = text) } },
+            onValueChange = { text -> onChange { block -> (block as? NoteBlock.Paragraph)?.copy(text = text) ?: block } },
             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).background(bg),
             textStyle = TextStyle(
                 fontSize = 17.sp,
@@ -351,7 +524,7 @@ private fun BlockEditor(
             Checkbox(checked = block.checked, onCheckedChange = { onToggle() })
             OutlinedTextField(
                 value = block.text,
-                onValueChange = { text -> onChange { (it as NoteBlock.Todo).copy(text = text) } },
+                onValueChange = { text -> onChange { block -> (block as? NoteBlock.Todo)?.copy(text = text) ?: block } },
                 modifier = Modifier.weight(1f),
                 textStyle = TextStyle(textDecoration = if (block.checked) TextDecoration.LineThrough else TextDecoration.None),
                 placeholder = { Text("待办事项") },
@@ -361,12 +534,16 @@ private fun BlockEditor(
             Text("•  ", style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(
                 value = block.text,
-                onValueChange = { text -> onChange { (it as NoteBlock.Bullet).copy(text = text) } },
+                onValueChange = { text -> onChange { block -> (block as? NoteBlock.Bullet)?.copy(text = text) ?: block } },
                 modifier = Modifier.weight(1f),
             )
         }
         is NoteBlock.Attachment -> Box(Modifier.fillMaxWidth().background(bg)) {
             AttachmentPreview(container, noteId, notebookUuid, block)
+        }
+    }
+        if (onDelete != null) {
+            TextButton(onClick = onDelete, modifier = Modifier.align(Alignment.End)) { Text("删除这段") }
         }
     }
 }
@@ -418,6 +595,22 @@ fun SignatureDialog(onDismiss: () -> Unit, onSave: (Bitmap) -> Unit) {
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
     )
+}
+
+private fun stopRecording(
+    vm: EditorViewModel,
+    recorder: MediaRecorder?,
+    recordFile: File?,
+    update: (MediaRecorder?, File?) -> Unit,
+) {
+    update(null, null)
+    runCatching { recorder?.stop() }
+    runCatching { recorder?.release() }
+    if (recordFile != null && recordFile.exists() && recordFile.length() > 0 && recordFile.length() <= Limits.LARGE_VIDEO_BYTES) {
+        vm.addAttachment(AttachmentKind.AUDIO, "m4a", "audio/mp4", recordFile.readBytes())
+    } else if (recordFile != null && recordFile.length() > Limits.LARGE_VIDEO_BYTES) {
+        vm.showMessage("录音过长，没有保存")
+    }
 }
 
 private fun Color.luminance(): Float = 0.2126f * red + 0.7152f * green + 0.0722f * blue

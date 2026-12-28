@@ -1,7 +1,12 @@
 package app.superbook.notes.ui
 
 import android.content.Intent
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
@@ -23,6 +28,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -51,46 +58,53 @@ import app.superbook.notes.ui.settings.SettingsScreen
 import app.superbook.notes.ui.trash.TrashScreen
 import kotlinx.coroutines.launch
 
+data class LaunchRequest(val token: Long, val intent: Intent?)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SuperbookRoot(container: AppContainer, startIntent: Intent?) {
+fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
     val settings by container.settings.settings.collectAsState(initial = AppSettings())
+    val sessionRev by container.session.revision.collectAsState()
+    val superbookApp = androidx.compose.ui.platform.LocalContext.current.applicationContext as app.superbook.notes.SuperbookApp
+    androidx.compose.runtime.LaunchedEffect(settings.lockEnabled, settings.lockTimeoutMinutes) {
+        superbookApp.lockEnabledCached = settings.lockEnabled
+        superbookApp.lockTimeoutMinutesCached = settings.lockTimeoutMinutes
+    }
     val scope = rememberCoroutineScope()
-    var lockReady by remember { mutableStateOf(false) }
+    var gateReady by remember { mutableStateOf(false) }
     var locked by remember { mutableStateOf(false) }
+    var requestedTab by remember { mutableStateOf<String?>(null) }
+    var focusCountdown by remember { mutableStateOf<String?>(null) }
     val nav = rememberNavController()
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(sessionRev) {
         container.repo.seedIfNeeded()
-        locked = container.settings.lockEnabled() && !container.session.appUnlocked
-        lockReady = true
+        val enabled = container.settings.lockEnabled()
+        locked = enabled && !container.session.appUnlocked
+        if (locked) container.files.clearSensitiveCache()
+        gateReady = true
     }
 
-    if (!lockReady) return
-    if (locked) {
-        LockScreen(
-            onUnlock = { pin ->
-                val material = container.settings.lockMaterial() ?: return@LockScreen false
-                val salt = android.util.Base64.decode(material.first, android.util.Base64.NO_WRAP)
-                val hash = android.util.Base64.decode(material.second, android.util.Base64.NO_WRAP)
-                val ok = app.superbook.notes.data.crypto.CryptoEngine.passwordMatches(pin.toCharArray(), salt, hash)
-                if (ok) {
-                    container.session.unlockApp()
-                    locked = false
-                }
-                ok
-            },
-        )
-        return
-    }
-
-    val startMode = startIntent?.data?.getQueryParameter("mode")
-    val startNote = startIntent?.data?.pathSegments?.getOrNull(0)?.takeIf { it != "new" }
-        ?: startIntent?.getStringExtra("note_uuid")
-    LaunchedEffect(startMode, startNote) {
+    LaunchedEffect(gateReady, launchRequest.token, locked) {
+        if (!gateReady || locked || launchRequest.token == 0L) return@LaunchedEffect
+        val startIntent = launchRequest.intent ?: return@LaunchedEffect
+        val host = startIntent.data?.host
+        val segment = startIntent.data?.pathSegments?.getOrNull(0)
+        if (host == "countdown" || startIntent.getBooleanExtra("open_countdown", false)) {
+            requestedTab = "countdown"
+            focusCountdown = (startIntent.getStringExtra("countdown_uuid") ?: segment)
+                ?.takeIf { it.isNotBlank() && it != "list" && it != "new" }
+            if (!nav.popBackStack("home", inclusive = false)) {
+                nav.navigate("home") { launchSingleTop = true }
+            }
+            return@LaunchedEffect
+        }
+        val startMode = startIntent.data?.getQueryParameter("mode")
+        val startNote = segment?.takeIf { host == "note" && it != "new" }
+            ?: startIntent.getStringExtra("note_uuid")
         when {
-            startNote != null && startNote != "new" -> nav.navigate("editor/$startNote")
-            startMode != null -> {
+            !startNote.isNullOrBlank() && startNote != "new" -> nav.navigate("editor/$startNote") { launchSingleTop = true }
+            !startMode.isNullOrBlank() -> {
                 val doc = when (startMode) {
                     "todo" -> NoteDocument.empty(todo = true)
                     else -> NoteDocument.empty()
@@ -101,10 +115,13 @@ fun SuperbookRoot(container: AppContainer, startIntent: Intent?) {
         }
     }
 
+    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    if (gateReady) {
     NavHost(navController = nav, startDestination = "home") {
         composable("home") {
             HomeScaffold(
                 settings = settings,
+                requestedTab = requestedTab,
                 onSearch = { nav.navigate("search") },
                 onSettings = { nav.navigate("settings") },
                 onNew = {
@@ -119,10 +136,18 @@ fun SuperbookRoot(container: AppContainer, startIntent: Intent?) {
                 notebooks = {
                     NotebooksScreen(container, onOpenNotebook = { nav.navigate("notebook/$it") })
                 },
-                countdown = { CountdownScreen(container) },
+                countdown = { CountdownScreen(container, focusCountdown) },
             )
         }
-        composable("search") { SearchScreen(container, onBack = { nav.popBackStack() }, onOpen = { nav.navigate("editor/$it") }) }
+        composable("search") {
+            SearchScreen(
+                container,
+                onBack = { nav.popBackStack() },
+                onOpen = { id, query ->
+                    nav.navigate("editor/$id?q=${android.net.Uri.encode(query)}")
+                },
+            )
+        }
         composable("settings") {
             SettingsScreen(
                 container = container,
@@ -154,19 +179,46 @@ fun SuperbookRoot(container: AppContainer, startIntent: Intent?) {
             )
         }
         composable(
-            "editor/{id}?mode={mode}",
+            "editor/{id}?mode={mode}&q={q}",
             arguments = listOf(
                 navArgument("id") { type = NavType.StringType },
                 navArgument("mode") { type = NavType.StringType; defaultValue = "" },
+                navArgument("q") { type = NavType.StringType; defaultValue = "" },
             ),
         ) { entry ->
             EditorScreen(
                 container = container,
                 noteId = entry.arguments?.getString("id").orEmpty(),
                 startMode = entry.arguments?.getString("mode").orEmpty(),
+                startQuery = entry.arguments?.getString("q").orEmpty(),
                 onBack = { nav.popBackStack() },
             )
         }
+    }
+    if (locked) {
+        BackHandler { }
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+                .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {},
+        ) {
+            LockScreen(
+                onUnlock = { pin ->
+                    val material = container.settings.lockMaterial() ?: return@LockScreen false
+                    val salt = android.util.Base64.decode(material.first, android.util.Base64.NO_WRAP)
+                    val hash = android.util.Base64.decode(material.second, android.util.Base64.NO_WRAP)
+                    val ok = app.superbook.notes.data.crypto.CryptoEngine.passwordMatches(pin.toCharArray(), salt, hash)
+                    if (ok) {
+                        container.session.unlockApp()
+                        container.refreshWidgets()
+                    }
+                    ok
+                },
+            )
+        }
+    }
+    }
     }
 }
 
@@ -174,6 +226,7 @@ fun SuperbookRoot(container: AppContainer, startIntent: Intent?) {
 @Composable
 private fun HomeScaffold(
     settings: AppSettings,
+    requestedTab: String?,
     onSearch: () -> Unit,
     onSettings: () -> Unit,
     onNew: () -> Unit,
@@ -184,10 +237,13 @@ private fun HomeScaffold(
     val tabs = buildList {
         if (settings.showTimeline) add("timeline")
         if (settings.showNotebooks) add("notebooks")
-        if (settings.showCountdown) add("countdown")
+        if (settings.showCountdown || requestedTab == "countdown") add("countdown")
     }.ifEmpty { listOf("timeline") }
-    var tab by remember { mutableStateOf(tabs.first()) }
+    var tab by remember { mutableStateOf(requestedTab?.takeIf { it in tabs } ?: tabs.first()) }
     if (tab !in tabs) tab = tabs.first()
+    LaunchedEffect(requestedTab) {
+        if (requestedTab != null && requestedTab in tabs) tab = requestedTab
+    }
 
     val title = when (tab) {
         "notebooks" -> "笔记本"
@@ -204,10 +260,10 @@ private fun HomeScaffold(
                 title = { Text(title, fontWeight = FontWeight.Bold) },
                 scrollBehavior = scroll,
                 actions = {
-                    IconButton(onClick = onSearch) {
+                    IconButton(onClick = onSearch, modifier = Modifier.semantics { contentDescription = "搜索" }) {
                         IconSearch(tint = MaterialTheme.colorScheme.primary)
                     }
-                    IconButton(onClick = onSettings) {
+                    IconButton(onClick = onSettings, modifier = Modifier.semantics { contentDescription = "设置" }) {
                         IconSettings(tint = MaterialTheme.colorScheme.primary)
                     }
                 },
@@ -221,6 +277,7 @@ private fun HomeScaffold(
             if (tab != "countdown") {
                 FloatingActionButton(
                     onClick = onNew,
+                    modifier = Modifier.semantics { contentDescription = "新建笔记" },
                     containerColor = MaterialTheme.colorScheme.primary,
                 ) {
                     IconCompose(tint = MaterialTheme.colorScheme.onPrimary)

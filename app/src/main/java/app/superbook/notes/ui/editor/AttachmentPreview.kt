@@ -39,6 +39,7 @@ fun AttachmentPreview(
     LaunchedEffect(block.attachmentId, notebookUuid) {
         runCatching {
             val att = container.repo.attachmentsFor(noteId).firstOrNull { it.uuid == block.attachmentId }
+                ?: container.repo.findAttachment(block.attachmentId)
                 ?: error("附件不存在")
             val key = notebookUuid?.let { container.session.notebookKey(it) }
             container.files.readableFile(att.relativePath, if (att.encrypted) key else null, att.uuid)
@@ -73,6 +74,7 @@ private fun VideoPreview(file: File) {
                 controller.setAnchorView(this)
                 setMediaController(controller)
                 setOnPreparedListener { seekTo(1) }
+                setOnErrorListener { _, _, _ -> true }
             }
         },
         update = { view ->
@@ -86,35 +88,44 @@ private fun VideoPreview(file: File) {
 
 @Composable
 private fun AudioPreview(file: File) {
-    var playing by remember { mutableStateOf(false) }
-    val player = remember(file.absolutePath) {
-        MediaPlayer().apply {
-            setDataSource(file.absolutePath)
-            prepare()
-            setOnCompletionListener { playing = false }
+    var playing by remember(file.absolutePath) { mutableStateOf(false) }
+    var failed by remember(file.absolutePath) { mutableStateOf(false) }
+    var durationSec by remember(file.absolutePath) { mutableStateOf(0) }
+    val player = remember(file.absolutePath) { MediaPlayer() }
+    DisposableEffect(file.absolutePath) {
+        val prepared = runCatching {
+            player.setDataSource(file.absolutePath)
+            player.setOnCompletionListener { playing = false }
+            player.prepare()
+            durationSec = (player.duration / 1000).coerceAtLeast(0)
+        }.isSuccess
+        if (!prepared) {
+            failed = true
+            runCatching { player.release() }
         }
-    }
-    DisposableEffect(player) {
         onDispose {
+            playing = false
             runCatching { player.stop() }
-            player.release()
+            runCatching { player.release() }
         }
     }
     Column {
-        Text("录音", color = MaterialTheme.colorScheme.primary)
-        TextButton(onClick = {
-            if (playing) {
-                player.pause()
-                playing = false
-            } else {
-                player.start()
-                playing = true
-            }
-        }) { Text(if (playing) "暂停" else "播放") }
-        Text(
-            "${player.duration / 1000} 秒",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Text(if (failed) "无法播放这段录音" else "录音", color = if (failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+        if (!failed) {
+            TextButton(onClick = {
+                if (playing) {
+                    player.pause()
+                    playing = false
+                } else {
+                    player.start()
+                    playing = true
+                }
+            }) { Text(if (playing) "暂停" else "播放") }
+            Text(
+                "$durationSec 秒",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }

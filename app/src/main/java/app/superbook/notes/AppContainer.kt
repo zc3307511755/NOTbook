@@ -8,8 +8,10 @@ import app.superbook.notes.data.files.AttachmentStore
 import app.superbook.notes.data.prefs.SettingsStore
 import app.superbook.notes.data.repo.NotesRepository
 import app.superbook.notes.reminder.ReminderScheduler
+import app.superbook.notes.widget.WidgetRefresher
 
 class AppContainer(context: Context) {
+    private val appContext = context.applicationContext
     val db = AppDatabase.create(context)
     val settings = SettingsStore(context)
     val files = AttachmentStore(context)
@@ -22,4 +24,24 @@ class AppContainer(context: Context) {
         dbRestore = { db.restoreTxns().upsert(it) },
         dbRestoreGet = { db.restoreTxns().get(it) },
     )
+
+    init {
+        repo.onDataChanged = { refreshWidgets() }
+    }
+
+    fun refreshWidgets() {
+        runCatching { WidgetRefresher.refresh(appContext) }
+    }
+
+    suspend fun trashNote(uuid: String) {
+        repo.moveToTrash(uuid)?.let { scheduler.cancel(it) }
+    }
+
+    suspend fun restoreNote(uuid: String) {
+        repo.restore(uuid)?.let { scheduler.schedule(it) }
+    }
+
+    suspend fun deleteNotebook(uuid: String) {
+        repo.deleteNotebook(uuid).forEach { scheduler.cancel(it) }
+    }
 }

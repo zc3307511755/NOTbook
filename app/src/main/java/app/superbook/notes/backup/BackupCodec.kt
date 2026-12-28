@@ -51,10 +51,12 @@ object BackupCodec {
 
     fun decode(password: CharArray, blob: ByteArray): Pair<BackupPayload, Map<String, ByteArray>> {
         require(blob.size > 8) { "备份文件损坏" }
+        require(blob.size <= app.superbook.notes.domain.Limits.MAX_BACKUP_BYTES) { "备份文件过大" }
         val magic = blob.copyOfRange(0, 4).decodeToString()
         require(magic == MAGIC) { "不是 Superbook 备份文件" }
         val headerLen = readInt(blob, 4)
         require(headerLen in 1..64_000) { "备份头无效" }
+        require(blob.size >= 8 + headerLen) { "备份文件损坏" }
         val headerJson = blob.copyOfRange(8, 8 + headerLen).decodeToString()
         val header = json.decodeFromString<BackupHeader>(headerJson)
         val salt = Base64.getDecoder().decode(header.saltB64)
@@ -72,6 +74,7 @@ object BackupCodec {
         val magic = blob.copyOfRange(0, 4).decodeToString()
         require(magic == MAGIC) { "不是 Superbook 备份文件" }
         val headerLen = readInt(blob, 4)
+        require(headerLen in 1..64_000 && blob.size >= 8 + headerLen) { "备份头无效" }
         val headerJson = blob.copyOfRange(8, 8 + headerLen).decodeToString()
         return json.decodeFromString(headerJson)
     }
@@ -105,6 +108,7 @@ object BackupCodec {
             while (true) {
                 val entry = zip.nextEntry ?: break
                 val data = zip.readBytes()
+                require(data.size <= app.superbook.notes.domain.Limits.MAX_BACKUP_BYTES) { "备份内容过大" }
                 if (entry.name == "payload.json") {
                     payload = json.decodeFromString(data.decodeToString())
                 } else if (entry.name.startsWith("files/")) {

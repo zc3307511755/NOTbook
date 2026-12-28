@@ -26,6 +26,7 @@ data class AppSettings(
     val dailyReminderHour: Int = 21,
     val dailyReminderMinute: Int = 0,
     val lockTimeoutMinutes: Int = 1,
+    val lockEnabled: Boolean = false,
     val defaultPaper: String = "sand",
     val deviceId: String = "",
     val seeded: Boolean = false,
@@ -67,6 +68,7 @@ class SettingsStore(private val context: Context) {
             dailyReminderHour = p[Keys.dailyHour] ?: 21,
             dailyReminderMinute = p[Keys.dailyMinute] ?: 0,
             lockTimeoutMinutes = p[Keys.lockTimeout] ?: 1,
+            lockEnabled = p[Keys.lockEnabled] ?: false,
             defaultPaper = p[Keys.paper] ?: "sand",
             deviceId = p[Keys.deviceId] ?: "",
             seeded = p[Keys.seeded] ?: false,
@@ -92,6 +94,10 @@ class SettingsStore(private val context: Context) {
     }
     suspend fun setDefaultPaper(id: String) = context.dataStore.edit { it[Keys.paper] = id }
     suspend fun setSeeded() = context.dataStore.edit { it[Keys.seeded] = true }
+    suspend fun setLockTimeout(minutes: Int) = context.dataStore.edit {
+        it[Keys.lockTimeout] = minutes.coerceIn(0, 24 * 60)
+    }
+
     suspend fun setDailyReminder(enabled: Boolean, hour: Int, minute: Int) = context.dataStore.edit {
         it[Keys.dailyEnabled] = enabled
         it[Keys.dailyHour] = hour

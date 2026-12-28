@@ -28,7 +28,6 @@ abstract class AppDatabase : RoomDatabase() {
     companion object {
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "superbook.db")
-                .fallbackToDestructiveMigration()
                 .build()
 
         fun inMemory(context: Context): AppDatabase =

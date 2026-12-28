@@ -12,6 +12,15 @@ class SuperbookApp : Application() {
         private set
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    @Volatile
+    var lastBackgroundAt: Long = 0L
+
+    @Volatile
+    var lockEnabledCached: Boolean = false
+
+    @Volatile
+    var lockTimeoutMinutesCached: Int = 1
+
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
@@ -20,6 +29,7 @@ class SuperbookApp : Application() {
             container.repo.seedIfNeeded()
             container.repo.purgeExpiredTrash()
             container.scheduler.rescheduleAll()
+            container.refreshWidgets()
         }
     }
 }

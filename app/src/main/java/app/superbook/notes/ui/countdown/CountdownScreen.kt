@@ -1,6 +1,7 @@
 package app.superbook.notes.ui.countdown
 
 import android.net.Uri
+import androidx.compose.foundation.clickable
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -15,9 +16,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -25,8 +32,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -42,15 +51,26 @@ import app.superbook.notes.domain.CountdownMath
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
 import java.io.File
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 import java.util.UUID
 import kotlin.math.abs
 
 @Composable
-fun CountdownScreen(container: AppContainer) {
+fun CountdownScreen(container: AppContainer, focusId: String? = null) {
     val items by container.repo.countdowns().collectAsState(initial = emptyList())
-    var editing by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    var editing by remember { mutableStateOf<CountdownEntity?>(null) }
+    var creating by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf<CountdownEntity?>(null) }
     val scope = rememberCoroutineScope()
+    LaunchedEffect(focusId, items) {
+        val index = items.indexOfFirst { it.uuid == focusId }
+        if (index >= 0) listState.animateScrollToItem(index)
+    }
     Column(Modifier.fillMaxSize()) {
         if (items.isEmpty()) {
             Column(Modifier.weight(1f).padding(32.dp), verticalArrangement = Arrangement.Center) {
@@ -58,33 +78,75 @@ fun CountdownScreen(container: AppContainer) {
                 Text("记录生日、考试或纪念日。", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else {
-            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            LazyColumn(
+                Modifier.weight(1f),
+                state = listState,
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 items(items, key = { it.uuid }) { item ->
-                    CountdownCard(item) {
-                        scope.launch { container.repo.deleteCountdown(item.uuid) }
-                    }
+                    CountdownCard(
+                        item,
+                        focused = item.uuid == focusId,
+                        onEdit = { editing = item },
+                        onDelete = { confirmDelete = item },
+                    )
                 }
             }
         }
-        Button(onClick = { editing = true }, modifier = Modifier.padding(16.dp).fillMaxWidth()) { Text("添加日子") }
+        Button(onClick = { creating = true }, modifier = Modifier.padding(16.dp).fillMaxWidth()) { Text("添加日子") }
     }
-    if (editing) {
-        CountdownEditor(container, onDismiss = { editing = false })
+    if (creating || editing != null) {
+        CountdownEditor(container, existing = editing, onDismiss = {
+            creating = false
+            editing = null
+        })
+    }
+    val pendingDelete = confirmDelete
+    if (pendingDelete != null) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = null },
+            title = { Text("删除倒数日") },
+            text = { Text("「${pendingDelete.title}」会从列表和小组件里去掉。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = null
+                    scope.launch { container.repo.deleteCountdown(pendingDelete.uuid) }
+                }) { Text("删除") }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("取消") } },
+        )
     }
 }
 
 @Composable
-private fun CountdownCard(item: CountdownEntity, onDelete: () -> Unit) {
+private fun CountdownCard(
+    item: CountdownEntity,
+    focused: Boolean,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+) {
     val days = CountdownMath.daysBetween(item.eventAt, System.currentTimeMillis(), item.countDown, item.repeatYearly)
-    Card(Modifier.fillMaxWidth()) {
+    Card(
+        Modifier.fillMaxWidth(),
+        colors = if (focused) {
+            CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+        } else {
+            CardDefaults.cardColors()
+        },
+    ) {
         Box {
             if (item.backgroundPath != null) {
                 AsyncImage(model = File(item.backgroundPath), contentDescription = null, modifier = Modifier.fillMaxWidth().height(140.dp), contentScale = ContentScale.Crop)
             }
-            Column(Modifier.padding(16.dp)) {
+            Column(Modifier.padding(16.dp).clickable(onClick = onEdit)) {
                 Text(item.title, style = MaterialTheme.typography.titleMedium)
                 Text(
-                    abs(days).toString() + if (item.countDown) " 天后" else " 天了",
+                    abs(days).toString() + when {
+                        item.countDown && days < 0 -> " 天前"
+                        item.countDown -> " 天后"
+                        else -> " 天了"
+                    },
                     style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.secondary,
                 )
@@ -95,27 +157,45 @@ private fun CountdownCard(item: CountdownEntity, onDelete: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CountdownEditor(container: AppContainer, onDismiss: () -> Unit) {
-    var title by remember { mutableStateOf("") }
-    var countDown by remember { mutableStateOf(true) }
-    var yearly by remember { mutableStateOf(false) }
-    var bg by remember { mutableStateOf<String?>(null) }
+private fun CountdownEditor(container: AppContainer, existing: CountdownEntity?, onDismiss: () -> Unit) {
+    var title by remember { mutableStateOf(existing?.title.orEmpty()) }
+    var countDown by remember { mutableStateOf(existing?.countDown ?: true) }
+    var yearly by remember { mutableStateOf(existing?.repeatYearly ?: false) }
+    var bg by remember { mutableStateOf(existing?.backgroundPath) }
+    var eventAt by remember {
+        mutableLongStateOf(
+            existing?.eventAt ?: Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, 7) }.timeInMillis,
+        )
+    }
+    var showDate by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) {
             val file = File(container.files.countdownBg, "${UUID.randomUUID()}.jpg")
-            context.contentResolver.openInputStream(uri)?.use { input -> file.outputStream().use { input.copyTo(it) } }
-            bg = file.absolutePath
+            scope.launch {
+                runCatching {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        container.files.readUriCapped(uri, app.superbook.notes.domain.Limits.MAX_IMAGE_BYTES)
+                    }
+                }.onSuccess { bytes ->
+                    file.writeBytes(bytes)
+                    bg = file.absolutePath
+                }
+            }
         }
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("新的日子") },
+        title = { Text(if (existing == null) "新的日子" else "编辑日子") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(title, { title = it }, label = { Text("名称") })
+                TextButton(onClick = { showDate = true }) {
+                    Text("日期 " + SimpleDateFormat("yyyy年M月d日", Locale.CHINA).format(Date(eventAt)))
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("倒计时", modifier = Modifier.weight(1f))
                     Switch(countDown, { countDown = it })
@@ -130,18 +210,17 @@ private fun CountdownEditor(container: AppContainer, onDismiss: () -> Unit) {
         confirmButton = {
             TextButton(onClick = {
                 scope.launch {
-                    val cal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, 7) }
                     container.repo.upsertCountdown(
                         CountdownEntity(
-                            uuid = UUID.randomUUID().toString(),
+                            uuid = existing?.uuid ?: UUID.randomUUID().toString(),
                             title = title.ifBlank { "未命名日子" },
-                            eventAt = cal.timeInMillis,
+                            eventAt = eventAt,
                             countDown = countDown,
                             repeatYearly = yearly,
                             backgroundPath = bg,
-                            createdAt = System.currentTimeMillis(),
+                            createdAt = existing?.createdAt ?: System.currentTimeMillis(),
                             updatedAt = System.currentTimeMillis(),
-                            pinned = false,
+                            pinned = existing?.pinned ?: false,
                         )
                     )
                     onDismiss()
@@ -150,4 +229,29 @@ private fun CountdownEditor(container: AppContainer, onDismiss: () -> Unit) {
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
     )
+    if (showDate) {
+        val dateState = rememberDatePickerState(initialSelectedDateMillis = eventAt)
+        DatePickerDialog(
+            onDismissRequest = { showDate = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    val picked = dateState.selectedDateMillis
+                    if (picked != null) {
+                        val utc = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = picked }
+                        val local = Calendar.getInstance().apply { timeInMillis = eventAt }
+                        local.set(Calendar.YEAR, utc.get(Calendar.YEAR))
+                        local.set(Calendar.MONTH, utc.get(Calendar.MONTH))
+                        local.set(Calendar.DAY_OF_MONTH, utc.get(Calendar.DAY_OF_MONTH))
+                        local.set(Calendar.HOUR_OF_DAY, 0)
+                        local.set(Calendar.MINUTE, 0)
+                        local.set(Calendar.SECOND, 0)
+                        local.set(Calendar.MILLISECOND, 0)
+                        eventAt = local.timeInMillis
+                    }
+                    showDate = false
+                }) { Text("确定") }
+            },
+            dismissButton = { TextButton(onClick = { showDate = false }) { Text("取消") } },
+        ) { DatePicker(state = dateState) }
+    }
 }

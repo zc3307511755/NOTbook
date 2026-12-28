@@ -3,6 +3,7 @@ package app.superbook.notes.data.files
 import android.content.Context
 import android.net.Uri
 import app.superbook.notes.data.crypto.CryptoEngine
+import app.superbook.notes.domain.Limits
 import java.io.File
 import java.io.InputStream
 import javax.crypto.SecretKey
@@ -16,7 +17,31 @@ class AttachmentStore(private val context: Context) {
     val backupDir: File = File(context.filesDir, "backups").apply { mkdirs() }
     val migrationDir: File = File(context.cacheDir, "migration").apply { mkdirs() }
 
-    fun fileFor(relativePath: String): File = File(root, relativePath)
+    fun fileFor(relativePath: String): File {
+        require(isSafeRelativePath(relativePath)) { "附件路径无效" }
+        val file = File(root, relativePath)
+        val rootPath = root.canonicalFile
+        val target = file.canonicalFile
+        require(target.path == rootPath.path || target.path.startsWith(rootPath.path + File.separator)) { "附件路径无效" }
+        return file
+    }
+
+    fun isSafeRelativePath(relativePath: String): Boolean {
+        if (relativePath.isBlank() || relativePath.startsWith("/") || relativePath.contains('\\')) return false
+        return relativePath.split('/').none { it.isBlank() || it == "." || it == ".." }
+    }
+
+    fun lengthOf(uri: Uri): Long {
+        return runCatching {
+            context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { afd ->
+                if (afd.length >= 0) return afd.length
+            }
+            context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                if (pfd.statSize >= 0) return pfd.statSize
+            }
+            -1L
+        }.getOrDefault(-1L)
+    }
 
     fun importStream(
         noteUuid: String,
@@ -24,14 +49,40 @@ class AttachmentStore(private val context: Context) {
         ext: String,
         input: InputStream,
         encryptKey: SecretKey?,
+        maxBytes: Long = Limits.LARGE_VIDEO_BYTES,
     ): Pair<String, Long> {
         val dir = File(root, noteUuid).apply { mkdirs() }
         val name = if (encryptKey != null) "$attachmentId.$ext.sbx" else "$attachmentId.$ext"
         val outFile = File(dir, name)
-        val plain = input.readBytes()
-        val bytes = if (encryptKey != null) CryptoEngine.encrypt(plain, encryptKey) else plain
-        outFile.writeBytes(bytes)
-        return "${noteUuid}/$name" to plain.size.toLong()
+        try {
+            if (encryptKey == null) {
+                var total = 0L
+                outFile.outputStream().use { output ->
+                    val buf = ByteArray(8192)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        total += n
+                        if (total > maxBytes) error(tooLarge(maxBytes))
+                        output.write(buf, 0, n)
+                    }
+                }
+                return "$noteUuid/$name" to total
+            }
+            val plain = readCapped(input, maxBytes)
+            outFile.writeBytes(CryptoEngine.encrypt(plain, encryptKey))
+            return "$noteUuid/$name" to plain.size.toLong()
+        } catch (t: Throwable) {
+            outFile.delete()
+            throw t
+        }
+    }
+
+    fun readUriCapped(uri: Uri, maxBytes: Long): ByteArray {
+        context.contentResolver.openInputStream(uri).use { input ->
+            requireNotNull(input) { "无法读取文件" }
+            return readCapped(input, maxBytes)
+        }
     }
 
     fun importUri(noteUuid: String, attachmentId: String, ext: String, uri: Uri, encryptKey: SecretKey?): Pair<String, Long> {
@@ -50,15 +101,37 @@ class AttachmentStore(private val context: Context) {
 
     fun readableFile(relativePath: String, decryptKey: SecretKey?, cacheName: String): File {
         val src = fileFor(relativePath)
-        if (decryptKey == null || !relativePath.endsWith(".sbx")) return src
+        if (!relativePath.endsWith(".sbx")) return src
+        val key = decryptKey ?: error("请先解锁笔记本")
         val cache = File(context.cacheDir, "plain/$cacheName").apply { parentFile?.mkdirs() }
-        cache.writeBytes(CryptoEngine.decrypt(src.readBytes(), decryptKey))
+        cache.writeBytes(CryptoEngine.decrypt(src.readBytes(), key))
         return cache
+    }
+
+    fun clearSensitiveCache() {
+        File(context.cacheDir, "plain").deleteRecursively()
+        shareDir.listFiles()?.forEach { it.delete() }
     }
 
     fun delete(relativePath: String) {
         fileFor(relativePath).delete()
     }
+
+    private fun readCapped(input: InputStream, maxBytes: Long): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(8192)
+        var total = 0L
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            total += n
+            if (total > maxBytes) error(tooLarge(maxBytes))
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
+    }
+
+    private fun tooLarge(maxBytes: Long) = "附件不能超过 ${maxBytes / (1024 * 1024)} MB"
 
     fun deleteNoteDir(noteUuid: String) {
         File(root, noteUuid).deleteRecursively()

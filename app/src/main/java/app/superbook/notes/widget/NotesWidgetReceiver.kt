@@ -1,12 +1,9 @@
 package app.superbook.notes.widget
 
-import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.Context
-import android.content.Intent
 import android.widget.RemoteViews
-import app.superbook.notes.MainActivity
 import app.superbook.notes.R
 import app.superbook.notes.SuperbookApp
 import kotlinx.coroutines.CoroutineScope
@@ -19,29 +16,40 @@ class NotesWidgetReceiver : AppWidgetProvider() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val app = context.applicationContext as SuperbookApp
+                val appLocked = app.container.settings.lockEnabled() && !app.container.session.appUnlocked
                 val notes = app.container.repo.allNotes()
-                    .filter { it.deletedAt == null && !it.encrypted }
+                    .filter { it.deletedAt == null }
+                    .filter { note ->
+                        if (!note.encrypted) true
+                        else !appLocked && note.notebookUuid?.let { app.container.session.isNotebookUnlocked(it) } == true
+                    }
                     .sortedByDescending { it.updatedAt }
                     .take(3)
                 appWidgetIds.forEach { id ->
                     val views = RemoteViews(context.packageName, R.layout.widget_notes)
                     val lines = listOf(R.id.widget_notes_line1, R.id.widget_notes_line2, R.id.widget_notes_line3)
-                    if (notes.isEmpty()) {
+                    views.setOnClickPendingIntent(R.id.widget_notes_root, openApp(context, id))
+                    if (appLocked) {
+                        views.setTextViewText(R.id.widget_notes_line1, "已锁定")
+                        views.setTextViewText(R.id.widget_notes_line2, "")
+                        views.setTextViewText(R.id.widget_notes_line3, "")
+                        lines.forEach { viewId ->
+                            views.setOnClickPendingIntent(viewId, openApp(context, id))
+                        }
+                    } else if (notes.isEmpty()) {
                         views.setTextViewText(R.id.widget_notes_line1, "还没有笔记")
                         views.setTextViewText(R.id.widget_notes_line2, "")
                         views.setTextViewText(R.id.widget_notes_line3, "")
                     } else {
                         lines.forEachIndexed { index, viewId ->
-                            views.setTextViewText(viewId, notes.getOrNull(index)?.title ?: "")
+                            val note = notes.getOrNull(index)
+                            views.setTextViewText(viewId, note?.let { app.container.repo.displayTitle(it) }.orEmpty())
+                            views.setOnClickPendingIntent(
+                                viewId,
+                                if (note != null) openNote(context, note.uuid) else openApp(context, id),
+                            )
                         }
                     }
-                    val open = PendingIntent.getActivity(
-                        context,
-                        id,
-                        Intent(context, MainActivity::class.java),
-                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                    )
-                    views.setOnClickPendingIntent(R.id.widget_notes_root, open)
                     appWidgetManager.updateAppWidget(id, views)
                 }
             } finally {
