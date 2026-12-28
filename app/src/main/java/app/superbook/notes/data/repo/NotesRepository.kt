@@ -252,7 +252,8 @@ class NotesRepository(
         return db.reminders().forNote(uuid)?.takeIf { it.enabled }
     }
 
-    suspend fun permanentlyDelete(uuid: String) {
+    suspend fun permanentlyDelete(uuid: String): Int? {
+        val requestCode = db.reminders().forNote(uuid)?.requestCode
         val own = db.attachments().forNote(uuid)
         val others = db.attachments().all().filter { it.noteUuid != uuid }.map { it.relativePath }.toSet()
         own.forEach { att ->
@@ -265,6 +266,7 @@ class NotesRepository(
         if (!stillUsed) files.deleteNoteDir(uuid)
         db.notes().hardDelete(uuid)
         changed()
+        return requestCode
     }
 
     suspend fun findAttachment(uuid: String): AttachmentEntity? = db.attachments().get(uuid)
@@ -285,6 +287,11 @@ class NotesRepository(
     suspend fun purgeExpiredTrash(now: Long = System.currentTimeMillis()) {
         val cutoff = now - Limits.TRASH_RETENTION_DAYS * 24L * 60L * 60L * 1000L
         db.notes().expiredTrash(cutoff).forEach { permanentlyDelete(it.uuid) }
+    }
+
+    suspend fun expiredTrashRequestCodes(now: Long = System.currentTimeMillis()): List<Int> {
+        val cutoff = now - Limits.TRASH_RETENTION_DAYS * 24L * 60L * 60L * 1000L
+        return db.notes().expiredTrash(cutoff).mapNotNull { db.reminders().forNote(it.uuid)?.requestCode }
     }
 
     suspend fun createNotebook(name: String): NotebookEntity {

@@ -31,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import app.superbook.notes.AppContainer
@@ -38,6 +39,7 @@ import app.superbook.notes.backup.ConflictChoice
 import app.superbook.notes.migration.MigrationClient
 import app.superbook.notes.migration.MigrationOffer
 import app.superbook.notes.migration.MigrationServer
+import app.superbook.notes.migration.MigrationWork
 import app.superbook.notes.ui.qr.QrBitmaps
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -49,6 +51,7 @@ import kotlinx.serialization.json.Json
 @Composable
 fun MigrationScreen(container: AppContainer, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var status by remember { mutableStateOf("两台手机需连接同一 Wi-Fi，或由接收方开启热点。") }
     var password by remember { mutableStateOf("") }
     var qr by remember { mutableStateOf<Bitmap?>(null) }
@@ -86,10 +89,22 @@ fun MigrationScreen(container: AppContainer, onBack: () -> Unit) {
                     server?.stop()
                     val s = MigrationServer(
                         onPayload = { bytes ->
-                            container.backup.restore(password.toCharArray(), bytes, emptyMap<String, ConflictChoice>().withDefault { ConflictChoice.OVERWRITE }.let { emptyMap() })
-                            container.scheduler.rescheduleAll()
-                            val signature = java.io.File(container.files.signatures, "custom.png")
-                            if (signature.exists()) container.settings.setSignaturePath(signature.absolutePath)
+                            MigrationWork.start(context)
+                            try {
+                                val result = container.backup.restore(
+                                    password.toCharArray(),
+                                    bytes,
+                                    emptyMap(),
+                                    defaultChoice = ConflictChoice.OVERWRITE,
+                                )
+                                container.scheduler.rescheduleAll()
+                                val signature = java.io.File(container.files.signatures, "custom.png")
+                                if (signature.exists()) container.settings.setSignaturePath(signature.absolutePath)
+                                val extra = result.summarySuffix()
+                                if (extra.isNotBlank()) status = "迁移完成$extra"
+                            } finally {
+                                MigrationWork.stop(context)
+                            }
                         },
                         onStatus = { status = it },
                     )
@@ -124,6 +139,7 @@ fun MigrationScreen(container: AppContainer, onBack: () -> Unit) {
             Button(
                 onClick = {
                     scope.launch {
+                        MigrationWork.start(context)
                         runCatching {
                             val offer = parseOffer(manual.ifBlank { offerText }, json)
                             val blob = withContext(Dispatchers.IO) {
@@ -133,6 +149,7 @@ fun MigrationScreen(container: AppContainer, onBack: () -> Unit) {
                                 MigrationClient().send(offer, blob, password.toCharArray()) { status = it }
                             }
                         }.onFailure { status = it.message ?: "发送失败" }
+                        MigrationWork.stop(context)
                     }
                 },
                 enabled = password.length >= 4,

@@ -87,7 +87,7 @@ fun TrashScreen(container: AppContainer, onBack: () -> Unit) {
                 TextButton(onClick = {
                     val id = confirmId
                     confirmId = null
-                    if (id != null) scope.launch { container.repo.permanentlyDelete(id) }
+                    if (id != null) scope.launch { container.permanentlyDelete(id) }
                 }) { Text("删除") }
             },
             dismissButton = { TextButton(onClick = { confirmId = null }) { Text("取消") } },

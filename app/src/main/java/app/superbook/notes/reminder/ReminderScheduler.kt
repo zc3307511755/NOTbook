@@ -41,7 +41,7 @@ class ReminderScheduler(
         }
     }
 
-    fun schedule(reminder: ReminderEntity) {
+    suspend fun schedule(reminder: ReminderEntity) {
         if (!reminder.enabled) {
             cancel(reminder.requestCode)
             return
@@ -56,6 +56,7 @@ class ReminderScheduler(
         if (reminder.type != ReminderTypes.DAILY_WRITE &&
             ReminderMath.oneShotExpired(reminder.eventAt, reminder.leadTimeMinutes, reminder.repeatRule, System.currentTimeMillis())
         ) {
+            repo.upsertReminder(reminder.copy(enabled = false, updatedAt = System.currentTimeMillis()))
             cancel(reminder.requestCode)
             return
         }

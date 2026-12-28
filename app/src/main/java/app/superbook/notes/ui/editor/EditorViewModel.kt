@@ -24,6 +24,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -281,7 +282,7 @@ class EditorViewModel(
         if (current.document.charCount() > 0 || current.document.attachmentCount() > 0) return
         if (current.note.pinnedAt != null) return
         if (container.repo.reminderFor(noteId)?.enabled == true) return
-        container.repo.permanentlyDelete(noteId)
+        container.permanentlyDelete(noteId)
     }
 
     fun saveReminder(eventAt: Long, lead: Int, repeat: String) {
@@ -322,6 +323,18 @@ class EditorViewModel(
         saveScope.launch { flush() }
     }
 
+    fun persistLeaving(audio: ByteArray?) {
+        saveJob?.cancel()
+        saveScope.launch {
+            if (audio != null) addAttachmentNow(AttachmentKind.AUDIO, "m4a", "audio/mp4", audio)
+            flush()
+        }
+    }
+
+    fun flushBlocking() {
+        runBlocking { flush() }
+    }
+
     suspend fun flush(): Result<Unit> {
         saveJob?.cancel()
         return withContext(NonCancellable) {
@@ -332,7 +345,7 @@ class EditorViewModel(
     override fun onCleared() {
         val snapshot = _state.value
         saveJob?.cancel()
-        saveScope.launch {
+        runBlocking {
             withContext(NonCancellable) {
                 saveMutex.withLock { writeUnlocked(snapshot) }
             }

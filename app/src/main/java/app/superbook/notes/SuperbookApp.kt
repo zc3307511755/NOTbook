@@ -27,7 +27,7 @@ class SuperbookApp : Application() {
         ReminderAlarmReceiver.ensureChannel(this)
         appScope.launch {
             container.repo.seedIfNeeded()
-            container.repo.purgeExpiredTrash()
+            container.purgeExpiredTrash()
             container.scheduler.rescheduleAll()
             container.refreshWidgets()
         }
