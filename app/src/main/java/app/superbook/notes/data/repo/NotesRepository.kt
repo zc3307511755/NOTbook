@@ -287,10 +287,8 @@ class NotesRepository(
 
     suspend fun setNotePaper(uuid: String, paperId: String): NoteEntity {
         val note = requireOpenNote(uuid)
-        files.deleteNoteBackground(uuid, note.backgroundPath)
         val updated = note.copy(
             paperId = paperId,
-            backgroundPath = null,
             updatedAt = System.currentTimeMillis(),
             revision = note.revision + 1,
             dirty = true,

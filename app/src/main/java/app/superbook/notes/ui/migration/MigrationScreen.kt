@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -28,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Row
 import androidx.compose.ui.Alignment
@@ -64,6 +66,8 @@ fun MigrationScreen(container: AppContainer, onBack: () -> Unit) {
     var server by remember { mutableStateOf<MigrationServer?>(null) }
     var scanning by remember { mutableStateOf(false) }
     var overwriteLocal by remember { mutableStateOf(false) }
+    var confirmOverwrite by remember { mutableStateOf(false) }
+    val overwriteNow = rememberUpdatedState(overwriteLocal)
     val json = remember { Json { ignoreUnknownKeys = true } }
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     fun postStatus(text: String) {
@@ -72,6 +76,41 @@ fun MigrationScreen(container: AppContainer, onBack: () -> Unit) {
     val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         scanning = granted
         if (!granted) status = "需要相机权限才能扫码，也可粘贴或手动连接。"
+    }
+
+    fun startReceive() {
+        server?.stop()
+        val restorePassword = password
+        val s = MigrationServer(
+            onPayload = { bytes ->
+                MigrationWork.start(context)
+                try {
+                    val overwrite = overwriteNow.value
+                    val result = container.backup.restore(
+                        restorePassword.toCharArray(),
+                        bytes,
+                        emptyMap(),
+                        defaultChoice = if (overwrite) ConflictChoice.OVERWRITE else ConflictChoice.KEEP_LOCAL,
+                        preserveExistingAuxiliary = !overwrite,
+                    )
+                    container.scheduler.rescheduleAll()
+                    container.refreshWidgets()
+                    val signature = java.io.File(container.files.signatures, "custom.png")
+                    if (signature.exists()) container.settings.setSignaturePath(signature.absolutePath)
+                    val extra = result.summarySuffix()
+                    postStatus(if (extra.isNotBlank()) "迁移完成$extra" else "迁移完成")
+                } finally {
+                    MigrationWork.stop(context)
+                }
+            },
+            onStatus = { postStatus(it) },
+        )
+        val offer = s.start()
+        server = s
+        val text = json.encodeToString(offer)
+        offerText = text
+        qr = QrBitmaps.encode(text)
+        status = "请让旧手机扫码。配对码 ${offer.pin}，地址 ${offer.host}:${offer.port}"
     }
 
     DisposableEffect(Unit) {
@@ -112,38 +151,11 @@ fun MigrationScreen(container: AppContainer, onBack: () -> Unit) {
             )
             Button(
                 onClick = {
-                    server?.stop()
-                    val restorePassword = password
-                    val overwrite = overwriteLocal
-                    val s = MigrationServer(
-                        onPayload = { bytes ->
-                            MigrationWork.start(context)
-                            try {
-                                val result = container.backup.restore(
-                                    restorePassword.toCharArray(),
-                                    bytes,
-                                    emptyMap(),
-                                    defaultChoice = if (overwrite) ConflictChoice.OVERWRITE else ConflictChoice.KEEP_LOCAL,
-                                    preserveExistingAuxiliary = !overwrite,
-                                )
-                                container.scheduler.rescheduleAll()
-                                container.refreshWidgets()
-                                val signature = java.io.File(container.files.signatures, "custom.png")
-                                if (signature.exists()) container.settings.setSignaturePath(signature.absolutePath)
-                                val extra = result.summarySuffix()
-                                postStatus(if (extra.isNotBlank()) "迁移完成$extra" else "迁移完成")
-                            } finally {
-                                MigrationWork.stop(context)
-                            }
-                        },
-                        onStatus = { postStatus(it) },
-                    )
-                    val offer = s.start()
-                    server = s
-                    val text = json.encodeToString(offer)
-                    offerText = text
-                    qr = QrBitmaps.encode(text)
-                    status = "请让旧手机扫码。配对码 ${offer.pin}，地址 ${offer.host}:${offer.port}"
+                    if (overwriteLocal) {
+                        confirmOverwrite = true
+                    } else {
+                        startReceive()
+                    }
                 },
                 enabled = password.length >= 4,
                 modifier = Modifier.fillMaxWidth(),
@@ -188,6 +200,20 @@ fun MigrationScreen(container: AppContainer, onBack: () -> Unit) {
             Text(status, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("传输使用椭圆曲线密钥交换，备份内容全程加密。", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+    }
+    if (confirmOverwrite) {
+        AlertDialog(
+            onDismissRequest = { confirmOverwrite = false },
+            title = { Text("覆盖本机笔记") },
+            text = { Text("迁移会用旧手机的同名笔记替换本机笔记和附件。本机多出来的内容仍会保留。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmOverwrite = false
+                    startReceive()
+                }) { Text("覆盖并显示二维码") }
+            },
+            dismissButton = { TextButton(onClick = { confirmOverwrite = false }) { Text("取消") } },
+        )
     }
 }
 

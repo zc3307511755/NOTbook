@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -27,36 +28,50 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.superbook.notes.ui.icons.SuperbookMark
 
 @Composable
 fun EmptyStateMotion(title: String, subtitle: String, modifier: Modifier = Modifier) {
     val pulse = rememberInfiniteTransition(label = "emptyPulse")
     val alpha by pulse.animateFloat(
-        initialValue = 0.45f,
+        initialValue = 0.55f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Reverse),
         label = "emptyAlpha",
     )
     val lift by pulse.animateFloat(
         initialValue = 0f,
-        targetValue = 8f,
+        targetValue = -6f,
         animationSpec = infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Reverse),
         label = "emptyLift",
     )
-    Column(modifier.padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(
+        modifier.fillMaxSize().padding(32.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         Box(
             Modifier
-                .size(56.dp)
-                .graphicsLift(lift)
+                .size(64.dp)
+                .graphicsLayer { translationY = lift }
                 .alpha(alpha)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)),
-        )
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            SuperbookMark(size = 36.dp, ink = MaterialTheme.colorScheme.primary, onInk = MaterialTheme.colorScheme.surface)
+        }
         Spacer(Modifier.height(16.dp))
-        Text(title, style = MaterialTheme.typography.titleLarge)
+        Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
         Spacer(Modifier.height(6.dp))
-        Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            subtitle,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
@@ -103,6 +118,3 @@ fun SkeletonNoteList(modifier: Modifier = Modifier) {
         }
     }
 }
-
-private fun Modifier.graphicsLift(lift: Float): Modifier =
-    this.then(Modifier.padding(top = lift.dp))

@@ -1,17 +1,19 @@
 package app.superbook.notes.ui.components
 
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -23,39 +25,53 @@ fun SearchBarField(
     readOnly: Boolean = false,
     onClick: (() -> Unit)? = null,
 ) {
-    val field = @Composable {
-        OutlinedTextField(
-            value = value,
-            onValueChange = onValueChange,
-            modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text(placeholder) },
-            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = "搜索") },
-            singleLine = true,
-            readOnly = readOnly,
-            enabled = onClick == null,
-            shape = RoundedCornerShape(16.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
-                unfocusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
-                disabledContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
-                disabledTextColor = MaterialTheme.colorScheme.onSurface,
-                disabledPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                disabledLeadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            ),
-        )
-    }
-    if (onClick != null) {
-        GlassSurface(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), onClick = onClick, shadow = 4.dp) {
-            BoxPad { field() }
-        }
+    val padded = if (onClick != null) {
+        modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
     } else {
-        GlassSurface(modifier.fillMaxWidth(), shadow = 4.dp) {
-            BoxPad { field() }
+        modifier.fillMaxWidth()
+    }
+    GlassSurface(
+        modifier = padded,
+        shape = RoundedCornerShape(16.dp),
+        shadow = 4.dp,
+        onClick = onClick,
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                Icons.Outlined.Search,
+                contentDescription = "搜索",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (onClick != null || readOnly) {
+                Text(
+                    placeholder,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.padding(start = 10.dp),
+                )
+            } else {
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    modifier = Modifier.weight(1f).padding(start = 10.dp),
+                    decorationBox = { inner ->
+                        if (value.isEmpty()) {
+                            Text(
+                                placeholder,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                        }
+                        inner()
+                    },
+                )
+            }
         }
     }
-}
-
-@Composable
-private fun BoxPad(content: @Composable () -> Unit) {
-    androidx.compose.foundation.layout.Box(Modifier.padding(6.dp)) { content() }
 }

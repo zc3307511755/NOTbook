@@ -85,8 +85,10 @@ import app.superbook.notes.data.repo.RepeatRules
 import app.superbook.notes.domain.Limits
 import app.superbook.notes.domain.model.AttachmentKind
 import app.superbook.notes.domain.model.NoteBlock
+import app.superbook.notes.ui.components.PaperSwatchRow
 import app.superbook.notes.ui.share.ShareNote
 import app.superbook.notes.ui.theme.Papers
+import coil.request.ImageRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -299,11 +301,24 @@ fun EditorScreen(
                 Text(state.message ?: "无法打开这条笔记")
             }
         }
-    } else Scaffold(
+    } else NoteBackground(
+        container = container,
+        paperId = state.paperId,
+        backgroundPath = state.backgroundPath,
+        notebookUuid = state.notebookUuid,
+        stamp = state.note?.updatedAt ?: 0L,
+        dark = dark,
+        modifier = Modifier.fillMaxSize(),
+    ) {
+    Scaffold(
+        containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
                 title = { Text(state.document.titleFromFirstLine()) },
                 navigationIcon = { TextButton(onClick = { leave() }) { Text("返回") } },
+                colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+                ),
                 actions = {
                     IconButton(onClick = { vm.undo() }, enabled = state.canUndo) { Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = "撤销") }
                     IconButton(onClick = { vm.redo() }, enabled = state.canRedo) { Icon(Icons.AutoMirrored.Outlined.Redo, contentDescription = "重做") }
@@ -330,7 +345,11 @@ fun EditorScreen(
         },
         bottomBar = {
             Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(8.dp),
+                Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f))
+                    .horizontalScroll(rememberScrollState())
+                    .padding(8.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 FilterChip(selected = false, onClick = { vm.addParagraph() }, label = { Text("段落") })
@@ -352,15 +371,7 @@ fun EditorScreen(
             }
         },
     ) { padding ->
-        NoteBackground(
-            container = container,
-            paperId = state.paperId,
-            backgroundPath = state.backgroundPath,
-            notebookUuid = state.notebookUuid,
-            dark = dark,
-            modifier = Modifier.fillMaxSize().padding(padding),
-        ) {
-        Column(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().padding(padding)) {
             Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     if (state.saving) "正在保存…" else if (state.savedAt != null) "已自动保存" else "编辑中",
@@ -428,7 +439,7 @@ fun EditorScreen(
                 item { Spacer(Modifier.height(80.dp)) }
             }
         }
-        }
+    }
     }
     }
 
@@ -496,10 +507,17 @@ fun EditorScreen(
             onDismissRequest = { showPaper = false },
             title = { Text("纸张与背景") },
             text = {
-                Column {
-                    Papers.all.forEach { (id, name) ->
-                        TextButton(onClick = { vm.setPaper(id); showPaper = false }) { Text(name) }
-                    }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PaperSwatchRow(
+                        selectedId = state.paperId,
+                        dark = dark,
+                        onSelect = { vm.setPaper(it) },
+                    )
+                    Text(
+                        "纸张颜色会作为底色。相册背景图会叠在纸张上，更换纸张不会去掉背景图。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     TextButton(onClick = {
                         showPaper = false
                         backgroundPicker.launch("image/*")
@@ -507,7 +525,6 @@ fun EditorScreen(
                     if (state.backgroundPath != null) {
                         TextButton(onClick = {
                             vm.clearBackgroundPhoto()
-                            showPaper = false
                         }) { Text("去掉背景图") }
                     }
                 }
@@ -580,16 +597,17 @@ private fun BlockEditor(
     onDelete: (() -> Unit)?,
 ) {
     val bg = if (highlight) MaterialTheme.colorScheme.secondary.copy(alpha = 0.15f) else Color.Transparent
+    val fieldColors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+        focusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+        unfocusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.62f),
+    )
     Column(Modifier.fillMaxWidth()) {
     when (block) {
         is NoteBlock.Paragraph -> OutlinedTextField(
             value = block.text,
             onValueChange = { text -> onChange { block -> (block as? NoteBlock.Paragraph)?.copy(text = text) ?: block } },
             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).background(bg),
-            colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
-                unfocusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.62f),
-            ),
+            colors = fieldColors,
             textStyle = TextStyle(
                 fontSize = 17.sp,
                 textIndent = if (block.firstLineIndent || indentDefault) TextIndent(firstLine = 28.sp) else TextIndent.None,
@@ -602,6 +620,7 @@ private fun BlockEditor(
                 value = block.text,
                 onValueChange = { text -> onChange { block -> (block as? NoteBlock.Todo)?.copy(text = text) ?: block } },
                 modifier = Modifier.weight(1f),
+                colors = fieldColors,
                 textStyle = TextStyle(textDecoration = if (block.checked) TextDecoration.LineThrough else TextDecoration.None),
                 placeholder = { Text("待办事项") },
             )
@@ -612,6 +631,7 @@ private fun BlockEditor(
                 value = block.text,
                 onValueChange = { text -> onChange { block -> (block as? NoteBlock.Bullet)?.copy(text = text) ?: block } },
                 modifier = Modifier.weight(1f),
+                colors = fieldColors,
             )
         }
         is NoteBlock.Attachment -> Box(Modifier.fillMaxWidth().background(bg)) {
@@ -695,20 +715,22 @@ private fun NoteBackground(
     paperId: String,
     backgroundPath: String?,
     notebookUuid: String?,
+    stamp: Long,
     dark: Boolean,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
     val paper = Papers.background(paperId, dark)
-    var photo by remember(backgroundPath, notebookUuid) { mutableStateOf<java.io.File?>(null) }
-    LaunchedEffect(backgroundPath, notebookUuid) {
+    val context = LocalContext.current
+    var photo by remember(backgroundPath, notebookUuid, stamp) { mutableStateOf<java.io.File?>(null) }
+    LaunchedEffect(backgroundPath, notebookUuid, stamp) {
         photo = if (backgroundPath.isNullOrBlank()) {
             null
         } else {
             runCatching {
                 withContext(Dispatchers.IO) {
                     val key = notebookUuid?.let { container.session.notebookKey(it) }
-                    container.files.readableNoteBackground(backgroundPath, key, "bg-${backgroundPath.hashCode()}")
+                    container.files.readableNoteBackground(backgroundPath, key, "bg-${backgroundPath.hashCode()}-$stamp")
                 }
             }.getOrNull()
         }
@@ -717,7 +739,11 @@ private fun NoteBackground(
         val image = photo
         if (image != null && image.exists()) {
             coil.compose.AsyncImage(
-                model = image,
+                model = ImageRequest.Builder(context)
+                    .data(image)
+                    .memoryCacheKey("${image.absolutePath}-$stamp")
+                    .diskCacheKey("${image.absolutePath}-$stamp")
+                    .build(),
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = androidx.compose.ui.layout.ContentScale.Crop,

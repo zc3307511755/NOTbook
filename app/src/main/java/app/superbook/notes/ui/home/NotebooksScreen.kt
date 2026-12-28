@@ -1,6 +1,8 @@
 package app.superbook.notes.ui.home
 
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -17,7 +19,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -36,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import app.superbook.notes.AppContainer
+import app.superbook.notes.ui.components.EmptyStateMotion
 import app.superbook.notes.ui.components.GlassSurface
 import kotlinx.coroutines.launch
 
@@ -58,9 +60,8 @@ fun NotebooksScreen(container: AppContainer, onOpenNotebook: (String) -> Unit) {
 
     Column(Modifier.fillMaxSize()) {
         if (notebooks.isEmpty()) {
-            Text("还没有笔记本", modifier = Modifier.padding(24.dp), style = MaterialTheme.typography.titleMedium)
-        }
-        LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
+            EmptyStateMotion("还没有笔记本", "点下面的按钮新建一个。", Modifier.weight(1f))
+        } else LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
             items(notebooks, key = { it.uuid }) { nb ->
                 GlassSurface(
                     modifier = Modifier.fillMaxWidth(),
@@ -140,7 +141,7 @@ fun NotebooksScreen(container: AppContainer, onOpenNotebook: (String) -> Unit) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, androidx.compose.animation.ExperimentalSharedTransitionApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
 @Composable
 fun NotebookNotesScreen(
     container: AppContainer,
@@ -148,6 +149,8 @@ fun NotebookNotesScreen(
     onBack: () -> Unit,
     onOpen: (String) -> Unit,
     onNew: () -> Unit,
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
 ) {
     val notes by container.repo.notesInNotebook(notebookId).collectAsState(initial = emptyList())
     var previews by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
@@ -212,12 +215,27 @@ fun NotebookNotesScreen(
         },
         floatingActionButton = { FloatingActionButton(onClick = onNew) { Text("写") } },
     ) { padding ->
-        if (notes.none { it.deletedAt == null }) {
-            Text("这个笔记本还没有笔记", modifier = Modifier.padding(padding).padding(24.dp), style = MaterialTheme.typography.titleMedium)
-        }
-        LazyColumn(Modifier.padding(padding), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(notes.filter { it.deletedAt == null }, key = { it.uuid }) { note ->
-                NoteCard(note, notebook?.name, container.repo.displayTitle(note), onOpen, previews[note.uuid])
+        val visible = notes.filter { it.deletedAt == null }
+        if (visible.isEmpty()) {
+            EmptyStateMotion(
+                "这个笔记本还没有笔记",
+                "点右下角开始写。",
+                Modifier.padding(padding),
+            )
+        } else {
+            LazyColumn(Modifier.padding(padding), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(visible, key = { it.uuid }) { note ->
+                    NoteCard(
+                        note = note,
+                        notebookName = notebook?.name,
+                        title = container.repo.displayTitle(note),
+                        onOpen = onOpen,
+                        snippet = previews[note.uuid],
+                        container = container,
+                        sharedTransitionScope = sharedTransitionScope,
+                        animatedVisibilityScope = animatedVisibilityScope,
+                    )
+                }
             }
         }
     }
