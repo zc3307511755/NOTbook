@@ -74,7 +74,7 @@ fun TimelineScreen(container: AppContainer, onOpen: (String) -> Unit) {
 }
 
 @Composable
-private fun NoteRow(note: NoteEntity, notebookName: String?, title: String, onOpen: (String) -> Unit) {
+private fun NoteRow(note: NoteEntity, notebookName: String?, title: String, onOpen: (String) -> Unit, snippet: String? = null) {
     val fmt = SimpleDateFormat("M月d日 HH:mm", Locale.CHINA)
     Column(
         Modifier
@@ -109,10 +109,20 @@ private fun NoteRow(note: NoteEntity, notebookName: String?, title: String, onOp
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 4.dp),
         )
+        if (!snippet.isNullOrBlank()) {
+            Text(
+                snippet,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
     }
 }
 
 @Composable
-fun NoteCard(note: NoteEntity, notebookName: String?, title: String, onOpen: (String) -> Unit) {
-    NoteRow(note, notebookName, title, onOpen)
+fun NoteCard(note: NoteEntity, notebookName: String?, title: String, onOpen: (String) -> Unit, snippet: String? = null) {
+    NoteRow(note, notebookName, title, onOpen, snippet)
 }

@@ -35,12 +35,17 @@ fun SearchScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String) -
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<NoteEntity>>(emptyList()) }
     var searched by remember { mutableStateOf(false) }
+    var snippets by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     val notebooks by container.repo.notebooks().collectAsState(initial = emptyList())
     val names = notebooks.associate { it.uuid to it.name }
     LaunchedEffect(query) {
         searched = false
         delay(200)
         results = container.repo.search(query)
+        snippets = results.associate { note ->
+            val body = runCatching { container.repo.decodeDocument(note).plainText() }.getOrDefault("")
+            note.uuid to body.replace('\n', ' ').trim().take(80)
+        }
         searched = true
     }
     Scaffold(
@@ -74,7 +79,7 @@ fun SearchScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String) -
             }
             LazyColumn(contentPadding = PaddingValues(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(results, key = { it.uuid }) { note ->
-                    NoteCard(note, names[note.notebookUuid], container.repo.displayTitle(note), onOpen)
+                    NoteCard(note, names[note.notebookUuid], container.repo.displayTitle(note), onOpen, snippets[note.uuid])
                 }
             }
         }

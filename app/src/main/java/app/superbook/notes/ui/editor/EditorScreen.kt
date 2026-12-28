@@ -118,6 +118,7 @@ fun EditorScreen(
     var reminderReady by remember { mutableStateOf(false) }
     var reminderInitial by remember { mutableStateOf<ReminderEntity?>(null) }
     var reminderLabel by remember { mutableStateOf<String?>(null) }
+    var confirmDelete by remember { mutableStateOf(false) }
 
     fun leave() {
         if (leaving) return
@@ -239,12 +240,7 @@ fun EditorScreen(
                         })
                         DropdownMenuItem(text = { Text("删除") }, onClick = {
                             menu = false
-                            if (leaving) return@DropdownMenuItem
-                            leaving = true
-                            scope.launch {
-                                vm.deleteAndWait()
-                                onBack()
-                            }
+                            confirmDelete = true
                         })
                     }
                 },
@@ -380,6 +376,25 @@ fun EditorScreen(
         }
     }
 
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("删除笔记") },
+            text = { Text("笔记会移到回收站，提醒会先停掉。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    if (leaving) return@TextButton
+                    leaving = true
+                    scope.launch {
+                        vm.deleteAndWait()
+                        onBack()
+                    }
+                }) { Text("删除") }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("取消") } },
+        )
+    }
     if (showPaper) {
         AlertDialog(
             onDismissRequest = { showPaper = false },

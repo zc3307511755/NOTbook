@@ -42,7 +42,14 @@ import kotlinx.coroutines.launch
 @Composable
 fun NotebooksScreen(container: AppContainer, onOpenNotebook: (String) -> Unit) {
     val notebooks by container.repo.notebooks().collectAsState(initial = emptyList())
+    var counts by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     val scope = rememberCoroutineScope()
+    androidx.compose.runtime.LaunchedEffect(notebooks) {
+        counts = container.repo.allNotes()
+            .filter { it.deletedAt == null && it.notebookUuid != null }
+            .groupingBy { it.notebookUuid!! }
+            .eachCount()
+    }
     var creating by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     var unlockId by remember { mutableStateOf<String?>(null) }
@@ -67,7 +74,13 @@ fun NotebooksScreen(container: AppContainer, onOpenNotebook: (String) -> Unit) {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(nb.name, style = MaterialTheme.typography.titleMedium)
-                            Text(if (nb.encrypted) "已加密" else "本地笔记本", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                listOf(
+                                    if (nb.encrypted) "已加密" else "本地笔记本",
+                                    "${counts[nb.uuid] ?: 0} 条笔记",
+                                ).joinToString(" · "),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                         if (nb.encrypted) Icon(Icons.Filled.Lock, contentDescription = "加密")
                     }
