@@ -480,4 +480,81 @@ class StorageRoomTest {
             assertTrue(e.message!!.contains("回收站"))
         }
     }
+
+    @Test
+    fun pinRejectsTrashedAndLockedNotes() = runBlocking {
+        val note = repo.createNote(document = NoteDocument(listOf(NoteBlock.Paragraph(text = "置顶"))))
+        repo.moveToTrash(note.uuid)
+        try {
+            repo.pin(note.uuid, true)
+            fail("trashed note should reject pin")
+        } catch (e: IllegalArgumentException) {
+            assertTrue(e.message!!.contains("回收站"))
+        }
+        assertEquals(null, repo.getNote(note.uuid)!!.pinnedAt)
+
+        repo.restore(note.uuid)
+        val secret = repo.createNotebook("私密")
+        val locked = repo.createNote(
+            notebookUuid = secret.uuid,
+            document = NoteDocument(listOf(NoteBlock.Paragraph(text = "锁"))),
+        )
+        repo.encryptNotebook(secret.uuid, "pw-secret".toCharArray())
+        repo.session.lockNotebook(secret.uuid)
+        try {
+            repo.pin(locked.uuid, true)
+            fail("locked notebook should reject pin")
+        } catch (e: IllegalStateException) {
+            assertTrue(e.message!!.contains("解锁"))
+        }
+        assertEquals(null, repo.getNote(locked.uuid)!!.pinnedAt)
+    }
+
+    @Test
+    fun shareGuardRejectsTrashedAndLockedNotes() = runBlocking {
+        val note = repo.createNote(document = NoteDocument(listOf(NoteBlock.Paragraph(text = "分享"))))
+        repo.moveToTrash(note.uuid)
+        try {
+            repo.requireOpenNote(note.uuid)
+            fail("trashed note should reject share")
+        } catch (e: IllegalArgumentException) {
+            assertTrue(e.message!!.contains("回收站"))
+        }
+
+        repo.restore(note.uuid)
+        val secret = repo.createNotebook("私密")
+        val locked = repo.createNote(
+            notebookUuid = secret.uuid,
+            document = NoteDocument(listOf(NoteBlock.Paragraph(text = "锁"))),
+        )
+        repo.encryptNotebook(secret.uuid, "pw-secret".toCharArray())
+        repo.session.lockNotebook(secret.uuid)
+        try {
+            repo.requireOpenNote(locked.uuid)
+            fail("locked notebook should reject share")
+        } catch (e: IllegalStateException) {
+            assertTrue(e.message!!.contains("解锁"))
+        }
+    }
+
+    @Test
+    fun previewIgnoresTrashedBackupWhenLocalLive() = runBlocking {
+        val note = repo.createNote(document = NoteDocument(listOf(NoteBlock.Paragraph(text = "还在"))))
+        repo.moveToTrash(note.uuid)
+        val backup = BackupService(repo, files, {}, { null })
+        val dest = File(files.backupDir, "trashed-preview.sbk")
+        backup.createBackup("backup-pass".toCharArray(), dest)
+        repo.restore(note.uuid)
+        repo.saveNote(note.uuid, NoteDocument(listOf(NoteBlock.Paragraph(text = "本地还在"))), null, "sand")
+        val preview = backup.preview("backup-pass".toCharArray(), dest.readBytes(), repo.allNotes())
+        assertTrue(preview.conflicts.none { it.uuid == note.uuid })
+        backup.restore(
+            "backup-pass".toCharArray(),
+            dest.readBytes(),
+            mapOf(note.uuid to ConflictChoice.IMPORT_COPY),
+        )
+        assertEquals(null, repo.getNote(note.uuid)!!.deletedAt)
+        assertEquals("本地还在", repo.decodeDocument(repo.getNote(note.uuid)!!).plainText())
+        assertEquals(1, repo.allNotes().count { it.uuid == note.uuid || it.title.contains("导入") })
+    }
 }

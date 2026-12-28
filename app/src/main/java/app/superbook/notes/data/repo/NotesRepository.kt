@@ -213,9 +213,19 @@ class NotesRepository(
     }
 
     suspend fun pin(uuid: String, pinned: Boolean) {
-        val note = db.notes().get(uuid) ?: return
+        val note = requireOpenNote(uuid)
         db.notes().upsert(note.copy(pinnedAt = if (pinned) System.currentTimeMillis() else null, updatedAt = System.currentTimeMillis(), dirty = true))
         changed()
+    }
+
+    suspend fun requireOpenNote(uuid: String): NoteEntity {
+        val note = db.notes().get(uuid) ?: error("笔记不存在")
+        require(note.deletedAt == null) { "这条笔记在回收站里，请先恢复再操作" }
+        val notebook = note.notebookUuid?.let { db.notebooks().get(it) }
+        if (notebook?.encrypted == true && !session.isNotebookUnlocked(notebook.uuid)) {
+            error("请先解锁笔记本")
+        }
+        return note
     }
 
     suspend fun moveToTrash(uuid: String): Int? {

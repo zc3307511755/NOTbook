@@ -15,7 +15,7 @@ import java.io.File
 
 object ShareNote {
     suspend fun share(context: Context, container: AppContainer, noteId: String) {
-        val note = container.repo.getNote(noteId) ?: return
+        val note = runCatching { container.repo.requireOpenNote(noteId) }.getOrNull() ?: return
         val doc = container.repo.decodeDocument(note)
         val settings = container.settings.current()
         val width = 1080
