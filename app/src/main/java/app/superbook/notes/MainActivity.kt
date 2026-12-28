@@ -12,6 +12,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import app.superbook.notes.data.prefs.AppSettings
 import app.superbook.notes.ui.SuperbookRoot
+import app.superbook.notes.ui.splash.SplashGate
 import app.superbook.notes.ui.theme.SuperbookTheme
 
 class MainActivity : ComponentActivity() {
@@ -27,10 +28,12 @@ class MainActivity : ComponentActivity() {
         setContent {
             val settings by app.container.settings.settings.collectAsState(initial = AppSettings())
             SuperbookTheme(settings.darkMode) {
-                SuperbookRoot(
-                    container = app.container,
-                    startIntent = intent,
-                )
+                SplashGate {
+                    SuperbookRoot(
+                        container = app.container,
+                        startIntent = intent,
+                    )
+                }
             }
         }
     }

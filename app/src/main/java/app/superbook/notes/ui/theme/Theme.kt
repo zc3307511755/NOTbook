@@ -7,37 +7,41 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-val Ink = Color(0xFF1B2430)
-val Sand = Color(0xFFF4EFE6)
-val Paper = Color(0xFFFBF7F0)
-val Copper = Color(0xFFC46B3A)
-val Teal = Color(0xFF2F6F6A)
-val Mist = Color(0xFF4A5562)
+val Ink = Color(0xFF1C1C1E)
+val SystemGroupedBackground = Color(0xFFF2F2F7)
+val SystemBackground = Color(0xFFFFFFFF)
+val AccentBlue = Color(0xFF2563EB)
+val SecondaryLabel = Color(0xFF8E8E93)
+val Separator = Color(0xFFC6C6C8)
 
 private val LightColors = lightColorScheme(
-    primary = Teal,
+    primary = AccentBlue,
     onPrimary = Color.White,
-    secondary = Copper,
+    secondary = Color(0xFF5856D6),
     onSecondary = Color.White,
-    background = Sand,
+    background = SystemGroupedBackground,
     onBackground = Ink,
-    surface = Paper,
+    surface = SystemBackground,
     onSurface = Ink,
-    surfaceVariant = Color(0xFFE7E0D4),
-    onSurfaceVariant = Mist,
+    surfaceVariant = Color(0xFFE5E5EA),
+    onSurfaceVariant = SecondaryLabel,
+    outline = Separator,
+    outlineVariant = Color(0xFFE5E5EA),
 )
 
 private val DarkColors = darkColorScheme(
-    primary = Color(0xFF7FB8B3),
-    onPrimary = Color(0xFF10201F),
-    secondary = Color(0xFFE09A72),
-    onSecondary = Color(0xFF2A160C),
-    background = Color(0xFF141A22),
-    onBackground = Color(0xFFEDE6DA),
-    surface = Color(0xFF1C2430),
-    onSurface = Color(0xFFEDE6DA),
-    surfaceVariant = Color(0xFF2A3340),
-    onSurfaceVariant = Color(0xFFC5BDB0),
+    primary = Color(0xFF5E9EFF),
+    onPrimary = Color(0xFF0B1220),
+    secondary = Color(0xFF9E9CFF),
+    onSecondary = Color(0xFF14122A),
+    background = Color(0xFF000000),
+    onBackground = Color(0xFFF2F2F7),
+    surface = Color(0xFF1C1C1E),
+    onSurface = Color(0xFFF2F2F7),
+    surfaceVariant = Color(0xFF2C2C2E),
+    onSurfaceVariant = Color(0xFFAEAEB2),
+    outline = Color(0xFF38383A),
+    outlineVariant = Color(0xFF2C2C2E),
 )
 
 @Composable
@@ -49,6 +53,7 @@ fun SuperbookTheme(darkMode: String, content: @Composable () -> Unit) {
     }
     MaterialTheme(
         colorScheme = if (dark) DarkColors else LightColors,
+        typography = SuperbookTypography,
         content = content,
     )
 }
@@ -63,10 +68,10 @@ object Papers {
     )
 
     fun background(id: String, dark: Boolean): Color = when (id) {
-        "ink" -> if (dark) Color(0xFF1A222C) else Color(0xFFF7F1E6)
-        "mist" -> if (dark) Color(0xFF172426) else Color(0xFFE7F0EE)
-        "plain" -> if (dark) Color(0xFF1C2430) else Color(0xFFFFFCF7)
-        "night" -> Color(0xFF161C24)
-        else -> if (dark) Color(0xFF1B211C) else Color(0xFFFBF7F0)
+        "ink" -> if (dark) Color(0xFF1A1A1C) else Color(0xFFF7F7F5)
+        "mist" -> if (dark) Color(0xFF141A1C) else Color(0xFFEEF4F3)
+        "plain" -> if (dark) Color(0xFF1C1C1E) else Color(0xFFFFFEFE)
+        "night" -> Color(0xFF121214)
+        else -> if (dark) Color(0xFF1A1814) else Color(0xFFFAF8F4)
     }
 }

@@ -4,13 +4,20 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Black Superbook mark on white adaptive icon -->
     <path
-        android:fillColor="#FFF4EFE6"
-        android:pathData="M30,24h40c4,0 8,4 8,8v48c0,4 -4,8 -8,8H30c-4,0 -8,-4 -8,-8V32c0,-4 4,-8 8,-8z" />
+        android:fillColor="#FF000000"
+        android:pathData="M28,26h44c5,0 9,4 9,9v38c0,5 -4,9 -9,9H28c-5,0 -9,-4 -9,-9V35c0,-5 4,-9 9,-9z" />
     <path
-        android:fillColor="#FFC46B3A"
-        android:pathData="M30,24h10v64H30c-4,0 -8,-4 -8,-8V32c0,-4 4,-8 8,-8z" />
+        android:fillColor="#33FFFFFF"
+        android:pathData="M28,26h11v56H28c-5,0 -9,-4 -9,-9V35c0,-5 4,-9 9,-9z" />
     <path
-        android:fillColor="#FF2F6F6A"
-        android:pathData="M46,40h24v4H46zM46,50h24v4H46zM46,60h16v4H46z" />
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M49,42h26v3.5H49zM49,50.5h22v3.5H49zM49,59h16v3.5H49z" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M44,58.5c10,-8 18,-2 18,6"
+        android:strokeWidth="3.5"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round" />
 </vector>

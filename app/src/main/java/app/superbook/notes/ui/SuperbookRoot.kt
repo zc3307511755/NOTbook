@@ -1,23 +1,18 @@
 package app.superbook.notes.ui
 
 import android.content.Intent
-import android.net.Uri
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Book
-import androidx.compose.material.icons.outlined.Event
-import androidx.compose.material.icons.outlined.Notes
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LargeTopAppBar
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -27,6 +22,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.text.font.FontWeight
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -41,6 +38,12 @@ import app.superbook.notes.ui.editor.EditorScreen
 import app.superbook.notes.ui.home.NotebookNotesScreen
 import app.superbook.notes.ui.home.NotebooksScreen
 import app.superbook.notes.ui.home.TimelineScreen
+import app.superbook.notes.ui.icons.IconCompose
+import app.superbook.notes.ui.icons.IconCountdown
+import app.superbook.notes.ui.icons.IconNotebook
+import app.superbook.notes.ui.icons.IconSearch
+import app.superbook.notes.ui.icons.IconSettings
+import app.superbook.notes.ui.icons.IconTimeline
 import app.superbook.notes.ui.lock.LockScreen
 import app.superbook.notes.ui.migration.MigrationScreen
 import app.superbook.notes.ui.search.SearchScreen
@@ -186,32 +189,57 @@ private fun HomeScaffold(
     var tab by remember { mutableStateOf(tabs.first()) }
     if (tab !in tabs) tab = tabs.first()
 
+    val title = when (tab) {
+        "notebooks" -> "笔记本"
+        "countdown" -> "倒数日"
+        else -> "时间线"
+    }
+    val scroll = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+
     Scaffold(
+        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = { Text("Superbook") },
+            LargeTopAppBar(
+                title = { Text(title, fontWeight = FontWeight.Bold) },
+                scrollBehavior = scroll,
                 actions = {
-                    IconButton(onClick = onSearch) { Icon(Icons.Outlined.Search, contentDescription = "搜索") }
-                    IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, contentDescription = "设置") }
+                    IconButton(onClick = onSearch) {
+                        IconSearch(tint = MaterialTheme.colorScheme.primary)
+                    }
+                    IconButton(onClick = onSettings) {
+                        IconSettings(tint = MaterialTheme.colorScheme.primary)
+                    }
                 },
+                colors = TopAppBarDefaults.largeTopAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surface,
+                ),
             )
         },
         floatingActionButton = {
             if (tab != "countdown") {
-                FloatingActionButton(onClick = onNew) { Text("写") }
+                FloatingActionButton(
+                    onClick = onNew,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                ) {
+                    IconCompose(tint = MaterialTheme.colorScheme.onPrimary)
+                }
             }
         },
         bottomBar = {
-            NavigationBar {
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                 tabs.forEach { item ->
+                    val selected = tab == item
+                    val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                     NavigationBarItem(
-                        selected = tab == item,
+                        selected = selected,
                         onClick = { tab = item },
                         icon = {
                             when (item) {
-                                "notebooks" -> Icon(Icons.Outlined.Book, contentDescription = "笔记本")
-                                "countdown" -> Icon(Icons.Outlined.Event, contentDescription = "倒数日")
-                                else -> Icon(Icons.Outlined.Notes, contentDescription = "时间线")
+                                "notebooks" -> IconNotebook(tint = tint)
+                                "countdown" -> IconCountdown(tint = tint)
+                                else -> IconTimeline(tint = tint)
                             }
                         },
                         label = {
@@ -220,7 +248,7 @@ private fun HomeScaffold(
                                     "notebooks" -> "笔记本"
                                     "countdown" -> "倒数日"
                                     else -> "时间线"
-                                }
+                                },
                             )
                         },
                     )
@@ -228,7 +256,7 @@ private fun HomeScaffold(
             }
         },
     ) { padding ->
-        androidx.compose.foundation.layout.Box(Modifier.padding(padding)) {
+        Box(Modifier.padding(padding)) {
             when (tab) {
                 "notebooks" -> notebooks()
                 "countdown" -> countdown()
