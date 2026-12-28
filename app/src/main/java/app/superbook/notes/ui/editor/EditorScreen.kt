@@ -84,7 +84,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -114,6 +117,7 @@ fun EditorScreen(
     var consumedMode by remember { mutableStateOf(false) }
     var reminderReady by remember { mutableStateOf(false) }
     var reminderInitial by remember { mutableStateOf<ReminderEntity?>(null) }
+    var reminderLabel by remember { mutableStateOf<String?>(null) }
 
     fun leave() {
         if (leaving) return
@@ -291,6 +295,14 @@ fun EditorScreen(
                     }
                 }
             }
+            reminderLabel?.let { label ->
+                Text(
+                    "提醒 $label",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+            }
             if (showSearch) {
                 OutlinedTextField(
                     value = state.query,
@@ -357,6 +369,15 @@ fun EditorScreen(
         }
         reminderInitial = container.repo.reminderFor(noteId)
         reminderReady = true
+    }
+
+    LaunchedEffect(noteId, state.message, showReminder) {
+        val reminder = container.repo.reminderFor(noteId)
+        reminderLabel = if (reminder?.enabled == true) {
+            SimpleDateFormat("M月d日 HH:mm", Locale.CHINA).format(Date(reminder.eventAt))
+        } else {
+            null
+        }
     }
 
     if (showPaper) {

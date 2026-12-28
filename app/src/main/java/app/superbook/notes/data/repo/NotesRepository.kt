@@ -285,6 +285,7 @@ class NotesRepository(
     suspend fun renameNotebook(uuid: String, name: String) {
         val item = db.notebooks().get(uuid) ?: return
         db.notebooks().upsert(item.copy(name = name.trim().ifBlank { item.name }, updatedAt = System.currentTimeMillis(), revision = item.revision + 1, dirty = true))
+        changed()
     }
 
     suspend fun deleteNotebook(uuid: String): List<Int> {
@@ -428,8 +429,15 @@ class NotesRepository(
 
     suspend fun upsertReminder(reminder: ReminderEntity) = db.reminders().upsert(reminder)
     suspend fun deleteReminder(uuid: String) = db.reminders().delete(uuid)
-    suspend fun upsertCountdown(item: CountdownEntity) = db.countdowns().upsert(item)
-    suspend fun deleteCountdown(uuid: String) = db.countdowns().delete(uuid)
+    suspend fun upsertCountdown(item: CountdownEntity) {
+        db.countdowns().upsert(item)
+        changed()
+    }
+
+    suspend fun deleteCountdown(uuid: String) {
+        db.countdowns().delete(uuid)
+        changed()
+    }
     suspend fun getCountdown(uuid: String) = db.countdowns().get(uuid)
 
     suspend fun replaceAllFromBackup(
