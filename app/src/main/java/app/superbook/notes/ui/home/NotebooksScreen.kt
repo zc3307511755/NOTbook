@@ -14,7 +14,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -37,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import app.superbook.notes.AppContainer
+import app.superbook.notes.ui.components.GlassSurface
 import kotlinx.coroutines.launch
 
 @Composable
@@ -62,14 +62,15 @@ fun NotebooksScreen(container: AppContainer, onOpenNotebook: (String) -> Unit) {
         }
         LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
             items(notebooks, key = { it.uuid }) { nb ->
-                Card(
-                    Modifier.fillMaxWidth().clickable {
+                GlassSurface(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
                         if (nb.encrypted && !container.session.isNotebookUnlocked(nb.uuid)) {
                             unlockId = nb.uuid
                             password = ""
                             error = null
                         } else onOpenNotebook(nb.uuid)
-                    }
+                    },
                 ) {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
@@ -139,7 +140,7 @@ fun NotebooksScreen(container: AppContainer, onOpenNotebook: (String) -> Unit) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.animation.ExperimentalSharedTransitionApi::class)
 @Composable
 fun NotebookNotesScreen(
     container: AppContainer,

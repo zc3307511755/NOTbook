@@ -46,29 +46,38 @@ class ReminderScheduler(
             cancel(reminder.requestCode)
             return
         }
+        val now = System.currentTimeMillis()
+        var scheduled = reminder
         val triggerAt = when (reminder.type) {
             ReminderTypes.DAILY_WRITE -> reminder.eventAt
-            else -> ReminderMath.fireAt(
-                ReminderMath.nextEventAt(reminder.eventAt, reminder.repeatRule),
-                reminder.leadTimeMinutes,
-            )
-        }
-        if (reminder.type != ReminderTypes.DAILY_WRITE &&
-            ReminderMath.oneShotExpired(reminder.eventAt, reminder.leadTimeMinutes, reminder.repeatRule, System.currentTimeMillis())
-        ) {
-            repo.upsertReminder(reminder.copy(enabled = false, updatedAt = System.currentTimeMillis()))
-            cancel(reminder.requestCode)
-            return
+            else -> {
+                val nextEvent = ReminderMath.nextEventToFire(
+                    reminder.eventAt,
+                    reminder.leadTimeMinutes,
+                    reminder.repeatRule,
+                    now,
+                )
+                if (nextEvent == null) {
+                    repo.upsertReminder(reminder.copy(enabled = false, updatedAt = now))
+                    cancel(reminder.requestCode)
+                    return
+                }
+                if (nextEvent != reminder.eventAt) {
+                    scheduled = reminder.copy(eventAt = nextEvent, updatedAt = now)
+                    repo.upsertReminder(scheduled)
+                }
+                ReminderMath.fireAt(nextEvent, reminder.leadTimeMinutes)
+            }
         }
         val intent = Intent(context, ReminderAlarmReceiver::class.java).apply {
             action = ACTION_FIRE
-            putExtra(EXTRA_REMINDER_ID, reminder.uuid)
-            putExtra(EXTRA_NOTE_ID, reminder.noteUuid)
-            putExtra(EXTRA_TYPE, reminder.type)
+            putExtra(EXTRA_REMINDER_ID, scheduled.uuid)
+            putExtra(EXTRA_NOTE_ID, scheduled.noteUuid)
+            putExtra(EXTRA_TYPE, scheduled.type)
         }
         val pi = PendingIntent.getBroadcast(
             context,
-            reminder.requestCode,
+            scheduled.requestCode,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )

@@ -35,14 +35,22 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
                 }
                 val note = reminder.noteUuid?.let { app.container.repo.getNote(it) }
                 if (reminder.noteUuid != null && (note == null || note.deletedAt != null)) return@launch
-                show(context, app, reminder.noteUuid, reminder.type)
+                val notified = show(context, app, reminder.noteUuid, reminder.type)
+                if (!notified && reminder.type != ReminderTypes.DAILY_WRITE && reminder.repeatRule == "NONE") {
+                    return@launch
+                }
                 if (reminder.type == ReminderTypes.DAILY_WRITE) {
                     val settings = app.container.settings.current()
                     val next = reminder.copy(eventAt = ReminderMath.nextDaily(settings.dailyReminderHour, settings.dailyReminderMinute))
                     app.container.repo.upsertReminder(next)
                     app.container.scheduler.schedule(next)
                 } else if (reminder.repeatRule != "NONE") {
-                    val nextEvent = ReminderMath.nextEventAt(reminder.eventAt, reminder.repeatRule, System.currentTimeMillis() + 1_000L)
+                    val nextEvent = ReminderMath.nextEventToFire(
+                        reminder.eventAt,
+                        reminder.leadTimeMinutes,
+                        reminder.repeatRule,
+                        System.currentTimeMillis(),
+                    ) ?: ReminderMath.advance(reminder.eventAt, reminder.repeatRule)
                     val next = reminder.copy(eventAt = nextEvent, updatedAt = System.currentTimeMillis())
                     app.container.repo.upsertReminder(next)
                     app.container.scheduler.schedule(next)
@@ -57,10 +65,10 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
         }
     }
 
-    private suspend fun show(context: Context, app: SuperbookApp, noteUuid: String?, type: String) {
-        if (!notificationsAllowed(context)) return
+    private suspend fun show(context: Context, app: SuperbookApp, noteUuid: String?, type: String): Boolean {
+        if (!notificationsAllowed(context)) return false
         ensureChannel(context)
-        if (!notificationsAllowed(context)) return
+        if (!notificationsAllowed(context)) return false
         val title: String
         val text: String
         val open = Intent(context, MainActivity::class.java).apply {
@@ -101,6 +109,7 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
             .build()
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.notify((noteUuid ?: "daily").hashCode(), notification)
+        return true
     }
 
     companion object {

@@ -23,6 +23,24 @@ object ReminderMath {
         return next
     }
 
+    fun nextEventToFire(
+        eventAt: Long,
+        leadTimeMinutes: Int,
+        repeatRule: String,
+        now: Long = System.currentTimeMillis(),
+    ): Long? {
+        if (repeatRule == RepeatRules.NONE) {
+            return eventAt.takeIf { fireAt(it, leadTimeMinutes) > now }
+        }
+        var next = eventAt
+        var guard = 0
+        while (fireAt(next, leadTimeMinutes) <= now && guard < 4000) {
+            next = advance(next, repeatRule)
+            guard++
+        }
+        return next
+    }
+
     fun advance(eventAt: Long, repeatRule: String): Long {
         val cal = Calendar.getInstance().apply { timeInMillis = eventAt }
         when (repeatRule) {

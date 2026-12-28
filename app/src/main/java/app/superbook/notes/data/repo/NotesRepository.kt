@@ -15,6 +15,7 @@ import app.superbook.notes.domain.model.AttachmentKind
 import app.superbook.notes.domain.model.NoteBlock
 import app.superbook.notes.domain.model.NoteDocument
 import android.net.Uri
+import androidx.room.withTransaction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -33,6 +34,10 @@ class NotesRepository(
     private fun changed() {
         runCatching { onDataChanged?.invoke() }
     }
+
+    fun notifyDataChanged() = changed()
+
+    suspend fun <T> inTransaction(block: suspend () -> T): T = db.withTransaction { block() }
     fun observeTimeline(): Flow<List<NoteEntity>> =
         combine(db.notes().observeActive(), db.notebooks().observeAll(), session.revision) { notes, notebooks, _ ->
             val encryptedIds = notebooks.filter { it.encrypted }.map { it.uuid }.toSet()
@@ -169,9 +174,18 @@ class NotesRepository(
         val existing = db.notes().get(uuid) ?: error("笔记不存在")
         require(existing.deletedAt == null) { "这条笔记在回收站里，请先恢复再编辑" }
         val stored = protectForStorage(document, notebookUuid)
+        var backgroundPath = existing.backgroundPath
         if (existing.notebookUuid != notebookUuid || existing.encrypted != stored.encrypted) {
             reprotectAttachments(
                 noteUuid = uuid,
+                oldNotebook = existing.notebookUuid,
+                wasEncrypted = existing.encrypted,
+                newNotebook = notebookUuid,
+                nowEncrypted = stored.encrypted,
+            )
+            backgroundPath = reprotectBackground(
+                noteUuid = uuid,
+                path = existing.backgroundPath,
                 oldNotebook = existing.notebookUuid,
                 wasEncrypted = existing.encrypted,
                 newNotebook = notebookUuid,
@@ -189,6 +203,7 @@ class NotesRepository(
             updatedAt = System.currentTimeMillis(),
             revision = existing.revision + 1,
             dirty = true,
+            backgroundPath = backgroundPath,
         )
         db.notes().upsert(updated)
         changed()
@@ -264,9 +279,60 @@ class NotesRepository(
         val prefix = "$uuid/"
         val stillUsed = db.attachments().all().any { it.relativePath.startsWith(prefix) }
         if (!stillUsed) files.deleteNoteDir(uuid)
+        db.notes().get(uuid)?.let { files.deleteNoteBackground(uuid, it.backgroundPath) }
         db.notes().hardDelete(uuid)
         changed()
         return requestCode
+    }
+
+    suspend fun setNotePaper(uuid: String, paperId: String): NoteEntity {
+        val note = requireOpenNote(uuid)
+        files.deleteNoteBackground(uuid, note.backgroundPath)
+        val updated = note.copy(
+            paperId = paperId,
+            backgroundPath = null,
+            updatedAt = System.currentTimeMillis(),
+            revision = note.revision + 1,
+            dirty = true,
+        )
+        db.notes().upsert(updated)
+        changed()
+        return updated
+    }
+
+    suspend fun setNoteBackground(uuid: String, bytes: ByteArray): NoteEntity = withContext(Dispatchers.IO) {
+        if (bytes.size > Limits.MAX_IMAGE_BYTES) error("图片过大，请选择小于 ${Limits.MAX_IMAGE_BYTES / (1024 * 1024)} MB 的图片")
+        val note = requireOpenNote(uuid)
+        val key = if (note.encrypted) {
+            val notebookId = note.notebookUuid ?: error("请先解锁笔记本")
+            session.notebookKey(notebookId) ?: error("请先解锁笔记本")
+        } else {
+            null
+        }
+        val path = files.writeNoteBackground(uuid, bytes, key)
+        val updated = note.copy(
+            backgroundPath = path,
+            updatedAt = System.currentTimeMillis(),
+            revision = note.revision + 1,
+            dirty = true,
+        )
+        db.notes().upsert(updated)
+        changed()
+        updated
+    }
+
+    suspend fun clearNoteBackground(uuid: String): NoteEntity {
+        val note = requireOpenNote(uuid)
+        files.deleteNoteBackground(uuid, note.backgroundPath)
+        val updated = note.copy(
+            backgroundPath = null,
+            updatedAt = System.currentTimeMillis(),
+            revision = note.revision + 1,
+            dirty = true,
+        )
+        db.notes().upsert(updated)
+        changed()
+        return updated
     }
 
     suspend fun findAttachment(uuid: String): AttachmentEntity? = db.attachments().get(uuid)
@@ -339,6 +405,9 @@ class NotesRepository(
             db.attachments().forNote(note.uuid).forEach { att ->
                 if (!files.fileFor(att.relativePath).exists()) error("附件缺失，无法加密：${att.relativePath}")
             }
+            note.backgroundPath?.let { path ->
+                if (!java.io.File(path).exists()) error("笔记背景缺失，无法加密")
+            }
         }
         val decoded = notes.map { note ->
             val doc = if (note.encrypted) {
@@ -367,6 +436,7 @@ class NotesRepository(
                 )
             )
             encryptAttachments(note.uuid, dek)
+            encryptBackground(note.uuid, dek)
         }
         db.notebooks().upsert(
             item.copy(
@@ -405,6 +475,9 @@ class NotesRepository(
             db.attachments().forNote(note.uuid).forEach { att ->
                 if (!files.fileFor(att.relativePath).exists()) error("附件缺失，无法解除加密：${att.relativePath}")
             }
+            note.backgroundPath?.let { path ->
+                if (!java.io.File(path).exists()) error("笔记背景缺失，无法解除加密")
+            }
         }
         val decoded = db.notes().all().filter { it.notebookUuid == uuid }.map { note ->
             val doc = if (!note.encrypted) {
@@ -425,6 +498,7 @@ class NotesRepository(
                 )
             )
             decryptAttachments(note.uuid, key)
+            decryptBackground(note.uuid, key)
         }
         val item = db.notebooks().get(uuid) ?: return false
         db.notebooks().upsert(item.copy(encrypted = false, kdfSalt = null, wrappedDek = null, updatedAt = System.currentTimeMillis(), dirty = true))
@@ -617,6 +691,53 @@ class NotesRepository(
             files.delete(att.relativePath)
             db.attachments().upsert(att.copy(relativePath = newPath, encrypted = true))
         }
+    }
+
+    private suspend fun reprotectBackground(
+        noteUuid: String,
+        path: String?,
+        oldNotebook: String?,
+        wasEncrypted: Boolean,
+        newNotebook: String?,
+        nowEncrypted: Boolean,
+    ): String? {
+        if (path.isNullOrBlank()) return null
+        val source = java.io.File(path)
+        if (!source.exists()) error("笔记背景缺失，无法移动笔记")
+        val oldKey = if (wasEncrypted) {
+            val id = oldNotebook ?: error("请先解锁原笔记本")
+            session.notebookKey(id) ?: error("请先解锁原笔记本")
+        } else {
+            null
+        }
+        val newKey = if (nowEncrypted) {
+            val id = newNotebook ?: error("请先解锁笔记本")
+            session.notebookKey(id) ?: error("请先解锁笔记本")
+        } else {
+            null
+        }
+        val plain = files.readNoteBackground(path, oldKey)
+        return files.writeNoteBackground(noteUuid, plain, newKey)
+    }
+
+    private suspend fun encryptBackground(noteUuid: String, key: SecretKey) {
+        val note = db.notes().get(noteUuid) ?: return
+        val path = note.backgroundPath ?: return
+        if (path.endsWith(".sbx")) return
+        val source = java.io.File(path)
+        if (!source.exists()) error("笔记背景缺失，无法加密")
+        val stored = files.writeNoteBackground(noteUuid, source.readBytes(), key)
+        db.notes().upsert(note.copy(backgroundPath = stored, encrypted = true, dirty = true))
+    }
+
+    private suspend fun decryptBackground(noteUuid: String, key: SecretKey) {
+        val note = db.notes().get(noteUuid) ?: return
+        val path = note.backgroundPath ?: return
+        if (!path.endsWith(".sbx")) return
+        val source = java.io.File(path)
+        if (!source.exists()) error("笔记背景缺失，无法解除加密")
+        val stored = files.writeNoteBackground(noteUuid, files.readNoteBackground(path, key), null)
+        db.notes().upsert(note.copy(backgroundPath = stored, encrypted = false, dirty = true))
     }
 
     private suspend fun decryptAttachments(noteUuid: String, key: SecretKey) {

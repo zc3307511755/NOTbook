@@ -38,6 +38,7 @@ data class BackupNote(
     val encrypted: Boolean,
     val revision: Long,
     val deviceId: String,
+    val backgroundPath: String? = null,
 )
 
 @Serializable

@@ -18,6 +18,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -28,6 +29,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.Row
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
@@ -44,6 +46,8 @@ import app.superbook.notes.ui.qr.QrBitmaps
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import android.os.Handler
+import android.os.Looper
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
@@ -59,7 +63,12 @@ fun MigrationScreen(container: AppContainer, onBack: () -> Unit) {
     var manual by remember { mutableStateOf("") }
     var server by remember { mutableStateOf<MigrationServer?>(null) }
     var scanning by remember { mutableStateOf(false) }
+    var overwriteLocal by remember { mutableStateOf(false) }
     val json = remember { Json { ignoreUnknownKeys = true } }
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    fun postStatus(text: String) {
+        mainHandler.post { status = text }
+    }
     val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         scanning = granted
         if (!granted) status = "需要相机权限才能扫码，也可粘贴或手动连接。"
@@ -84,28 +93,50 @@ fun MigrationScreen(container: AppContainer, onBack: () -> Unit) {
                 label = { Text("迁移密码（用于加密备份包）") },
                 visualTransformation = PasswordVisualTransformation(),
             )
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text("覆盖本机已有笔记和附件", modifier = Modifier.weight(1f).padding(end = 12.dp))
+                Switch(checked = overwriteLocal, onCheckedChange = { overwriteLocal = it })
+            }
+            Text(
+                if (overwriteLocal) {
+                    "已选择覆盖。迁移会用旧手机的同名笔记替换本机笔记和附件。"
+                } else {
+                    "默认保留本机已有的笔记和附件，只补上旧手机多出来的内容。"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Button(
                 onClick = {
                     server?.stop()
+                    val restorePassword = password
+                    val overwrite = overwriteLocal
                     val s = MigrationServer(
                         onPayload = { bytes ->
                             MigrationWork.start(context)
                             try {
                                 val result = container.backup.restore(
-                                    password.toCharArray(),
+                                    restorePassword.toCharArray(),
                                     bytes,
                                     emptyMap(),
+                                    defaultChoice = if (overwrite) ConflictChoice.OVERWRITE else ConflictChoice.KEEP_LOCAL,
+                                    preserveExistingAuxiliary = !overwrite,
                                 )
                                 container.scheduler.rescheduleAll()
+                                container.refreshWidgets()
                                 val signature = java.io.File(container.files.signatures, "custom.png")
                                 if (signature.exists()) container.settings.setSignaturePath(signature.absolutePath)
                                 val extra = result.summarySuffix()
-                                if (extra.isNotBlank()) status = "迁移完成$extra"
+                                postStatus(if (extra.isNotBlank()) "迁移完成$extra" else "迁移完成")
                             } finally {
                                 MigrationWork.stop(context)
                             }
                         },
-                        onStatus = { status = it },
+                        onStatus = { postStatus(it) },
                     )
                     val offer = s.start()
                     server = s
@@ -145,7 +176,7 @@ fun MigrationScreen(container: AppContainer, onBack: () -> Unit) {
                                 container.backup.exportPlainPayloadForMigration(password.toCharArray())
                             }
                             withContext(Dispatchers.IO) {
-                                MigrationClient().send(offer, blob, password.toCharArray()) { status = it }
+                                MigrationClient().send(offer, blob, password.toCharArray()) { postStatus(it) }
                             }
                         }.onFailure { status = it.message ?: "发送失败" }
                         MigrationWork.stop(context)

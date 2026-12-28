@@ -9,6 +9,9 @@ import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -93,7 +96,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
 @Composable
 fun EditorScreen(
     container: AppContainer,
@@ -101,6 +104,8 @@ fun EditorScreen(
     startMode: String,
     startQuery: String = "",
     onBack: () -> Unit,
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
 ) {
     val vm: EditorViewModel = viewModel(factory = EditorViewModel.factory(container, noteId))
     val state by vm.state.collectAsState()
@@ -165,6 +170,23 @@ fun EditorScreen(
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) loadImage(uri)
     }
+    val backgroundPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            val length = container.files.lengthOf(uri)
+            if (length > Limits.MAX_IMAGE_BYTES) {
+                vm.showMessage("图片过大，请选择小于 ${Limits.MAX_IMAGE_BYTES / (1024 * 1024)} MB 的图片")
+            } else {
+                scope.launch {
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            container.files.readUriCapped(uri, Limits.MAX_IMAGE_BYTES)
+                        }
+                    }.onSuccess { vm.setBackgroundPhoto(it) }
+                        .onFailure { vm.showMessage(it.message ?: "无法读取图片") }
+                }
+            }
+        }
+    }
     val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) vm.addAttachmentUri(AttachmentKind.VIDEO, "mp4", "video/mp4", uri)
     }
@@ -219,7 +241,20 @@ fun EditorScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) vm.flushBlocking()
+            if (event == Lifecycle.Event.ON_STOP) {
+                val rec = recorder
+                recorder = null
+                val audio = if (rec != null) {
+                    runCatching { rec.stop() }
+                    runCatching { rec.release() }
+                    recording = false
+                    recordFile?.takeIf { it.exists() && it.length() > 0 && it.length() <= Limits.LARGE_VIDEO_BYTES }?.readBytes()
+                } else {
+                    null
+                }
+                recordFile = null
+                vm.persistLeavingBlocking(audio)
+            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
@@ -240,6 +275,17 @@ fun EditorScreen(
     BackHandler(enabled = !leaving) { leave() }
 
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val shared = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
+        with(sharedTransitionScope) {
+            Modifier.sharedElement(
+                rememberSharedContentState(key = "note-$noteId"),
+                animatedVisibilityScope,
+            )
+        }
+    } else {
+        Modifier
+    }
+    Box(Modifier.fillMaxSize().then(shared)) {
     if (state.missing || state.locked) {
         Scaffold(
             topBar = {
@@ -306,9 +352,15 @@ fun EditorScreen(
             }
         },
     ) { padding ->
-        Column(
-            Modifier.fillMaxSize().padding(padding).background(Papers.background(state.paperId, dark)),
+        NoteBackground(
+            container = container,
+            paperId = state.paperId,
+            backgroundPath = state.backgroundPath,
+            notebookUuid = state.notebookUuid,
+            dark = dark,
+            modifier = Modifier.fillMaxSize().padding(padding),
         ) {
+        Column(Modifier.fillMaxSize()) {
             Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     if (state.saving) "正在保存…" else if (state.savedAt != null) "已自动保存" else "编辑中",
@@ -376,6 +428,8 @@ fun EditorScreen(
                 item { Spacer(Modifier.height(80.dp)) }
             }
         }
+        }
+    }
     }
 
     LaunchedEffect(recording) {
@@ -440,11 +494,21 @@ fun EditorScreen(
     if (showPaper) {
         AlertDialog(
             onDismissRequest = { showPaper = false },
-            title = { Text("纸张") },
+            title = { Text("纸张与背景") },
             text = {
                 Column {
                     Papers.all.forEach { (id, name) ->
                         TextButton(onClick = { vm.setPaper(id); showPaper = false }) { Text(name) }
+                    }
+                    TextButton(onClick = {
+                        showPaper = false
+                        backgroundPicker.launch("image/*")
+                    }) { Text("从相册选择背景图") }
+                    if (state.backgroundPath != null) {
+                        TextButton(onClick = {
+                            vm.clearBackgroundPhoto()
+                            showPaper = false
+                        }) { Text("去掉背景图") }
                     }
                 }
             },
@@ -522,6 +586,10 @@ private fun BlockEditor(
             value = block.text,
             onValueChange = { text -> onChange { block -> (block as? NoteBlock.Paragraph)?.copy(text = text) ?: block } },
             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).background(bg),
+            colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+                unfocusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.62f),
+            ),
             textStyle = TextStyle(
                 fontSize = 17.sp,
                 textIndent = if (block.firstLineIndent || indentDefault) TextIndent(firstLine = 28.sp) else TextIndent.None,
@@ -618,6 +686,49 @@ private fun stopRecording(
         vm.addAttachment(AttachmentKind.AUDIO, "m4a", "audio/mp4", recordFile.readBytes())
     } else if (recordFile != null && recordFile.length() > Limits.LARGE_VIDEO_BYTES) {
         vm.showMessage("录音过长，没有保存")
+    }
+}
+
+@Composable
+private fun NoteBackground(
+    container: AppContainer,
+    paperId: String,
+    backgroundPath: String?,
+    notebookUuid: String?,
+    dark: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val paper = Papers.background(paperId, dark)
+    var photo by remember(backgroundPath, notebookUuid) { mutableStateOf<java.io.File?>(null) }
+    LaunchedEffect(backgroundPath, notebookUuid) {
+        photo = if (backgroundPath.isNullOrBlank()) {
+            null
+        } else {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val key = notebookUuid?.let { container.session.notebookKey(it) }
+                    container.files.readableNoteBackground(backgroundPath, key, "bg-${backgroundPath.hashCode()}")
+                }
+            }.getOrNull()
+        }
+    }
+    Box(modifier.background(paper)) {
+        val image = photo
+        if (image != null && image.exists()) {
+            coil.compose.AsyncImage(
+                model = image,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            )
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(paper.copy(alpha = if (dark) 0.78f else 0.74f)),
+            )
+        }
+        content()
     }
 }
 

@@ -19,6 +19,7 @@ class BackupService(
     private val files: AttachmentStore,
     private val dbRestore: suspend (RestoreTxnEntity) -> Unit,
     private val dbRestoreGet: suspend (String) -> RestoreTxnEntity?,
+    private val inTransaction: suspend (suspend () -> RestoreResult) -> RestoreResult = { it() },
 ) {
     suspend fun createBackup(password: CharArray, dest: File): File {
         val notes = repo.allNotes()
@@ -62,8 +63,20 @@ class BackupService(
         if (signature.exists() && signature.length() > 0) {
             fileMap["signature/custom.png"] = signature.readBytes()
         }
+        val backupNotes = notes.map { note ->
+            val path = note.backgroundPath
+            if (path.isNullOrBlank()) {
+                note.toBackup()
+            } else {
+                val file = File(path)
+                if (!file.exists()) error("笔记背景缺失，备份已停止：${note.uuid}")
+                val entry = "note-bg/${note.uuid}"
+                fileMap[entry] = file.readBytes()
+                note.toBackup().copy(backgroundPath = entry)
+            }
+        }
         val payload = BackupPayload(
-            notes = notes.map { it.toBackup() },
+            notes = backupNotes,
             notebooks = notebooks.map { it.toBackup() },
             attachments = backupAttachments,
             reminders = reminders.map { it.toBackup() },
@@ -111,112 +124,130 @@ class BackupService(
         restoreId: String = UUID.randomUUID().toString(),
         notebookPasswords: Map<String, CharArray> = emptyMap(),
         defaultChoice: ConflictChoice = ConflictChoice.KEEP_LOCAL,
+        preserveExistingAuxiliary: Boolean = false,
     ): RestoreResult {
         val existing = dbRestoreGet(restoreId)
         if (existing?.state == "COMMITTED") return RestoreResult()
         val (payload, fileMap) = BackupCodec.decode(password, blob)
         preflight(payload, fileMap)
         val preferBackup = defaultChoice == ConflictChoice.OVERWRITE
-        payload.notebooks.forEach { remote ->
-            val local = repo.getNotebook(remote.uuid)
-            if (!preferBackup && local != null && local.updatedAt > remote.updatedAt) return@forEach
-            if (local != null && local.encrypted && remote.encrypted) {
-                val localWrapped = local.wrappedDek?.let { Base64.getEncoder().encodeToString(it) }
-                if (localWrapped != remote.wrappedDekB64) return@forEach
+        return inTransaction {
+            payload.notebooks.forEach { remote ->
+                val local = repo.getNotebook(remote.uuid)
+                if (preserveExistingAuxiliary && local != null) return@forEach
+                if (!preferBackup && local != null && local.updatedAt > remote.updatedAt) return@forEach
+                if (local != null && local.encrypted && remote.encrypted) {
+                    val localWrapped = local.wrappedDek?.let { Base64.getEncoder().encodeToString(it) }
+                    if (localWrapped != remote.wrappedDekB64) return@forEach
+                }
+                repo.upsertNotebookEntity(remote.toEntity())
             }
-            repo.upsertNotebookEntity(remote.toEntity())
-        }
-        val localNotes = repo.allNotes().associateBy { it.uuid }
-        val copyIds = mutableMapOf<String, String>()
-        val skippedNotes = mutableSetOf<String>()
-        var skippedEncrypted = 0
-        var skippedTrashedBackup = 0
-        payload.notes.forEach { remote ->
-            val local = localNotes[remote.uuid]
-            val choice = choiceFor(remote.uuid, local != null, choices, defaultChoice)
-            when {
-                local == null -> {
-                    if (!encryptedNoteReadable(remote, payload)) {
-                        skippedNotes += remote.uuid
-                        skippedEncrypted++
-                        return@forEach
+            val localNotes = repo.allNotes().associateBy { it.uuid }
+            val copyIds = mutableMapOf<String, String>()
+            val skippedNotes = mutableSetOf<String>()
+            var skippedEncrypted = 0
+            var skippedTrashedBackup = 0
+            payload.notes.forEach { remote ->
+                val local = localNotes[remote.uuid]
+                val choice = choiceFor(remote.uuid, local != null, choices, defaultChoice)
+                when {
+                    local == null -> {
+                        if (!encryptedNoteReadable(remote, payload)) {
+                            skippedNotes += remote.uuid
+                            skippedEncrypted++
+                            return@forEach
+                        }
+                        repo.upsertNoteEntity(remote.toEntity().copy(backgroundPath = restoreNoteBackground(remote, fileMap)))
                     }
-                    repo.upsertNoteEntity(remote.toEntity())
-                }
-                remote.deletedAt != null && local.deletedAt == null -> {
-                    skippedNotes += remote.uuid
-                    skippedTrashedBackup++
-                }
-                choice == ConflictChoice.KEEP_LOCAL -> Unit
-                choice == ConflictChoice.IMPORT_COPY -> copyIds[remote.uuid] = importCopy(remote, payload, fileMap, notebookPasswords)
-                else -> {
-                    if (!encryptedNoteReadable(remote, payload)) {
+                    remote.deletedAt != null && local.deletedAt == null -> {
                         skippedNotes += remote.uuid
-                        skippedEncrypted++
-                        return@forEach
+                        skippedTrashedBackup++
                     }
-                    repo.upsertNoteEntity(remote.toEntity())
-                }
-            }
-        }
-        payload.attachments.forEach { att ->
-            val localNote = localNotes[att.noteUuid]
-            val choice = choiceFor(att.noteUuid, localNote != null, choices, defaultChoice)
-            if (choice == ConflictChoice.KEEP_LOCAL || choice == ConflictChoice.IMPORT_COPY || att.noteUuid in skippedNotes) return@forEach
-            val bytes = fileMap[att.zipEntry] ?: error("备份缺少附件：${att.relativePath}")
-            require(files.isSafeRelativePath(att.relativePath)) { "备份附件路径无效" }
-            files.fileFor(att.relativePath).apply { parentFile?.mkdirs() }.writeBytes(bytes)
-            repo.upsertAttachmentEntity(att.toEntity())
-        }
-        payload.notes.forEach { remote ->
-            val local = localNotes[remote.uuid] ?: return@forEach
-            val choice = choiceFor(remote.uuid, localExists = true, choices, defaultChoice)
-            if (choice != ConflictChoice.OVERWRITE || remote.uuid in skippedNotes) return@forEach
-            val keep = payload.attachments.filter { it.noteUuid == remote.uuid }.map { it.uuid }.toSet()
-            repo.pruneUnusedAttachments(remote.uuid, keep)
-        }
-        payload.reminders.forEach { remote ->
-            val noteId = remote.noteUuid
-            if (noteId == null) {
-                val daily = repo.dailyReminder()
-                if (!preferBackup && daily != null && daily.updatedAt > remote.updatedAt) return@forEach
-                if (daily != null && daily.uuid != remote.uuid) repo.deleteReminder(daily.uuid)
-                repo.upsertReminder(remote.toEntity())
-                return@forEach
-            }
-            val localNote = localNotes[noteId]
-            if (noteId in skippedNotes) return@forEach
-            val choice = choiceFor(noteId, localNote != null, choices, defaultChoice)
-            when (choice) {
-                ConflictChoice.KEEP_LOCAL -> Unit
-                ConflictChoice.IMPORT_COPY -> {
-                    val copyId = copyIds[noteId] ?: return@forEach
-                    repo.upsertReminder(
-                        remote.toEntity().copy(
-                            uuid = UUID.randomUUID().toString(),
-                            noteUuid = copyId,
-                            requestCode = app.superbook.notes.domain.ReminderMath.requestCodeForNote(copyId),
+                    choice == ConflictChoice.KEEP_LOCAL -> Unit
+                    choice == ConflictChoice.IMPORT_COPY -> copyIds[remote.uuid] = importCopy(remote, payload, fileMap, notebookPasswords)
+                    else -> {
+                        if (!encryptedNoteReadable(remote, payload)) {
+                            skippedNotes += remote.uuid
+                            skippedEncrypted++
+                            return@forEach
+                        }
+                        repo.upsertNoteEntity(
+                            remote.toEntity().copy(backgroundPath = restoreNoteBackground(remote, fileMap, local.backgroundPath)),
                         )
-                    )
-                }
-                ConflictChoice.OVERWRITE -> {
-                    val existingReminder = repo.reminderFor(noteId)
-                    if (existingReminder != null && existingReminder.uuid != remote.uuid) repo.deleteReminder(existingReminder.uuid)
-                    repo.upsertReminder(remote.toEntity())
+                    }
                 }
             }
+            val occupiedPaths = repo.allAttachments().associate { it.relativePath to it }.toMutableMap()
+            payload.attachments.forEach { att ->
+                val localNote = localNotes[att.noteUuid]
+                val choice = choiceFor(att.noteUuid, localNote != null, choices, defaultChoice)
+                if (choice == ConflictChoice.KEEP_LOCAL || choice == ConflictChoice.IMPORT_COPY || att.noteUuid in skippedNotes) return@forEach
+                val bytes = fileMap[att.zipEntry] ?: error("备份缺少附件：${att.relativePath}")
+                require(files.isSafeRelativePath(att.relativePath)) { "备份附件路径无效" }
+                val path = restoreAttachmentPath(att, occupiedPaths)
+                files.fileFor(path).apply { parentFile?.mkdirs() }.writeBytes(bytes)
+                val entity = att.toEntity().copy(relativePath = path)
+                repo.upsertAttachmentEntity(entity)
+                occupiedPaths[path] = entity
+            }
+            payload.notes.forEach { remote ->
+                val local = localNotes[remote.uuid]
+                val choice = choiceFor(remote.uuid, local != null, choices, defaultChoice)
+                if (remote.uuid in skippedNotes) return@forEach
+                if (local != null && choice != ConflictChoice.OVERWRITE) return@forEach
+                if (local == null && choice != ConflictChoice.OVERWRITE) return@forEach
+                val keep = payload.attachments.filter { it.noteUuid == remote.uuid }.map { it.uuid }.toSet()
+                repo.pruneUnusedAttachments(remote.uuid, keep)
+            }
+            payload.reminders.forEach { remote ->
+                val noteId = remote.noteUuid
+                if (noteId == null) {
+                    val daily = repo.dailyReminder()
+                    if (preserveExistingAuxiliary && daily != null) return@forEach
+                    if (!preferBackup && daily != null && daily.updatedAt > remote.updatedAt) return@forEach
+                    if (daily != null && daily.uuid != remote.uuid) repo.deleteReminder(daily.uuid)
+                    repo.upsertReminder(remote.toEntity())
+                    return@forEach
+                }
+                val localNote = localNotes[noteId]
+                if (noteId in skippedNotes) return@forEach
+                val choice = choiceFor(noteId, localNote != null, choices, defaultChoice)
+                when (choice) {
+                    ConflictChoice.KEEP_LOCAL -> Unit
+                    ConflictChoice.IMPORT_COPY -> {
+                        val copyId = copyIds[noteId] ?: return@forEach
+                        repo.upsertReminder(
+                            remote.toEntity().copy(
+                                uuid = UUID.randomUUID().toString(),
+                                noteUuid = copyId,
+                                requestCode = app.superbook.notes.domain.ReminderMath.requestCodeForNote(copyId),
+                            )
+                        )
+                    }
+                    ConflictChoice.OVERWRITE -> {
+                        val existingReminder = repo.reminderFor(noteId)
+                        if (existingReminder != null && existingReminder.uuid != remote.uuid) repo.deleteReminder(existingReminder.uuid)
+                        repo.upsertReminder(remote.toEntity())
+                    }
+                }
+            }
+            payload.countdowns.forEach { remote ->
+                val local = repo.getCountdown(remote.uuid)
+                if (preserveExistingAuxiliary && local != null) return@forEach
+                if (!preferBackup && local != null && local.updatedAt > remote.updatedAt) return@forEach
+                val restored = remote.toEntity().copy(backgroundPath = restoreCountdownBackground(remote, fileMap))
+                repo.upsertCountdown(restored)
+            }
+            fileMap["signature/custom.png"]?.let { bytes ->
+                val signature = File(files.signatures, "custom.png")
+                if (preferBackup || !signature.exists() || signature.length() == 0L) {
+                    signature.writeBytes(bytes)
+                }
+            }
+            dbRestore(RestoreTxnEntity(restoreId, "COMMITTED", System.currentTimeMillis()))
+            repo.notifyDataChanged()
+            RestoreResult(skippedEncrypted, skippedTrashedBackup)
         }
-        payload.countdowns.forEach { remote ->
-            val local = repo.getCountdown(remote.uuid)
-            if (!preferBackup && local != null && local.updatedAt > remote.updatedAt) return@forEach
-            val restored = remote.toEntity().copy(backgroundPath = restoreCountdownBackground(remote, fileMap))
-            repo.upsertCountdown(restored)
-        }
-        fileMap["signature/custom.png"]?.let { bytes ->
-            File(files.signatures, "custom.png").writeBytes(bytes)
-        }
-        dbRestore(RestoreTxnEntity(restoreId, "COMMITTED", System.currentTimeMillis()))
-        return RestoreResult(skippedEncrypted, skippedTrashedBackup)
     }
 
     private fun choiceFor(
@@ -239,6 +270,12 @@ class BackupService(
             val key = remote.backgroundPath ?: return@forEach
             if (key.startsWith("countdown/") && fileMap[key] == null && fileMap["countdown/${remote.uuid}.jpg"] == null) {
                 error("备份缺少倒数日背景：${remote.title}")
+            }
+        }
+        payload.notes.forEach { remote ->
+            val key = remote.backgroundPath ?: return@forEach
+            if (key.startsWith("note-bg/") && fileMap[key] == null && fileMap["note-bg/${remote.uuid}"] == null) {
+                error("备份缺少笔记背景")
             }
         }
     }
@@ -268,6 +305,7 @@ class BackupService(
                     uuid = copyId,
                     title = remote.title + "（导入）",
                     bodyJson = rewriteAttachmentIds(remote.bodyJson, idMap),
+                    backgroundPath = copyNoteBackground(remote, copyId, fileMap, encrypted = false),
                 )
             )
             return copyId
@@ -285,8 +323,72 @@ class BackupService(
         val title = Base64.getEncoder().encodeToString(
             CryptoEngine.encrypt("$plainTitle（导入）".encodeToByteArray(), key)
         )
-        repo.upsertNoteEntity(remote.toEntity().copy(uuid = copyId, title = title, bodyJson = body))
+        repo.upsertNoteEntity(
+            remote.toEntity().copy(
+                uuid = copyId,
+                title = title,
+                bodyJson = body,
+                backgroundPath = copyNoteBackground(remote, copyId, fileMap, encrypted = true, key = key),
+            )
+        )
         return copyId
+    }
+
+    private fun restoreNoteBackground(
+        remote: BackupNote,
+        fileMap: Map<String, ByteArray>,
+        previousPath: String? = null,
+    ): String? {
+        val key = remote.backgroundPath
+        val bytes = when {
+            key.isNullOrBlank() -> null
+            else -> fileMap[key] ?: fileMap["note-bg/${remote.uuid}"]
+        }
+        if (bytes != null) {
+            previousPath?.let { files.deleteNoteBackground(remote.uuid, it) }
+            val dest = files.noteBackgroundFile(remote.uuid, remote.encrypted)
+            dest.writeBytes(bytes)
+            return dest.absolutePath
+        }
+        if (key.isNullOrBlank()) {
+            previousPath?.let { files.deleteNoteBackground(remote.uuid, it) }
+            return null
+        }
+        return key.takeIf { File(it).exists() } ?: previousPath
+    }
+
+    private fun copyNoteBackground(
+        remote: BackupNote,
+        copyId: String,
+        fileMap: Map<String, ByteArray>,
+        encrypted: Boolean,
+        key: SecretKey? = null,
+    ): String? {
+        val entry = remote.backgroundPath ?: return null
+        val bytes = fileMap[entry] ?: fileMap["note-bg/${remote.uuid}"] ?: return null
+        val plain = if (remote.encrypted) {
+            CryptoEngine.decrypt(bytes, key ?: error("导入加密笔记的副本需要先解锁笔记本，或填写笔记本密码"))
+        } else {
+            bytes
+        }
+        return files.writeNoteBackground(copyId, plain, if (encrypted) key else null)
+    }
+
+    private fun restoreAttachmentPath(
+        att: BackupAttachment,
+        occupied: Map<String, AttachmentEntity>,
+    ): String {
+        val prefix = "${att.noteUuid}/"
+        val preferred = if (att.relativePath.startsWith(prefix) && files.isSafeRelativePath(att.relativePath)) {
+            att.relativePath
+        } else {
+            val name = att.relativePath.substringAfterLast('/').ifBlank { att.uuid }
+            "$prefix${att.uuid}-$name"
+        }
+        val owner = occupied[preferred]
+        if (owner == null || owner.uuid == att.uuid || owner.noteUuid == att.noteUuid) return preferred
+        val name = preferred.substringAfterLast('/')
+        return "$prefix${att.uuid}-$name"
     }
 
     private fun restoreCountdownBackground(remote: BackupCountdown, fileMap: Map<String, ByteArray>): String? {
@@ -342,7 +444,7 @@ internal fun rewriteAttachmentIds(body: String, idMap: Map<String, String>): Str
     return out
 }
 
-private fun NoteEntity.toBackup() = BackupNote(uuid, title, bodyJson, notebookUuid, createdAt, updatedAt, pinnedAt, deletedAt, paperId, charCount, attachmentCount, encrypted, revision, deviceId)
+private fun NoteEntity.toBackup() = BackupNote(uuid, title, bodyJson, notebookUuid, createdAt, updatedAt, pinnedAt, deletedAt, paperId, charCount, attachmentCount, encrypted, revision, deviceId, backgroundPath)
 private fun NotebookEntity.toBackup() = BackupNotebook(
     uuid, name, sortOrder, createdAt, updatedAt, deletedAt, encrypted,
     kdfSalt?.let { Base64.getEncoder().encodeToString(it) },
@@ -351,7 +453,7 @@ private fun NotebookEntity.toBackup() = BackupNotebook(
 )
 private fun ReminderEntity.toBackup() = BackupReminder(uuid, noteUuid, type, eventAt, leadTimeMinutes, repeatRule, enabled, requestCode, updatedAt)
 private fun CountdownEntity.toBackup() = BackupCountdown(uuid, title, eventAt, countDown, repeatYearly, backgroundPath, createdAt, updatedAt, pinned)
-private fun BackupNote.toEntity() = NoteEntity(uuid, title, bodyJson, notebookUuid, createdAt, updatedAt, pinnedAt, deletedAt, paperId, charCount, attachmentCount, encrypted, revision, deviceId, dirty = true)
+private fun BackupNote.toEntity() = NoteEntity(uuid, title, bodyJson, notebookUuid, createdAt, updatedAt, pinnedAt, deletedAt, paperId, charCount, attachmentCount, encrypted, revision, deviceId, dirty = true, backgroundPath = backgroundPath)
 private fun BackupNotebook.toEntity() = NotebookEntity(
     uuid, name, sortOrder, createdAt, updatedAt, deletedAt, encrypted,
     kdfSaltB64?.let { Base64.getDecoder().decode(it) },

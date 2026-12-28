@@ -612,6 +612,59 @@ class StorageRoomTest {
     }
 
     @Test
+    fun keepLocalRestoreKeepsExistingSignatureAndCountdown() = runBlocking {
+        val signature = File(files.signatures, "custom.png").apply { writeBytes("local-sig".encodeToByteArray()) }
+        repo.upsertCountdown(CountdownEntity("cd-keep", "备份日子", 5_000L, true, false, null, 1L, 1L, false))
+        val backup = BackupService(repo, files, {}, { null })
+        val dest = File(files.backupDir, "keep-aux.sbk")
+        backup.createBackup("backup-pass".toCharArray(), dest)
+        signature.writeBytes("phone-sig".encodeToByteArray())
+        repo.upsertCountdown(CountdownEntity("cd-keep", "本机日子", 8_000L, true, false, null, 1L, 9L, false))
+        backup.restore(
+            "backup-pass".toCharArray(),
+            dest.readBytes(),
+            emptyMap(),
+            preserveExistingAuxiliary = true,
+        )
+        assertEquals("phone-sig", File(files.signatures, "custom.png").readText())
+        assertEquals("本机日子", repo.getCountdown("cd-keep")!!.title)
+    }
+
+    @Test
+    fun noteBackgroundSurvivesBackupAndKeepLocal() = runBlocking {
+        val note = repo.createNote(document = NoteDocument(listOf(NoteBlock.Paragraph(text = "背景"))))
+        repo.setNoteBackground(note.uuid, "photo-bg".encodeToByteArray())
+        val backup = BackupService(repo, files, {}, { null })
+        val dest = File(files.backupDir, "note-bg.sbk")
+        backup.createBackup("backup-pass".toCharArray(), dest)
+        repo.setNoteBackground(note.uuid, "local-bg".encodeToByteArray())
+        backup.restore("backup-pass".toCharArray(), dest.readBytes(), emptyMap())
+        val kept = repo.getNote(note.uuid)!!
+        assertEquals("local-bg", File(kept.backgroundPath!!).readText())
+        backup.restore(
+            "backup-pass".toCharArray(),
+            dest.readBytes(),
+            mapOf(note.uuid to ConflictChoice.OVERWRITE),
+        )
+        val overwritten = repo.getNote(note.uuid)!!
+        assertEquals("photo-bg", File(overwritten.backgroundPath!!).readText())
+    }
+
+    @Test
+    fun restoreDoesNotWriteBackupAttachmentIntoAnotherNoteFolder() = runBlocking {
+        val kept = repo.createNote(document = NoteDocument(listOf(NoteBlock.Paragraph(text = "留下"))))
+        val keptAtt = repo.addAttachment(kept.uuid, AttachmentKind.IMAGE, "jpg", "image/jpeg", "local-secret".encodeToByteArray())
+        val incoming = repo.createNote(document = NoteDocument(listOf(NoteBlock.Paragraph(text = "外来"))))
+        val backup = BackupService(repo, files, {}, { null })
+        val dest = File(files.backupDir, "path-safe.sbk")
+        backup.createBackup("backup-pass".toCharArray(), dest)
+        repo.permanentlyDelete(incoming.uuid)
+        backup.restore("backup-pass".toCharArray(), dest.readBytes(), emptyMap())
+        assertEquals("local-secret", files.fileFor(keptAtt.relativePath).readText())
+        assertTrue(repo.getNote(incoming.uuid) != null)
+    }
+
+    @Test
     fun migrationExportDeletesTemporaryPayload() = runBlocking {
         repo.createNote(document = NoteDocument(listOf(NoteBlock.Paragraph(text = "迁移"))))
         val backup = BackupService(repo, files, {}, { null })

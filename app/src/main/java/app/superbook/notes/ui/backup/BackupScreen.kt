@@ -94,11 +94,7 @@ fun BackupScreen(container: AppContainer, onBack: () -> Unit) {
                 }
                 preview = next
                 choices = next.conflicts.associate { conflict ->
-                    conflict.uuid to if (conflict.backupUpdatedAt > conflict.localUpdatedAt) {
-                        ConflictChoice.OVERWRITE
-                    } else {
-                        ConflictChoice.KEEP_LOCAL
-                    }
+                    conflict.uuid to ConflictChoice.KEEP_LOCAL
                 }
                 status = "已读取备份。冲突的笔记可以逐条选择。"
             }.onFailure { status = it.message ?: "无法读取备份" }
@@ -217,6 +213,7 @@ fun BackupScreen(container: AppContainer, onBack: () -> Unit) {
                                 )
                             }
                             container.scheduler.rescheduleAll()
+                            container.refreshWidgets()
                             val signature = File(container.files.signatures, "custom.png")
                             if (signature.exists()) container.settings.setSignaturePath(signature.absolutePath)
                             status = done + result.summarySuffix()

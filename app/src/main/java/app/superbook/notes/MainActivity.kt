@@ -86,7 +86,13 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        (application as SuperbookApp).lastBackgroundAt = System.currentTimeMillis()
+        val app = application as SuperbookApp
+        app.lastBackgroundAt = System.currentTimeMillis()
+        if (app.lockEnabledCached && app.lockTimeoutMinutesCached <= 0) {
+            app.container.session.lockApp()
+            app.container.files.clearSensitiveCache()
+            app.container.refreshWidgets()
+        }
         super.onStop()
     }
 }
