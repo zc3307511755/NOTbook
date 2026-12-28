@@ -1,13 +1,17 @@
 package app.superbook.notes.reminder
 
+import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import app.superbook.notes.MainActivity
 import app.superbook.notes.R
 import app.superbook.notes.SuperbookApp
@@ -54,7 +58,9 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
     }
 
     private suspend fun show(context: Context, app: SuperbookApp, noteUuid: String?, type: String) {
+        if (!notificationsAllowed(context)) return
         ensureChannel(context)
+        if (!notificationsAllowed(context)) return
         val title: String
         val text: String
         val open = Intent(context, MainActivity::class.java).apply {
@@ -99,6 +105,21 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
 
     companion object {
         const val CHANNEL = "reminders"
+
+        fun notificationsAllowed(context: Context): Boolean {
+            if (Build.VERSION.SDK_INT >= 33) {
+                val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+                    PackageManager.PERMISSION_GRANTED
+                if (!granted) return false
+            }
+            if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                val channel = nm.getNotificationChannel(CHANNEL)
+                if (channel != null && channel.importance == NotificationManager.IMPORTANCE_NONE) return false
+            }
+            return true
+        }
 
         fun ensureChannel(context: Context) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

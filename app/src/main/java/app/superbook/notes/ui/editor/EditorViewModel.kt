@@ -259,9 +259,11 @@ class EditorViewModel(
     }
 
     fun pin(pinned: Boolean) {
+        if (_state.value.locked || _state.value.missing) return
         saveScope.launch {
             flush()
-            container.repo.pin(noteId, pinned)
+            runCatching { container.repo.pin(noteId, pinned) }
+                .onFailure { _state.value = _state.value.copy(message = it.message) }
             val note = container.repo.getNote(noteId)
             _state.value = _state.value.copy(note = note ?: _state.value.note)
         }
