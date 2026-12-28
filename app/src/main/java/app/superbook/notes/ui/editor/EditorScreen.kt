@@ -150,10 +150,12 @@ fun EditorScreen(
             return
         }
         scope.launch {
-            val bytes = withContext(Dispatchers.IO) {
-                context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-            }
-            if (bytes != null) cropBytes = bytes
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    container.files.readUriCapped(uri, Limits.MAX_IMAGE_BYTES)
+                }
+            }.onSuccess { cropBytes = it }
+                .onFailure { vm.showMessage(it.message ?: "无法读取图片") }
         }
     }
 
@@ -169,8 +171,14 @@ fun EditorScreen(
     }
     val ocrPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
-            context.contentResolver.openInputStream(uri)?.use { stream ->
-                decodeBitmap(stream.readBytes())?.let { vm.scanBitmap(it) }
+            scope.launch {
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        decodeBitmap(container.files.readUriCapped(uri, Limits.MAX_IMAGE_BYTES))
+                    }
+                }.onSuccess { bitmap ->
+                    if (bitmap != null) vm.scanBitmap(bitmap) else vm.showMessage("无法识别这张图片")
+                }.onFailure { vm.showMessage(it.message ?: "无法读取图片") }
             }
         }
     }

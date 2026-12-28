@@ -175,8 +175,16 @@ private fun CountdownEditor(container: AppContainer, existing: CountdownEntity?,
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) {
             val file = File(container.files.countdownBg, "${UUID.randomUUID()}.jpg")
-            context.contentResolver.openInputStream(uri)?.use { input -> file.outputStream().use { input.copyTo(it) } }
-            bg = file.absolutePath
+            scope.launch {
+                runCatching {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        container.files.readUriCapped(uri, app.superbook.notes.domain.Limits.MAX_IMAGE_BYTES)
+                    }
+                }.onSuccess { bytes ->
+                    file.writeBytes(bytes)
+                    bg = file.absolutePath
+                }
+            }
         }
     }
     AlertDialog(

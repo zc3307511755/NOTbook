@@ -66,6 +66,13 @@ class AttachmentStore(private val context: Context) {
         }
     }
 
+    fun readUriCapped(uri: Uri, maxBytes: Long): ByteArray {
+        context.contentResolver.openInputStream(uri).use { input ->
+            requireNotNull(input) { "无法读取文件" }
+            return readCapped(input, maxBytes)
+        }
+    }
+
     fun importUri(noteUuid: String, attachmentId: String, ext: String, uri: Uri, encryptKey: SecretKey?): Pair<String, Long> {
         context.contentResolver.openInputStream(uri).use { input ->
             requireNotNull(input) { "无法读取附件" }

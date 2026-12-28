@@ -378,6 +378,11 @@ class NotesRepository(
     suspend fun removeNotebookEncryption(uuid: String, password: CharArray): Boolean {
         if (!unlockNotebook(uuid, password)) return false
         val key = session.notebookKey(uuid) ?: return false
+        db.notes().all().filter { it.notebookUuid == uuid }.forEach { note ->
+            db.attachments().forNote(note.uuid).forEach { att ->
+                if (!files.fileFor(att.relativePath).exists()) error("附件缺失，无法解除加密：${att.relativePath}")
+            }
+        }
         val decoded = db.notes().all().filter { it.notebookUuid == uuid }.map { note ->
             val doc = if (!note.encrypted) {
                 NoteDocument.parse(note.bodyJson)
