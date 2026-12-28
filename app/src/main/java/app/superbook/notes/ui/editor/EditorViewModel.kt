@@ -251,6 +251,16 @@ class EditorViewModel(
         container.trashNote(noteId)
     }
 
+    suspend fun discardIfEmpty() {
+        flush()
+        val current = _state.value
+        if (current.locked || current.missing || current.note == null) return
+        if (current.document.charCount() > 0 || current.document.attachmentCount() > 0) return
+        if (current.note.pinnedAt != null) return
+        if (container.repo.reminderFor(noteId) != null) return
+        container.repo.permanentlyDelete(noteId)
+    }
+
     fun saveReminder(eventAt: Long, lead: Int, repeat: String) {
         viewModelScope.launch {
             val reminder = app.superbook.notes.data.db.ReminderEntity(

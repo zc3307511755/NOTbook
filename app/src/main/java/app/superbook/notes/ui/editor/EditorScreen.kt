@@ -124,7 +124,7 @@ fun EditorScreen(
         if (leaving) return
         leaving = true
         scope.launch {
-            vm.flush()
+            vm.discardIfEmpty()
             onBack()
         }
     }
