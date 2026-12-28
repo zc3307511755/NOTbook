@@ -173,6 +173,18 @@ class StorageRoomTest {
     }
 
     @Test
+    fun restoreWithoutChoiceKeepsLocalNote() = runBlocking {
+        val note = repo.createNote(document = NoteDocument(listOf(NoteBlock.Paragraph(text = "备份里的"))))
+        val backup = BackupService(repo, files, {}, { null })
+        val dest = File(files.backupDir, "keep-local.sbk")
+        backup.createBackup("backup-pass".toCharArray(), dest)
+        repo.saveNote(note.uuid, NoteDocument(listOf(NoteBlock.Paragraph(text = "本地后来改的"))), null, "sand")
+        backup.restore("backup-pass".toCharArray(), dest.readBytes(), emptyMap())
+        val text = repo.decodeDocument(repo.getNote(note.uuid)!!).plainText()
+        assertEquals("本地后来改的", text)
+    }
+
+    @Test
     fun trashKeepsReminderUntilPermanentDelete() = runBlocking {
         val note = repo.createNote(document = NoteDocument(listOf(NoteBlock.Paragraph(text = "记得买菜"))))
         val reminder = ReminderEntity(

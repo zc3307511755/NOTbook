@@ -51,6 +51,12 @@ class ReminderScheduler(
                 reminder.leadTimeMinutes,
             )
         }
+        if (reminder.type != ReminderTypes.DAILY_WRITE &&
+            ReminderMath.oneShotExpired(reminder.eventAt, reminder.leadTimeMinutes, reminder.repeatRule, System.currentTimeMillis())
+        ) {
+            cancel(reminder.requestCode)
+            return
+        }
         val intent = Intent(context, ReminderAlarmReceiver::class.java).apply {
             action = ACTION_FIRE
             putExtra(EXTRA_REMINDER_ID, reminder.uuid)

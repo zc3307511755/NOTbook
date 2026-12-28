@@ -1,6 +1,7 @@
 package app.superbook.notes.ui.countdown
 
 import android.net.Uri
+import androidx.compose.foundation.clickable
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -62,7 +63,9 @@ import kotlin.math.abs
 fun CountdownScreen(container: AppContainer, focusId: String? = null) {
     val items by container.repo.countdowns().collectAsState(initial = emptyList())
     val listState = rememberLazyListState()
-    var editing by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<CountdownEntity?>(null) }
+    var creating by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf<CountdownEntity?>(null) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(focusId, items) {
         val index = items.indexOfFirst { it.uuid == focusId }
@@ -82,21 +85,47 @@ fun CountdownScreen(container: AppContainer, focusId: String? = null) {
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 items(items, key = { it.uuid }) { item ->
-                    CountdownCard(item, focused = item.uuid == focusId) {
-                        scope.launch { container.repo.deleteCountdown(item.uuid) }
-                    }
+                    CountdownCard(
+                        item,
+                        focused = item.uuid == focusId,
+                        onEdit = { editing = item },
+                        onDelete = { confirmDelete = item },
+                    )
                 }
             }
         }
-        Button(onClick = { editing = true }, modifier = Modifier.padding(16.dp).fillMaxWidth()) { Text("添加日子") }
+        Button(onClick = { creating = true }, modifier = Modifier.padding(16.dp).fillMaxWidth()) { Text("添加日子") }
     }
-    if (editing) {
-        CountdownEditor(container, onDismiss = { editing = false })
+    if (creating || editing != null) {
+        CountdownEditor(container, existing = editing, onDismiss = {
+            creating = false
+            editing = null
+        })
+    }
+    val pendingDelete = confirmDelete
+    if (pendingDelete != null) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = null },
+            title = { Text("删除倒数日") },
+            text = { Text("「${pendingDelete.title}」会从列表和小组件里去掉。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = null
+                    scope.launch { container.repo.deleteCountdown(pendingDelete.uuid) }
+                }) { Text("删除") }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("取消") } },
+        )
     }
 }
 
 @Composable
-private fun CountdownCard(item: CountdownEntity, focused: Boolean, onDelete: () -> Unit) {
+private fun CountdownCard(
+    item: CountdownEntity,
+    focused: Boolean,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+) {
     val days = CountdownMath.daysBetween(item.eventAt, System.currentTimeMillis(), item.countDown, item.repeatYearly)
     Card(
         Modifier.fillMaxWidth(),
@@ -110,7 +139,7 @@ private fun CountdownCard(item: CountdownEntity, focused: Boolean, onDelete: () 
             if (item.backgroundPath != null) {
                 AsyncImage(model = File(item.backgroundPath), contentDescription = null, modifier = Modifier.fillMaxWidth().height(140.dp), contentScale = ContentScale.Crop)
             }
-            Column(Modifier.padding(16.dp)) {
+            Column(Modifier.padding(16.dp).clickable(onClick = onEdit)) {
                 Text(item.title, style = MaterialTheme.typography.titleMedium)
                 Text(
                     abs(days).toString() + if (item.countDown) " 天后" else " 天了",
@@ -126,13 +155,15 @@ private fun CountdownCard(item: CountdownEntity, focused: Boolean, onDelete: () 
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CountdownEditor(container: AppContainer, onDismiss: () -> Unit) {
-    var title by remember { mutableStateOf("") }
-    var countDown by remember { mutableStateOf(true) }
-    var yearly by remember { mutableStateOf(false) }
-    var bg by remember { mutableStateOf<String?>(null) }
+private fun CountdownEditor(container: AppContainer, existing: CountdownEntity?, onDismiss: () -> Unit) {
+    var title by remember { mutableStateOf(existing?.title.orEmpty()) }
+    var countDown by remember { mutableStateOf(existing?.countDown ?: true) }
+    var yearly by remember { mutableStateOf(existing?.repeatYearly ?: false) }
+    var bg by remember { mutableStateOf(existing?.backgroundPath) }
     var eventAt by remember {
-        mutableLongStateOf(Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, 7) }.timeInMillis)
+        mutableLongStateOf(
+            existing?.eventAt ?: Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, 7) }.timeInMillis,
+        )
     }
     var showDate by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -146,7 +177,7 @@ private fun CountdownEditor(container: AppContainer, onDismiss: () -> Unit) {
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("新的日子") },
+        title = { Text(if (existing == null) "新的日子" else "编辑日子") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(title, { title = it }, label = { Text("名称") })
@@ -169,15 +200,15 @@ private fun CountdownEditor(container: AppContainer, onDismiss: () -> Unit) {
                 scope.launch {
                     container.repo.upsertCountdown(
                         CountdownEntity(
-                            uuid = UUID.randomUUID().toString(),
+                            uuid = existing?.uuid ?: UUID.randomUUID().toString(),
                             title = title.ifBlank { "未命名日子" },
                             eventAt = eventAt,
                             countDown = countDown,
                             repeatYearly = yearly,
                             backgroundPath = bg,
-                            createdAt = System.currentTimeMillis(),
+                            createdAt = existing?.createdAt ?: System.currentTimeMillis(),
                             updatedAt = System.currentTimeMillis(),
-                            pinned = false,
+                            pinned = existing?.pinned ?: false,
                         )
                     )
                     onDismiss()

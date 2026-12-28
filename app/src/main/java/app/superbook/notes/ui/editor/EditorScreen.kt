@@ -251,6 +251,7 @@ fun EditorScreen(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(8.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                FilterChip(selected = false, onClick = { vm.addParagraph() }, label = { Text("段落") })
                 FilterChip(selected = false, onClick = { vm.addTodo() }, label = { Text("待办") }, leadingIcon = { Icon(Icons.Outlined.CheckBox, null) })
                 FilterChip(selected = false, onClick = { vm.addBullet() }, label = { Text("列表") })
                 FilterChip(selected = false, onClick = { vm.indentFirstLine() }, label = { Text("首行缩进") })

@@ -7,6 +7,11 @@ object ReminderMath {
     fun fireAt(eventAt: Long, leadTimeMinutes: Int): Long =
         eventAt - leadTimeMinutes * 60_000L
 
+    fun oneShotExpired(eventAt: Long, leadTimeMinutes: Int, repeatRule: String, now: Long): Boolean {
+        if (repeatRule != RepeatRules.NONE) return false
+        return fireAt(eventAt, leadTimeMinutes) <= now
+    }
+
     fun nextEventAt(eventAt: Long, repeatRule: String, now: Long = System.currentTimeMillis()): Long {
         if (repeatRule == RepeatRules.NONE) return eventAt
         var next = eventAt

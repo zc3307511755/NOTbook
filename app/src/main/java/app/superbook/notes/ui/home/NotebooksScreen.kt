@@ -137,6 +137,8 @@ fun NotebookNotesScreen(
     val scope = rememberCoroutineScope()
     var encryptDialog by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
+    var rename by remember { mutableStateOf("") }
     var encryptError by remember { mutableStateOf<String?>(null) }
     var password by remember { mutableStateOf("") }
 
@@ -146,6 +148,10 @@ fun NotebookNotesScreen(
                 title = { Text(notebook?.name ?: "笔记本") },
                 navigationIcon = { TextButton(onClick = onBack) { Text("返回") } },
                 actions = {
+                    TextButton(onClick = {
+                        rename = notebook?.name.orEmpty()
+                        renaming = true
+                    }) { Text("重命名") }
                     TextButton(onClick = { encryptError = null; encryptDialog = true }) { Text(if (notebook?.encrypted == true) "加密设置" else "加密") }
                     TextButton(onClick = { confirmDelete = true }) { Text("删除") }
                 },
@@ -197,6 +203,22 @@ fun NotebookNotesScreen(
                 }) { Text("确定") }
             },
             dismissButton = { TextButton(onClick = { encryptDialog = false }) { Text("取消") } },
+        )
+    }
+    if (renaming) {
+        AlertDialog(
+            onDismissRequest = { renaming = false },
+            title = { Text("重命名笔记本") },
+            text = { OutlinedTextField(value = rename, onValueChange = { rename = it }, label = { Text("名称") }) },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        container.repo.renameNotebook(notebookId, rename)
+                        renaming = false
+                    }
+                }) { Text("保存") }
+            },
+            dismissButton = { TextButton(onClick = { renaming = false }) { Text("取消") } },
         )
     }
     if (confirmDelete) {

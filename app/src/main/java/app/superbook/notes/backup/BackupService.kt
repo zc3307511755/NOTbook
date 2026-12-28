@@ -97,7 +97,7 @@ class BackupService(
         val localNotes = repo.allNotes().associateBy { it.uuid }
         payload.notes.forEach { remote ->
             val local = localNotes[remote.uuid]
-            val choice = choices[remote.uuid] ?: ConflictChoice.OVERWRITE
+            val choice = choices[remote.uuid] ?: if (local == null) ConflictChoice.OVERWRITE else ConflictChoice.KEEP_LOCAL
             when {
                 local == null -> repo.upsertNoteEntity(remote.toEntity())
                 choice == ConflictChoice.KEEP_LOCAL -> Unit
