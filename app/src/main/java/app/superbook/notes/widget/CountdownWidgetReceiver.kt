@@ -18,7 +18,18 @@ class CountdownWidgetReceiver : AppWidgetProvider() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val app = context.applicationContext as SuperbookApp
-                val item = app.container.repo.allCountdowns().minByOrNull { kotlin.math.abs(it.eventAt - System.currentTimeMillis()) }
+                val now = System.currentTimeMillis()
+                val all = app.container.repo.allCountdowns()
+                fun nextAt(item: app.superbook.notes.data.db.CountdownEntity): Long {
+                    return if (item.repeatYearly) {
+                        CountdownMath.nextYearly(item.eventAt, now, item.countDown)
+                    } else {
+                        item.eventAt
+                    }
+                }
+                val today = CountdownMath.startOfDay(now)
+                val item = all.filter { nextAt(it) >= today }.minByOrNull { nextAt(it) }
+                    ?: all.maxByOrNull { nextAt(it) }
                 appWidgetIds.forEach { id ->
                     val views = RemoteViews(context.packageName, R.layout.widget_countdown)
                     if (item == null) {
@@ -31,7 +42,11 @@ class CountdownWidgetReceiver : AppWidgetProvider() {
                         views.setTextViewText(R.id.widget_countdown_days, abs(days).toString())
                         views.setTextViewText(
                             R.id.widget_countdown_sub,
-                            if (item.countDown) "天后" else "天了",
+                            when {
+                                item.countDown && days < 0 -> "天前"
+                                item.countDown -> "天后"
+                                else -> "天了"
+                            },
                         )
                     }
                     views.setOnClickPendingIntent(R.id.widget_countdown_root, openCountdown(context, item?.uuid))

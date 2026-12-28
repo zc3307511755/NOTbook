@@ -69,6 +69,10 @@ class EditorViewModel(
             _state.value = EditorState(missing = true, message = "笔记不存在或已被删除")
             return
         }
+        if (note.deletedAt != null) {
+            _state.value = EditorState(note = note, missing = true, message = "这条笔记在回收站里，请先恢复再编辑")
+            return
+        }
         if (note.encrypted) {
             val notebookId = note.notebookUuid
             if (notebookId == null || container.session.notebookKey(notebookId) == null) {

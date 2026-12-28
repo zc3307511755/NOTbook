@@ -41,7 +41,7 @@ class ApkDownloadInstaller(private val context: Context) {
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             instanceFollowRedirects = true
             connectTimeout = 20_000
-            readTimeout = 120_000
+            readTimeout = 300_000
             requestMethod = "GET"
             setRequestProperty("Accept", "application/vnd.android.package-archive, application/octet-stream, */*")
             setRequestProperty("User-Agent", "Superbook-Android")

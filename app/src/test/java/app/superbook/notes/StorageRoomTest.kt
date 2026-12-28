@@ -174,6 +174,25 @@ class StorageRoomTest {
     }
 
     @Test
+    fun overwriteRemovesAttachmentsMissingFromBackup() = runBlocking {
+        val note = repo.createNote(document = NoteDocument(listOf(NoteBlock.Paragraph(text = "备份"))))
+        val kept = repo.addAttachment(note.uuid, AttachmentKind.IMAGE, "jpg", "image/jpeg", "keep".encodeToByteArray())
+        val backup = BackupService(repo, files, {}, { null })
+        val dest = File(files.backupDir, "overwrite-att.sbk")
+        backup.createBackup("backup-pass".toCharArray(), dest)
+        val extra = repo.addAttachment(note.uuid, AttachmentKind.IMAGE, "jpg", "image/jpeg", "extra".encodeToByteArray())
+        repo.saveNote(note.uuid, NoteDocument(listOf(NoteBlock.Paragraph(text = "本地后来加了图"))), null, "sand")
+        backup.restore(
+            "backup-pass".toCharArray(),
+            dest.readBytes(),
+            mapOf(note.uuid to ConflictChoice.OVERWRITE),
+        )
+        val ids = repo.attachmentsFor(note.uuid).map { it.uuid }
+        assertEquals(listOf(kept.uuid), ids)
+        assertTrue(!files.fileFor(extra.relativePath).exists())
+    }
+
+    @Test
     fun restoringNoteAlsoRestoresDeletedNotebook() = runBlocking {
         val notebook = repo.createNotebook("旧本")
         val note = repo.createNote(notebookUuid = notebook.uuid, document = NoteDocument(listOf(NoteBlock.Paragraph(text = "回来"))))

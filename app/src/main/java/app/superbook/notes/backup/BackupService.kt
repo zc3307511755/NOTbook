@@ -120,6 +120,13 @@ class BackupService(
             files.fileFor(att.relativePath).apply { parentFile?.mkdirs() }.writeBytes(bytes)
             repo.upsertAttachmentEntity(att.toEntity())
         }
+        payload.notes.forEach { remote ->
+            val local = localNotes[remote.uuid] ?: return@forEach
+            val choice = choices[remote.uuid] ?: ConflictChoice.KEEP_LOCAL
+            if (choice != ConflictChoice.OVERWRITE) return@forEach
+            val keep = payload.attachments.filter { it.noteUuid == remote.uuid }.map { it.uuid }.toSet()
+            repo.pruneUnusedAttachments(remote.uuid, keep)
+        }
         payload.reminders.forEach { remote ->
             val noteId = remote.noteUuid
             if (noteId == null) {
