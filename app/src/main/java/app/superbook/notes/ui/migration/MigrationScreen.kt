@@ -95,7 +95,6 @@ fun MigrationScreen(container: AppContainer, onBack: () -> Unit) {
                                     password.toCharArray(),
                                     bytes,
                                     emptyMap(),
-                                    defaultChoice = ConflictChoice.OVERWRITE,
                                 )
                                 container.scheduler.rescheduleAll()
                                 val signature = java.io.File(container.files.signatures, "custom.png")

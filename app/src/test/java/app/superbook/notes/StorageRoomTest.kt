@@ -559,17 +559,18 @@ class StorageRoomTest {
     }
 
     @Test
-    fun migrationOverwriteReplacesExistingLocalNote() = runBlocking {
+    fun migrationWithoutChoiceKeepsExistingLocalNote() = runBlocking {
         val note = repo.createNote(document = NoteDocument(listOf(NoteBlock.Paragraph(text = "旧手机"))))
         val backup = BackupService(repo, files, {}, { null })
         val dest = File(files.backupDir, "migrate.sbk")
         backup.createBackup("backup-pass".toCharArray(), dest)
         repo.saveNote(note.uuid, NoteDocument(listOf(NoteBlock.Paragraph(text = "新手机后来写的"))), null, "sand")
+        backup.restore("backup-pass".toCharArray(), dest.readBytes(), emptyMap())
+        assertEquals("新手机后来写的", repo.decodeDocument(repo.getNote(note.uuid)!!).plainText())
         backup.restore(
             "backup-pass".toCharArray(),
             dest.readBytes(),
-            emptyMap(),
-            defaultChoice = ConflictChoice.OVERWRITE,
+            mapOf(note.uuid to ConflictChoice.OVERWRITE),
         )
         assertEquals("旧手机", repo.decodeDocument(repo.getNote(note.uuid)!!).plainText())
     }
