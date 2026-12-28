@@ -33,7 +33,7 @@ fun LockScreen(onUnlock: suspend (String) -> Boolean) {
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("超级本已锁定", style = MaterialTheme.typography.headlineSmall)
+        Text("Superbook 已锁定", style = MaterialTheme.typography.headlineSmall)
         Spacer(Modifier.height(8.dp))
         Text("输入应用密码继续", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(24.dp))

@@ -108,7 +108,7 @@ fun EditorScreen(
 
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
-            context.contentResolver.openInputStream(uri)?.use { vm.addAttachment(AttachmentKind.IMAGE, "jpg", "image/jpeg", it.readBytes()) }
+            context.contentResolver.openInputStream(uri)?.use { cropBytes = it.readBytes() }
         }
     }
     val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -242,6 +242,9 @@ fun EditorScreen(
                 items(state.document.blocks, key = { it.id }) { block ->
                     val highlight = state.query.isNotBlank() && block.plainText().contains(state.query, ignoreCase = true)
                     BlockEditor(
+                        container = container,
+                        noteId = noteId,
+                        notebookUuid = state.notebookUuid,
                         block = block,
                         highlight = highlight,
                         indentDefault = settings.indentFirstLine,
@@ -284,7 +287,7 @@ fun EditorScreen(
         )
     }
     if (showReminder) {
-        ReminderDialog(onDismiss = { showReminder = false }, onSave = { at, lead, repeat ->
+        ReminderPickerDialog(onDismiss = { showReminder = false }, onSave = { at, lead, repeat ->
             vm.saveReminder(at, lead, repeat)
             showReminder = false
         })
@@ -304,7 +307,7 @@ fun EditorScreen(
         )
     }
     if (cropBytes != null) {
-        CropDialog(
+        FreeFormCropDialog(
             bytes = cropBytes!!,
             onDismiss = { cropBytes = null },
             onCropped = { cropped ->
@@ -323,6 +326,9 @@ fun EditorScreen(
 
 @Composable
 private fun BlockEditor(
+    container: AppContainer,
+    noteId: String,
+    notebookUuid: String?,
     block: NoteBlock,
     highlight: Boolean,
     indentDefault: Boolean,
@@ -359,47 +365,10 @@ private fun BlockEditor(
                 modifier = Modifier.weight(1f),
             )
         }
-        is NoteBlock.Attachment -> Text(
-            block.plainText() + " 已插入",
-            modifier = Modifier.fillMaxWidth().padding(12.dp).background(bg),
-            color = MaterialTheme.colorScheme.primary,
-        )
+        is NoteBlock.Attachment -> Box(Modifier.fillMaxWidth().background(bg)) {
+            AttachmentPreview(container, noteId, notebookUuid, block)
+        }
     }
-}
-
-@Composable
-private fun ReminderDialog(onDismiss: () -> Unit, onSave: (Long, Int, String) -> Unit) {
-    var lead by remember { mutableStateOf(0) }
-    var repeat by remember { mutableStateOf(RepeatRules.NONE) }
-    val cal = remember { Calendar.getInstance().apply { add(Calendar.HOUR_OF_DAY, 1) } }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("笔记提醒") },
-        text = {
-            Column {
-                Text("将在约一小时后提醒，可改提前量和重复。")
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(0, 5, 15, 30, 60, 1440).forEach { m ->
-                        FilterChip(selected = lead == m, onClick = { lead = m }, label = { Text(if (m == 1440) "1天" else "${m}分") })
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(
-                        RepeatRules.NONE to "不重复",
-                        RepeatRules.DAILY to "每天",
-                        RepeatRules.WEEKLY to "每周",
-                        RepeatRules.MONTHLY to "每月",
-                        RepeatRules.YEARLY to "每年",
-                    ).forEach { (id, label) ->
-                        FilterChip(selected = repeat == id, onClick = { repeat = id }, label = { Text(label) })
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = { onSave(cal.timeInMillis, lead, repeat) }) { Text("保存") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
-    )
 }
 
 @Composable
@@ -448,32 +417,6 @@ fun SignatureDialog(onDismiss: () -> Unit, onSave: (Bitmap) -> Unit) {
             }) { Text("插入") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
-    )
-}
-
-@Composable
-fun CropDialog(bytes: ByteArray, onDismiss: () -> Unit, onCropped: (Bitmap) -> Unit, onUseOriginal: () -> Unit) {
-    val src = remember(bytes) { decodeBitmap(bytes) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("裁剪图片") },
-        text = { Text("将按中心正方形裁剪，也可直接使用原图。") },
-        confirmButton = {
-            TextButton(onClick = {
-                if (src == null) onUseOriginal() else {
-                    val size = minOf(src.width, src.height)
-                    val x = (src.width - size) / 2
-                    val y = (src.height - size) / 2
-                    onCropped(Bitmap.createBitmap(src, x, y, size, size))
-                }
-            }) { Text("裁剪") }
-        },
-        dismissButton = {
-            Row {
-                TextButton(onClick = onUseOriginal) { Text("原图") }
-                TextButton(onClick = onDismiss) { Text("取消") }
-            }
-        },
     )
 }
 

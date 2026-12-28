@@ -21,7 +21,7 @@ class MigrationForegroundService : Service() {
             43,
             NotificationCompat.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_shortcut_todo)
-                .setContentTitle("超级本")
+                .setContentTitle("Superbook")
                 .setContentText("正在局域网迁移")
                 .setOngoing(true)
                 .build(),

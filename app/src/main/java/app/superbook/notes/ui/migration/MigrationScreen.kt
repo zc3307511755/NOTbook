@@ -1,6 +1,9 @@
 package app.superbook.notes.ui.migration
 
+import android.Manifest
 import android.graphics.Bitmap
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -52,7 +55,12 @@ fun MigrationScreen(container: AppContainer, onBack: () -> Unit) {
     var offerText by remember { mutableStateOf("") }
     var manual by remember { mutableStateOf("") }
     var server by remember { mutableStateOf<MigrationServer?>(null) }
+    var scanning by remember { mutableStateOf(false) }
     val json = remember { Json { ignoreUnknownKeys = true } }
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        scanning = granted
+        if (!granted) status = "需要相机权限才能扫码，也可粘贴或手动连接。"
+    }
 
     DisposableEffect(Unit) {
         onDispose { server?.stop() }
@@ -95,6 +103,21 @@ fun MigrationScreen(container: AppContainer, onBack: () -> Unit) {
             ) { Text("我是新手机，显示二维码") }
             qr?.let { Image(it.asImageBitmap(), contentDescription = "迁移二维码", modifier = Modifier.size(240.dp)) }
             if (offerText.isNotBlank()) Text(offerText, style = MaterialTheme.typography.bodySmall)
+            Button(
+                onClick = { cameraPermission.launch(Manifest.permission.CAMERA) },
+                enabled = password.length >= 4,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(if (scanning) "正在扫码…" else "我是旧手机，打开相机扫码") }
+            if (scanning) {
+                QrScanPreview(
+                    onQr = { raw ->
+                        manual = raw
+                        scanning = false
+                        status = "已识别二维码，确认后发送数据。"
+                    },
+                )
+                TextButton(onClick = { scanning = false }) { Text("关闭相机") }
+            }
             OutlinedTextField(manual, { manual = it }, modifier = Modifier.fillMaxWidth(), label = { Text("扫码失败时粘贴二维码内容或 host:port:pin:pub") })
             Button(
                 onClick = {

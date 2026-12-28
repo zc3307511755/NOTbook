@@ -52,7 +52,7 @@ object BackupCodec {
     fun decode(password: CharArray, blob: ByteArray): Pair<BackupPayload, Map<String, ByteArray>> {
         require(blob.size > 8) { "备份文件损坏" }
         val magic = blob.copyOfRange(0, 4).decodeToString()
-        require(magic == MAGIC) { "不是超级本备份文件" }
+        require(magic == MAGIC) { "不是 Superbook 备份文件" }
         val headerLen = readInt(blob, 4)
         require(headerLen in 1..64_000) { "备份头无效" }
         val headerJson = blob.copyOfRange(8, 8 + headerLen).decodeToString()
@@ -70,7 +70,7 @@ object BackupCodec {
     fun peekHeader(blob: ByteArray): BackupHeader {
         require(blob.size > 8) { "备份文件损坏" }
         val magic = blob.copyOfRange(0, 4).decodeToString()
-        require(magic == MAGIC) { "不是超级本备份文件" }
+        require(magic == MAGIC) { "不是 Superbook 备份文件" }
         val headerLen = readInt(blob, 4)
         val headerJson = blob.copyOfRange(8, 8 + headerLen).decodeToString()
         return json.decodeFromString(headerJson)

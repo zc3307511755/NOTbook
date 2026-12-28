@@ -61,5 +61,5 @@ data class MigrationOffer(
     val port: Int,
     val pub: String,
     val pin: String,
-    val name: String = "超级本",
+    val name: String = "Superbook",
 )

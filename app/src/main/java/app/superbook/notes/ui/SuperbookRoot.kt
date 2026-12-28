@@ -189,7 +189,7 @@ private fun HomeScaffold(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("超级本") },
+                title = { Text("Superbook") },
                 actions = {
                     IconButton(onClick = onSearch) { Icon(Icons.Outlined.Search, contentDescription = "搜索") }
                     IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, contentDescription = "设置") }

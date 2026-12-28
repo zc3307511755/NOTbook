@@ -44,7 +44,7 @@ object ShareNote {
             canvas.drawText(text.take(28), 64f, y, if (title) titlePaint else paint)
             y += if (title) 80f else 64f
         }
-        canvas.drawText("超级本", 64f, height - 48f, Paint(paint).apply { textSize = 28f; color = 0xFF2F6F6A.toInt() })
+        canvas.drawText("Superbook", 64f, height - 48f, Paint(paint).apply { textSize = 28f; color = 0xFF2F6F6A.toInt() })
         val file = File(container.files.shareDir, "note-$noteId.png")
         file.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         val uri = FileProvider.getUriForFile(context, context.packageName + ".files", file)
