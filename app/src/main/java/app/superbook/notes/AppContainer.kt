@@ -37,6 +37,10 @@ class AppContainer(context: Context) {
         repo.moveToTrash(uuid)?.let { scheduler.cancel(it) }
     }
 
+    suspend fun restoreNote(uuid: String) {
+        repo.restore(uuid)?.let { scheduler.schedule(it) }
+    }
+
     suspend fun deleteNotebook(uuid: String) {
         repo.deleteNotebook(uuid).forEach { scheduler.cancel(it) }
     }

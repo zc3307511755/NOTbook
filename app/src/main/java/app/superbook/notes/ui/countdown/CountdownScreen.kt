@@ -20,6 +20,10 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -30,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -45,7 +50,11 @@ import app.superbook.notes.domain.CountdownMath
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
 import java.io.File
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 import java.util.UUID
 import kotlin.math.abs
 
@@ -115,12 +124,17 @@ private fun CountdownCard(item: CountdownEntity, focused: Boolean, onDelete: () 
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CountdownEditor(container: AppContainer, onDismiss: () -> Unit) {
     var title by remember { mutableStateOf("") }
     var countDown by remember { mutableStateOf(true) }
     var yearly by remember { mutableStateOf(false) }
     var bg by remember { mutableStateOf<String?>(null) }
+    var eventAt by remember {
+        mutableLongStateOf(Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, 7) }.timeInMillis)
+    }
+    var showDate by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
@@ -136,6 +150,9 @@ private fun CountdownEditor(container: AppContainer, onDismiss: () -> Unit) {
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(title, { title = it }, label = { Text("名称") })
+                TextButton(onClick = { showDate = true }) {
+                    Text("日期 " + SimpleDateFormat("yyyy年M月d日", Locale.CHINA).format(Date(eventAt)))
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("倒计时", modifier = Modifier.weight(1f))
                     Switch(countDown, { countDown = it })
@@ -150,12 +167,11 @@ private fun CountdownEditor(container: AppContainer, onDismiss: () -> Unit) {
         confirmButton = {
             TextButton(onClick = {
                 scope.launch {
-                    val cal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, 7) }
                     container.repo.upsertCountdown(
                         CountdownEntity(
                             uuid = UUID.randomUUID().toString(),
                             title = title.ifBlank { "未命名日子" },
-                            eventAt = cal.timeInMillis,
+                            eventAt = eventAt,
                             countDown = countDown,
                             repeatYearly = yearly,
                             backgroundPath = bg,
@@ -170,4 +186,29 @@ private fun CountdownEditor(container: AppContainer, onDismiss: () -> Unit) {
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
     )
+    if (showDate) {
+        val dateState = rememberDatePickerState(initialSelectedDateMillis = eventAt)
+        DatePickerDialog(
+            onDismissRequest = { showDate = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    val picked = dateState.selectedDateMillis
+                    if (picked != null) {
+                        val utc = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = picked }
+                        val local = Calendar.getInstance().apply { timeInMillis = eventAt }
+                        local.set(Calendar.YEAR, utc.get(Calendar.YEAR))
+                        local.set(Calendar.MONTH, utc.get(Calendar.MONTH))
+                        local.set(Calendar.DAY_OF_MONTH, utc.get(Calendar.DAY_OF_MONTH))
+                        local.set(Calendar.HOUR_OF_DAY, 0)
+                        local.set(Calendar.MINUTE, 0)
+                        local.set(Calendar.SECOND, 0)
+                        local.set(Calendar.MILLISECOND, 0)
+                        eventAt = local.timeInMillis
+                    }
+                    showDate = false
+                }) { Text("确定") }
+            },
+            dismissButton = { TextButton(onClick = { showDate = false }) { Text("取消") } },
+        ) { DatePicker(state = dateState) }
+    }
 }

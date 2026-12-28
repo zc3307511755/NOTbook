@@ -205,18 +205,31 @@ class NotesRepository(
     }
 
     suspend fun moveToTrash(uuid: String): Int? {
-        val code = db.reminders().forNote(uuid)?.requestCode
+        val reminder = db.reminders().forNote(uuid)
         val note = db.notes().get(uuid) ?: return null
-        db.notes().upsert(note.copy(deletedAt = System.currentTimeMillis(), pinnedAt = null, dirty = true))
-        db.reminders().deleteForNote(uuid)
+        val now = System.currentTimeMillis()
+        db.notes().upsert(note.copy(deletedAt = now, pinnedAt = null, dirty = true))
+        if (reminder != null && reminder.enabled) {
+            db.reminders().upsert(reminder.copy(enabled = false, updatedAt = now))
+        }
         changed()
-        return code
+        return reminder?.takeIf { it.enabled }?.requestCode
     }
 
-    suspend fun restore(uuid: String) {
-        val note = db.notes().get(uuid) ?: return
-        db.notes().upsert(note.copy(deletedAt = null, updatedAt = System.currentTimeMillis(), dirty = true))
+    suspend fun restore(uuid: String): ReminderEntity? {
+        val note = db.notes().get(uuid) ?: return null
+        val now = System.currentTimeMillis()
+        db.notes().upsert(note.copy(deletedAt = null, updatedAt = now, dirty = true))
+        val reminder = db.reminders().forNote(uuid)
+        val revived = if (reminder != null) {
+            val next = reminder.copy(enabled = true, updatedAt = now)
+            db.reminders().upsert(next)
+            next
+        } else {
+            null
+        }
         changed()
+        return revived
     }
 
     suspend fun permanentlyDelete(uuid: String) {

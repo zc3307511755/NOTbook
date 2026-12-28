@@ -46,7 +46,7 @@ fun TrashScreen(container: AppContainer, onBack: () -> Unit) {
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             Text(
-                "删除的笔记会保留 ${Limits.TRASH_RETENTION_DAYS} 天，之后自动清除。",
+                "删除的笔记会保留 ${Limits.TRASH_RETENTION_DAYS} 天。提醒会先停掉，恢复笔记时再安排。",
                 modifier = Modifier.padding(16.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -59,7 +59,7 @@ fun TrashScreen(container: AppContainer, onBack: () -> Unit) {
                         Column(Modifier.padding(16.dp)) {
                             Text(container.repo.displayTitle(note), style = MaterialTheme.typography.titleMedium)
                             Row {
-                                TextButton(onClick = { scope.launch { container.repo.restore(note.uuid) } }) { Text("恢复") }
+                                TextButton(onClick = { scope.launch { container.restoreNote(note.uuid) } }) { Text("恢复") }
                                 TextButton(onClick = { confirmId = note.uuid }) { Text("彻底删除") }
                             }
                         }

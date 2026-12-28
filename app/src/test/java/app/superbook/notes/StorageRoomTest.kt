@@ -6,6 +6,8 @@ import app.superbook.notes.backup.BackupService
 import app.superbook.notes.backup.ConflictChoice
 import app.superbook.notes.data.crypto.UnlockSession
 import app.superbook.notes.data.db.AppDatabase
+import app.superbook.notes.data.db.ReminderEntity
+import app.superbook.notes.data.repo.ReminderTypes
 import app.superbook.notes.data.files.AttachmentStore
 import app.superbook.notes.data.prefs.SettingsStore
 import app.superbook.notes.data.repo.NotesRepository
@@ -15,7 +17,9 @@ import app.superbook.notes.domain.model.NoteDocument
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -166,5 +170,32 @@ class StorageRoomTest {
         assertNotEquals(origAtt.relativePath, againAtt.relativePath)
         assertEquals(listOf(againAtt.uuid), repo.decodeDocument(copyAgain).attachmentIds())
         assertTrue(files.fileFor(origAtt.relativePath).exists())
+    }
+
+    @Test
+    fun trashKeepsReminderUntilPermanentDelete() = runBlocking {
+        val note = repo.createNote(document = NoteDocument(listOf(NoteBlock.Paragraph(text = "记得买菜"))))
+        val reminder = ReminderEntity(
+            uuid = "rem-1",
+            noteUuid = note.uuid,
+            type = ReminderTypes.NOTE,
+            eventAt = System.currentTimeMillis() + 3_600_000,
+            leadTimeMinutes = 5,
+            repeatRule = "NONE",
+            enabled = true,
+            requestCode = 4242,
+            updatedAt = System.currentTimeMillis(),
+        )
+        repo.upsertReminder(reminder)
+        assertEquals(4242, repo.moveToTrash(note.uuid))
+        val paused = repo.reminderFor(note.uuid)
+        assertNotNull(paused)
+        assertFalse(paused!!.enabled)
+        val revived = repo.restore(note.uuid)
+        assertNotNull(revived)
+        assertTrue(revived!!.enabled)
+        assertEquals(note.uuid, revived.noteUuid)
+        repo.permanentlyDelete(note.uuid)
+        assertEquals(null, repo.reminderFor(note.uuid))
     }
 }
