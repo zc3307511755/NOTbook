@@ -43,4 +43,11 @@ class BackupCodecTest {
         val blob = BackupCodec.encode("right".toCharArray(), payload, emptyMap())
         BackupCodec.decode("wrong".toCharArray(), blob)
     }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun truncatedHeaderFailsCleanly() {
+        val payload = BackupPayload(emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
+        val blob = BackupCodec.encode("backup-pass".toCharArray(), payload, emptyMap())
+        BackupCodec.decode("backup-pass".toCharArray(), blob.copyOf(10))
+    }
 }

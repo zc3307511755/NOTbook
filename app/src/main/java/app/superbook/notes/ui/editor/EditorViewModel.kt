@@ -284,6 +284,10 @@ class EditorViewModel(
 
     fun saveReminder(eventAt: Long, lead: Int, repeat: String) {
         saveScope.launch {
+            if (ReminderMath.oneShotExpired(eventAt, lead, repeat, System.currentTimeMillis())) {
+                _state.value = _state.value.copy(message = "提醒时间已经过了")
+                return@launch
+            }
             val reminder = app.superbook.notes.data.db.ReminderEntity(
                 uuid = container.repo.reminderFor(noteId)?.uuid ?: UUID.randomUUID().toString(),
                 noteUuid = noteId,

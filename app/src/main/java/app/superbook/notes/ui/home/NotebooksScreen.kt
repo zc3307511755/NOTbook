@@ -239,16 +239,21 @@ fun NotebookNotesScreen(
                         return@TextButton
                     }
                     scope.launch {
-                        val ok = if (notebook?.encrypted == true) {
-                            container.repo.removeNotebookEncryption(notebookId, password.toCharArray())
-                        } else {
-                            container.repo.encryptNotebook(notebookId, password.toCharArray())
-                            true
+                        val ok = runCatching {
+                            if (notebook?.encrypted == true) {
+                                container.repo.removeNotebookEncryption(notebookId, password.toCharArray())
+                            } else {
+                                container.repo.encryptNotebook(notebookId, password.toCharArray())
+                                true
+                            }
+                        }.getOrElse {
+                            encryptError = it.message ?: "加密失败"
+                            false
                         }
                         if (ok) {
                             password = ""
                             encryptDialog = false
-                        } else {
+                        } else if (encryptError == null) {
                             encryptError = "密码不正确"
                         }
                     }
