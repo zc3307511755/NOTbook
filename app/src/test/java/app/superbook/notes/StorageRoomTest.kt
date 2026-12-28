@@ -353,4 +353,38 @@ class StorageRoomTest {
         assertEquals(before, repo.getNote(note.uuid)!!.bodyJson)
         assertEquals("新内容", repo.decodeDocument(repo.getNote(note.uuid)!!).plainText())
     }
+
+    @Test
+    fun skippedEncryptedOverwriteKeepsLocalAttachments() = runBlocking {
+        val secret = repo.createNotebook("私密")
+        val note = repo.createNote(
+            notebookUuid = secret.uuid,
+            document = NoteDocument(listOf(NoteBlock.Paragraph(text = "旧"))),
+        )
+        repo.encryptNotebook(secret.uuid, "old-pass".toCharArray())
+        val backup = BackupService(repo, files, {}, { null })
+        val dest = File(files.backupDir, "rekey-att.sbk")
+        backup.createBackup("backup-pass".toCharArray(), dest)
+        assertTrue(repo.removeNotebookEncryption(secret.uuid, "old-pass".toCharArray()))
+        val extra = repo.addAttachment(note.uuid, AttachmentKind.IMAGE, "jpg", "image/jpeg", "local-image".encodeToByteArray())
+        repo.saveNote(
+            note.uuid,
+            NoteDocument(
+                listOf(
+                    NoteBlock.Paragraph(text = "新"),
+                    NoteBlock.Attachment(attachmentId = extra.uuid, kind = AttachmentKind.IMAGE),
+                ),
+            ),
+            secret.uuid,
+            "sand",
+        )
+        repo.encryptNotebook(secret.uuid, "new-pass".toCharArray())
+        backup.restore(
+            "backup-pass".toCharArray(),
+            dest.readBytes(),
+            mapOf(note.uuid to ConflictChoice.OVERWRITE),
+        )
+        assertEquals(listOf(extra.uuid), repo.attachmentsFor(note.uuid).map { it.uuid })
+        assertTrue(files.fileFor(repo.attachmentsFor(note.uuid).single().relativePath).exists())
+    }
 }

@@ -23,6 +23,7 @@ class SuperbookApp : Application() {
             container.repo.seedIfNeeded()
             container.repo.purgeExpiredTrash()
             container.scheduler.rescheduleAll()
+            container.refreshWidgets()
         }
     }
 }

@@ -136,7 +136,7 @@ class BackupService(
         payload.notes.forEach { remote ->
             val local = localNotes[remote.uuid] ?: return@forEach
             val choice = choices[remote.uuid] ?: ConflictChoice.KEEP_LOCAL
-            if (choice != ConflictChoice.OVERWRITE) return@forEach
+            if (choice != ConflictChoice.OVERWRITE || remote.uuid in skippedEncrypted) return@forEach
             val keep = payload.attachments.filter { it.noteUuid == remote.uuid }.map { it.uuid }.toSet()
             repo.pruneUnusedAttachments(remote.uuid, keep)
         }
@@ -150,6 +150,7 @@ class BackupService(
                 return@forEach
             }
             val localNote = localNotes[noteId]
+            if (noteId in skippedEncrypted) return@forEach
             val choice = choices[noteId] ?: if (localNote == null) ConflictChoice.OVERWRITE else ConflictChoice.KEEP_LOCAL
             when (choice) {
                 ConflictChoice.KEEP_LOCAL -> Unit

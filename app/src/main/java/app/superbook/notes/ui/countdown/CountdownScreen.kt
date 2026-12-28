@@ -142,7 +142,11 @@ private fun CountdownCard(
             Column(Modifier.padding(16.dp).clickable(onClick = onEdit)) {
                 Text(item.title, style = MaterialTheme.typography.titleMedium)
                 Text(
-                    abs(days).toString() + if (item.countDown) " 天后" else " 天了",
+                    abs(days).toString() + when {
+                        item.countDown && days < 0 -> " 天前"
+                        item.countDown -> " 天后"
+                        else -> " 天了"
+                    },
                     style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.secondary,
                 )

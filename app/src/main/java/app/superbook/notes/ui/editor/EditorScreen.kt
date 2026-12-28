@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.Icons
@@ -330,7 +331,13 @@ fun EditorScreen(
             if (state.message != null) {
                 Text(state.message!!, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.padding(horizontal = 16.dp))
             }
-            LazyColumn(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            val listState = rememberLazyListState()
+            LaunchedEffect(state.query, state.document.blocks) {
+                if (state.query.isBlank()) return@LaunchedEffect
+                val index = state.document.blocks.indexOfFirst { it.plainText().contains(state.query, ignoreCase = true) }
+                if (index >= 0) listState.animateScrollToItem(index)
+            }
+            LazyColumn(Modifier.weight(1f).padding(horizontal = 12.dp), state = listState) {
                 items(state.document.blocks, key = { it.id }) { block ->
                     val highlight = state.query.isNotBlank() && block.plainText().contains(state.query, ignoreCase = true)
                     val canDelete = state.document.blocks.size > 1 || block is NoteBlock.Attachment

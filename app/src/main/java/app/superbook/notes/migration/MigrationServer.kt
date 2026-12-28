@@ -124,6 +124,7 @@ class MigrationServer(
             if (n < 0) break
             read += n
         }
+        if (read < length) return null
         return HttpReq(path, body)
     }
 
