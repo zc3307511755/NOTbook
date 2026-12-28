@@ -82,10 +82,16 @@ class AttachmentStore(private val context: Context) {
 
     fun readableFile(relativePath: String, decryptKey: SecretKey?, cacheName: String): File {
         val src = fileFor(relativePath)
-        if (decryptKey == null || !relativePath.endsWith(".sbx")) return src
+        if (!relativePath.endsWith(".sbx")) return src
+        val key = decryptKey ?: error("请先解锁笔记本")
         val cache = File(context.cacheDir, "plain/$cacheName").apply { parentFile?.mkdirs() }
-        cache.writeBytes(CryptoEngine.decrypt(src.readBytes(), decryptKey))
+        cache.writeBytes(CryptoEngine.decrypt(src.readBytes(), key))
         return cache
+    }
+
+    fun clearSensitiveCache() {
+        File(context.cacheDir, "plain").deleteRecursively()
+        shareDir.listFiles()?.forEach { it.delete() }
     }
 
     fun delete(relativePath: String) {

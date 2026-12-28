@@ -103,19 +103,32 @@ class BackupService(
         }
         val localNotes = repo.allNotes().associateBy { it.uuid }
         val copyIds = mutableMapOf<String, String>()
+        val skippedEncrypted = mutableSetOf<String>()
         payload.notes.forEach { remote ->
             val local = localNotes[remote.uuid]
             val choice = choices[remote.uuid] ?: if (local == null) ConflictChoice.OVERWRITE else ConflictChoice.KEEP_LOCAL
             when {
-                local == null -> repo.upsertNoteEntity(remote.toEntity())
+                local == null -> {
+                    if (!encryptedNoteReadable(remote, payload)) {
+                        skippedEncrypted += remote.uuid
+                        return@forEach
+                    }
+                    repo.upsertNoteEntity(remote.toEntity())
+                }
                 choice == ConflictChoice.KEEP_LOCAL -> Unit
                 choice == ConflictChoice.IMPORT_COPY -> copyIds[remote.uuid] = importCopy(remote, payload, fileMap, notebookPasswords)
-                else -> repo.upsertNoteEntity(remote.toEntity())
+                else -> {
+                    if (!encryptedNoteReadable(remote, payload)) {
+                        skippedEncrypted += remote.uuid
+                        return@forEach
+                    }
+                    repo.upsertNoteEntity(remote.toEntity())
+                }
             }
         }
         payload.attachments.forEach { att ->
             val choice = choices[att.noteUuid]
-            if (choice == ConflictChoice.KEEP_LOCAL || choice == ConflictChoice.IMPORT_COPY) return@forEach
+            if (choice == ConflictChoice.KEEP_LOCAL || choice == ConflictChoice.IMPORT_COPY || att.noteUuid in skippedEncrypted) return@forEach
             val bytes = fileMap[att.zipEntry] ?: return@forEach
             files.fileFor(att.relativePath).apply { parentFile?.mkdirs() }.writeBytes(bytes)
             repo.upsertAttachmentEntity(att.toEntity())
@@ -208,6 +221,15 @@ class BackupService(
         )
         repo.upsertNoteEntity(remote.toEntity().copy(uuid = copyId, title = title, bodyJson = body))
         return copyId
+    }
+
+    private suspend fun encryptedNoteReadable(remote: BackupNote, payload: BackupPayload): Boolean {
+        if (!remote.encrypted) return true
+        val notebookId = remote.notebookUuid ?: return false
+        val local = repo.getNotebook(notebookId) ?: return true
+        val backup = payload.notebooks.firstOrNull { it.uuid == notebookId } ?: return false
+        val localWrapped = local.wrappedDek?.let { Base64.getEncoder().encodeToString(it) }
+        return localWrapped == backup.wrappedDekB64
     }
 
     private fun notebookKey(notebook: NotebookEntity?, password: CharArray?): SecretKey? {

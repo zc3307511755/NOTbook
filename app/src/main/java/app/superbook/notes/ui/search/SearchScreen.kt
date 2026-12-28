@@ -31,7 +31,7 @@ import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SearchScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String) -> Unit) {
+fun SearchScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String, String) -> Unit) {
     var query by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<NoteEntity>>(emptyList()) }
     var searched by remember { mutableStateOf(false) }
@@ -79,7 +79,7 @@ fun SearchScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String) -
             }
             LazyColumn(contentPadding = PaddingValues(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(results, key = { it.uuid }) { note ->
-                    NoteCard(note, names[note.notebookUuid], container.repo.displayTitle(note), onOpen, snippets[note.uuid])
+                    NoteCard(note, names[note.notebookUuid], container.repo.displayTitle(note), { id -> onOpen(id, query) }, snippets[note.uuid])
                 }
             }
         }

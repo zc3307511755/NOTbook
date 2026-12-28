@@ -95,6 +95,7 @@ fun EditorScreen(
     container: AppContainer,
     noteId: String,
     startMode: String,
+    startQuery: String = "",
     onBack: () -> Unit,
 ) {
     val vm: EditorViewModel = viewModel(factory = EditorViewModel.factory(container, noteId))
@@ -104,7 +105,7 @@ fun EditorScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var menu by remember { mutableStateOf(false) }
-    var showSearch by remember { mutableStateOf(false) }
+    var showSearch by remember { mutableStateOf(startQuery.isNotBlank()) }
     var showPaper by remember { mutableStateOf(false) }
     var showReminder by remember { mutableStateOf(false) }
     var showSign by remember { mutableStateOf(false) }
@@ -184,6 +185,12 @@ fun EditorScreen(
     }
     val audioPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) recording = true else vm.showMessage("需要麦克风权限才能录音")
+    }
+
+    LaunchedEffect(startQuery, state.note?.uuid, state.locked, state.missing) {
+        if (startQuery.isBlank() || state.note == null || state.locked || state.missing) return@LaunchedEffect
+        showSearch = true
+        vm.setQuery(startQuery)
     }
 
     LaunchedEffect(startMode, state.note?.uuid, state.locked, state.missing) {

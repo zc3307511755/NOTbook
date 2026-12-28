@@ -76,6 +76,7 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
         container.repo.seedIfNeeded()
         val enabled = container.settings.lockEnabled()
         locked = enabled && !container.session.appUnlocked
+        if (locked) container.files.clearSensitiveCache()
         gateReady = true
     }
 
@@ -133,7 +134,15 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
                 countdown = { CountdownScreen(container, focusCountdown) },
             )
         }
-        composable("search") { SearchScreen(container, onBack = { nav.popBackStack() }, onOpen = { nav.navigate("editor/$it") }) }
+        composable("search") {
+            SearchScreen(
+                container,
+                onBack = { nav.popBackStack() },
+                onOpen = { id, query ->
+                    nav.navigate("editor/$id?q=${android.net.Uri.encode(query)}")
+                },
+            )
+        }
         composable("settings") {
             SettingsScreen(
                 container = container,
@@ -165,16 +174,18 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
             )
         }
         composable(
-            "editor/{id}?mode={mode}",
+            "editor/{id}?mode={mode}&q={q}",
             arguments = listOf(
                 navArgument("id") { type = NavType.StringType },
                 navArgument("mode") { type = NavType.StringType; defaultValue = "" },
+                navArgument("q") { type = NavType.StringType; defaultValue = "" },
             ),
         ) { entry ->
             EditorScreen(
                 container = container,
                 noteId = entry.arguments?.getString("id").orEmpty(),
                 startMode = entry.arguments?.getString("mode").orEmpty(),
+                startQuery = entry.arguments?.getString("q").orEmpty(),
                 onBack = { nav.popBackStack() },
             )
         }

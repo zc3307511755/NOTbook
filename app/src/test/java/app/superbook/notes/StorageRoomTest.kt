@@ -329,4 +329,28 @@ class StorageRoomTest {
         assertFalse(repo.session.isNotebookUnlocked(secret.uuid))
         assertFalse(repo.session.appUnlocked)
     }
+
+    @Test
+    fun restoreKeepsEncryptedNoteWhenNotebookKeyChanged() = runBlocking {
+        val secret = repo.createNotebook("私密")
+        val note = repo.createNote(
+            notebookUuid = secret.uuid,
+            document = NoteDocument(listOf(NoteBlock.Paragraph(text = "旧密钥"))),
+        )
+        repo.encryptNotebook(secret.uuid, "old-pass".toCharArray())
+        val backup = BackupService(repo, files, {}, { null })
+        val dest = File(files.backupDir, "rekey.sbk")
+        backup.createBackup("backup-pass".toCharArray(), dest)
+        assertTrue(repo.removeNotebookEncryption(secret.uuid, "old-pass".toCharArray()))
+        repo.saveNote(note.uuid, NoteDocument(listOf(NoteBlock.Paragraph(text = "新内容"))), secret.uuid, "sand")
+        repo.encryptNotebook(secret.uuid, "new-pass".toCharArray())
+        val before = repo.getNote(note.uuid)!!.bodyJson
+        backup.restore(
+            "backup-pass".toCharArray(),
+            dest.readBytes(),
+            mapOf(note.uuid to ConflictChoice.OVERWRITE),
+        )
+        assertEquals(before, repo.getNote(note.uuid)!!.bodyJson)
+        assertEquals("新内容", repo.decodeDocument(repo.getNote(note.uuid)!!).plainText())
+    }
 }
