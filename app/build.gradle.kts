@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -5,6 +7,39 @@ plugins {
     id("com.google.devtools.ksp")
     id("org.jetbrains.kotlin.plugin.serialization")
 }
+
+fun signingProperty(name: String): String? {
+    System.getenv(name)?.takeIf { it.isNotBlank() }?.let { return it }
+    val candidates = listOfNotNull(
+        System.getenv("SUPERBOOK_SIGNING_PROPERTIES")?.takeIf { it.isNotBlank() },
+        "/cursor/stores/self/artifacts/superbook-signing.properties",
+        rootProject.file("superbook-signing.properties").absolutePath,
+    )
+    for (path in candidates) {
+        val file = file(path)
+        if (!file.isFile) continue
+        val props = Properties()
+        file.inputStream().use { props.load(it) }
+        val mapped = when (name) {
+            "SUPERBOOK_KEYSTORE" -> props.getProperty("storeFile")
+            "SUPERBOOK_KEYSTORE_PASSWORD" -> props.getProperty("storePassword")
+            "SUPERBOOK_KEY_ALIAS" -> props.getProperty("keyAlias")
+            "SUPERBOOK_KEY_PASSWORD" -> props.getProperty("keyPassword")
+            else -> null
+        }
+        if (!mapped.isNullOrBlank()) return mapped
+    }
+    return null
+}
+
+val stableStoreFile = signingProperty("SUPERBOOK_KEYSTORE")
+val stableStorePassword = signingProperty("SUPERBOOK_KEYSTORE_PASSWORD")
+val stableKeyAlias = signingProperty("SUPERBOOK_KEY_ALIAS") ?: "superbook"
+val stableKeyPassword = signingProperty("SUPERBOOK_KEY_PASSWORD") ?: stableStorePassword
+val hasStableSigning = !stableStoreFile.isNullOrBlank() &&
+    file(stableStoreFile).isFile &&
+    !stableStorePassword.isNullOrBlank() &&
+    !stableKeyPassword.isNullOrBlank()
 
 android {
     namespace = "app.superbook.notes"
@@ -14,10 +49,24 @@ android {
         applicationId = "app.superbook.notes"
         minSdk = 26
         targetSdk = 36
-        versionCode = 34
-        versionName = "1.33.0"
+        versionCode = 35
+        versionName = "1.34.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
+    }
+
+    signingConfigs {
+        if (hasStableSigning) {
+            create("stable") {
+                storeFile = file(stableStoreFile!!)
+                storePassword = stableStorePassword
+                keyAlias = stableKeyAlias
+                keyPassword = stableKeyPassword
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
     }
 
     buildTypes {
@@ -27,10 +76,16 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            if (hasStableSigning) {
+                signingConfig = signingConfigs.getByName("stable")
+            }
         }
         debug {
             applicationIdSuffix = ""
             isDebuggable = true
+            if (hasStableSigning) {
+                signingConfig = signingConfigs.getByName("stable")
+            }
         }
     }
 
@@ -53,6 +108,19 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
         unitTests.isReturnDefaultValues = true
+    }
+}
+
+gradle.taskGraph.whenReady {
+    val needsApk = allTasks.any { task ->
+        task.name.startsWith("assemble") || task.name.startsWith("bundle") || task.name.contains("package")
+    }
+    if (needsApk && !hasStableSigning) {
+        throw GradleException(
+            "Stable Superbook signing key is missing. Reuse the existing keystore; do not generate a new debug key. " +
+                "Set SUPERBOOK_KEYSTORE, SUPERBOOK_KEYSTORE_PASSWORD, SUPERBOOK_KEY_ALIAS and SUPERBOOK_KEY_PASSWORD, " +
+                "or provide SUPERBOOK_SIGNING_PROPERTIES pointing at the private signing properties file.",
+        )
     }
 }
 

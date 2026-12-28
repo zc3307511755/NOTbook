@@ -1,6 +1,5 @@
 package app.superbook.notes.ui.settings
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -46,9 +45,10 @@ import app.superbook.notes.data.prefs.AppSettings
 import app.superbook.notes.data.repo.ReminderTypes
 import app.superbook.notes.data.repo.RepeatRules
 import app.superbook.notes.domain.ReminderMath
+import app.superbook.notes.ui.components.PaperSwatchRow
 import app.superbook.notes.ui.components.SettingsGroup
 import app.superbook.notes.ui.components.SettingsRowDivider
-import app.superbook.notes.ui.theme.Papers
+import app.superbook.notes.ui.components.luminance
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -134,18 +134,12 @@ fun SettingsScreen(
                         }
                     }
                     Text("默认纸张", style = MaterialTheme.typography.bodyMedium)
-                    Row(
-                        Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Papers.all.forEach { (id, name) ->
-                            FilterChip(
-                                selected = settings.defaultPaper == id,
-                                onClick = { scope.launch { container.settings.setDefaultPaper(id) } },
-                                label = { Text(name) },
-                            )
-                        }
-                    }
+                    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+                    PaperSwatchRow(
+                        selectedId = settings.defaultPaper,
+                        dark = dark,
+                        onSelect = { id -> scope.launch { container.settings.setDefaultPaper(id) } },
+                    )
                 }
             }
 

@@ -37,6 +37,7 @@ fun SearchScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String, S
     var searched by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
     var snippets by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var reminders by remember { mutableStateOf(emptySet<String>()) }
     val notebooks by container.repo.notebooks().collectAsState(initial = emptyList())
     val names = notebooks.associate { it.uuid to it.name }
     LaunchedEffect(query) {
@@ -54,6 +55,7 @@ fun SearchScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String, S
             val body = runCatching { container.repo.decodeDocument(note).plainText() }.getOrDefault("")
             note.uuid to body.replace('\n', ' ').trim().take(80)
         }
+        reminders = container.repo.enabledReminders().mapNotNull { it.noteUuid }.toSet()
         searching = false
         searched = true
     }
@@ -96,6 +98,7 @@ fun SearchScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String, S
                             onOpen = { id -> onOpen(id, query) },
                             snippet = snippets[note.uuid],
                             container = container,
+                            hasReminder = note.uuid in reminders,
                         )
                     }
                 }

@@ -27,12 +27,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.superbook.notes.data.repo.RepeatRules
+import app.superbook.notes.domain.LocalDates
 import app.superbook.notes.domain.ReminderMath
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
-import java.util.TimeZone
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -116,19 +116,14 @@ fun ReminderPickerDialog(
     )
 
     if (showDate) {
-        val dateState = rememberDatePickerState(initialSelectedDateMillis = eventAt)
+        val dateState = rememberDatePickerState(initialSelectedDateMillis = LocalDates.utcMidnightForLocalDate(eventAt))
         DatePickerDialog(
             onDismissRequest = { showDate = false },
             confirmButton = {
                 TextButton(onClick = {
                     val picked = dateState.selectedDateMillis
                     if (picked != null) {
-                        val utc = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = picked }
-                        val local = Calendar.getInstance().apply { timeInMillis = eventAt }
-                        local.set(Calendar.YEAR, utc.get(Calendar.YEAR))
-                        local.set(Calendar.MONTH, utc.get(Calendar.MONTH))
-                        local.set(Calendar.DAY_OF_MONTH, utc.get(Calendar.DAY_OF_MONTH))
-                        eventAt = local.timeInMillis
+                        eventAt = LocalDates.localMillisKeepingTime(picked, eventAt)
                     }
                     showDate = false
                 }) { Text("确定") }

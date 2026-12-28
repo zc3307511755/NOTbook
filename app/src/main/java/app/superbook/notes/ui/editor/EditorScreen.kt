@@ -86,6 +86,7 @@ import app.superbook.notes.domain.Limits
 import app.superbook.notes.domain.model.AttachmentKind
 import app.superbook.notes.domain.model.NoteBlock
 import app.superbook.notes.ui.components.PaperSwatchRow
+import app.superbook.notes.ui.components.SearchBarField
 import app.superbook.notes.ui.share.ShareNote
 import app.superbook.notes.ui.theme.Papers
 import coil.request.ImageRequest
@@ -399,12 +400,11 @@ fun EditorScreen(
                 )
             }
             if (showSearch) {
-                OutlinedTextField(
+                SearchBarField(
                     value = state.query,
                     onValueChange = vm::setQuery,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    label = { Text("在正文中查找") },
-                    singleLine = true,
+                    placeholder = "在正文中查找",
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 )
             }
             if (state.message != null) {
