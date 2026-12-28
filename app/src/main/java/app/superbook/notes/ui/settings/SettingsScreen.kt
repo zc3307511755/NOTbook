@@ -1,5 +1,6 @@
 package app.superbook.notes.ui.settings
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -133,7 +134,10 @@ fun SettingsScreen(
                         }
                     }
                     Text("默认纸张", style = MaterialTheme.typography.bodyMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         Papers.all.forEach { (id, name) ->
                             FilterChip(
                                 selected = settings.defaultPaper == id,

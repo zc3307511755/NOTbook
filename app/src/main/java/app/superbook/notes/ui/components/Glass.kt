@@ -17,9 +17,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -33,19 +35,26 @@ fun GlassSurface(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val fill = if (dark) tonal.copy(alpha = 0.62f) else Color.White.copy(alpha = 0.72f)
-    val stroke = if (dark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.78f)
+    val fill = if (dark) tonal.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.78f)
+    val stroke = if (dark) Color.White.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.86f)
     val interaction = remember { MutableInteractionSource() }
     Surface(
-        modifier = modifier.then(
-            if (onClick != null) {
-                Modifier
-                    .pressFeedback(interaction)
-                    .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            } else {
-                Modifier
-            },
-        ),
+        modifier = modifier
+            .clip(shape)
+            .then(
+                if (onClick != null) {
+                    Modifier
+                        .pressFeedback(interaction)
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = null,
+                            role = Role.Button,
+                            onClick = onClick,
+                        )
+                } else {
+                    Modifier
+                },
+            ),
         shape = shape,
         color = fill,
         border = BorderStroke(1.dp, stroke),
@@ -78,7 +87,6 @@ fun Modifier.pressFeedback(
     return this.graphicsLayer {
         scaleX = scale
         scaleY = scale * depth
-        shadowElevation = if (pressed) 1.dp.toPx() else 6.dp.toPx()
     }
 }
 
@@ -90,4 +98,4 @@ fun Modifier.pressClickable(enabled: Boolean = true, onClick: () -> Unit): Modif
         .clickable(enabled = enabled, interactionSource = interaction, indication = null, onClick = onClick)
 }
 
-private fun Color.luminance(): Float = 0.2126f * red + 0.7152f * green + 0.0722f * blue
+internal fun Color.luminance(): Float = 0.2126f * red + 0.7152f * green + 0.0722f * blue

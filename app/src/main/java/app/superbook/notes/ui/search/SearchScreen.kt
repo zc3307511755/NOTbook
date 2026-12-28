@@ -4,12 +4,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -25,7 +23,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.superbook.notes.AppContainer
 import app.superbook.notes.data.db.NoteEntity
+import app.superbook.notes.ui.components.EmptyStateMotion
 import app.superbook.notes.ui.components.SearchBarField
+import app.superbook.notes.ui.components.SkeletonNoteList
 import app.superbook.notes.ui.home.NoteCard
 import kotlinx.coroutines.delay
 
@@ -71,28 +71,33 @@ fun SearchScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String, S
                 onValueChange = { query = it },
                 placeholder = "标题、正文或笔记本",
             )
-            if (query.isBlank()) {
-                Text(
+            when {
+                query.isBlank() -> EmptyStateMotion(
+                    "搜索笔记",
                     "输入标题、正文或笔记本名称",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 24.dp),
+                    Modifier.weight(1f),
                 )
-            } else if (searching) {
-                Text(
-                    "正在搜索…",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 24.dp),
-                )
-            } else if (searched && results.isEmpty()) {
-                Text(
+                searching -> SkeletonNoteList(Modifier.weight(1f).padding(top = 8.dp))
+                searched && results.isEmpty() -> EmptyStateMotion(
                     "没有找到「$query」",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 24.dp),
+                    "换个词再试试。",
+                    Modifier.weight(1f),
                 )
-            }
-            LazyColumn(contentPadding = PaddingValues(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(results, key = { it.uuid }) { note ->
-                    NoteCard(note, names[note.notebookUuid], container.repo.displayTitle(note), { id -> onOpen(id, query) }, snippets[note.uuid])
+                else -> LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    items(results, key = { it.uuid }) { note ->
+                        NoteCard(
+                            note = note,
+                            notebookName = names[note.notebookUuid],
+                            title = container.repo.displayTitle(note),
+                            onOpen = { id -> onOpen(id, query) },
+                            snippet = snippets[note.uuid],
+                            container = container,
+                        )
+                    }
                 }
             }
         }

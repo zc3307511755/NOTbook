@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -31,6 +30,8 @@ import java.util.Date
 import java.util.Locale
 import app.superbook.notes.AppContainer
 import app.superbook.notes.domain.Limits
+import app.superbook.notes.ui.components.EmptyStateMotion
+import app.superbook.notes.ui.components.GlassSurface
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -54,11 +55,14 @@ fun TrashScreen(container: AppContainer, onBack: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             if (notes.isEmpty()) {
-                Text("回收站是空的", modifier = Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.titleMedium)
-            }
-            LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                EmptyStateMotion("回收站是空的", "删除的笔记会在这里保留一段时间。", Modifier.weight(1f))
+            } else LazyColumn(
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 items(notes, key = { it.uuid }) { note ->
-                    Card(Modifier.fillMaxWidth()) {
+                    GlassSurface(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp)) {
                             Text(container.repo.displayTitle(note), style = MaterialTheme.typography.titleMedium)
                             note.deletedAt?.let { deletedAt ->

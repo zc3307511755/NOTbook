@@ -56,6 +56,7 @@ class EditorViewModel(
     private val undo = ArrayDeque<NoteDocument>()
     private val redo = ArrayDeque<NoteDocument>()
     private var saveJob: Job? = null
+    private var appearanceJob: Job? = null
     private var applyingHistory = false
     private val saveMutex = Mutex()
     private val saveScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -136,11 +137,11 @@ class EditorViewModel(
 
     fun setPaper(id: String) {
         if (_state.value.locked || _state.value.missing) return
-        saveScope.launch {
+        appearanceJob = saveScope.launch {
             flush()
             runCatching { container.repo.setNotePaper(noteId, id) }
                 .onSuccess { note ->
-                    _state.value = _state.value.copy(note = note, paperId = id, backgroundPath = null)
+                    _state.value = _state.value.copy(note = note, paperId = id, backgroundPath = note.backgroundPath)
                     savedFingerprint = fingerprint(_state.value)
                 }
                 .onFailure { _state.value = _state.value.copy(message = it.message ?: "无法更换纸张") }
@@ -149,7 +150,7 @@ class EditorViewModel(
 
     fun setBackgroundPhoto(bytes: ByteArray) {
         if (_state.value.locked || _state.value.missing) return
-        saveScope.launch {
+        appearanceJob = saveScope.launch {
             flush()
             runCatching { container.repo.setNoteBackground(noteId, bytes) }
                 .onSuccess { note ->
@@ -162,7 +163,7 @@ class EditorViewModel(
 
     fun clearBackgroundPhoto() {
         if (_state.value.locked || _state.value.missing) return
-        saveScope.launch {
+        appearanceJob = saveScope.launch {
             flush()
             runCatching { container.repo.clearNoteBackground(noteId) }
                 .onSuccess { note ->
@@ -317,12 +318,17 @@ class EditorViewModel(
     }
 
     suspend fun discardIfEmpty() {
+        appearanceJob?.join()
         flush()
         val current = _state.value
         if (current.locked || current.missing || current.note == null) return
+        val note = container.repo.getNote(noteId) ?: return
         if (current.document.charCount() > 0 || current.document.attachmentCount() > 0) return
-        if (current.note.pinnedAt != null) return
+        if (note.pinnedAt != null) return
         if (container.repo.reminderFor(noteId)?.enabled == true) return
+        if (!note.backgroundPath.isNullOrBlank()) return
+        val defaultPaper = container.settings.current().defaultPaper
+        if (note.paperId != defaultPaper) return
         container.permanentlyDelete(noteId)
     }
 

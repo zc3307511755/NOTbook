@@ -672,4 +672,24 @@ class StorageRoomTest {
         assertTrue(blob.isNotEmpty())
         assertTrue(!File(files.migrationDir, "payload.sbk").exists())
     }
+
+    @Test
+    fun changingPaperKeepsGalleryBackground() = runBlocking {
+        val note = repo.createNote(document = NoteDocument(listOf(NoteBlock.Paragraph(text = "纸张"))))
+        val withPhoto = repo.setNoteBackground(note.uuid, "keep-photo".encodeToByteArray())
+        val path = withPhoto.backgroundPath!!
+        val updated = repo.setNotePaper(note.uuid, "rose")
+        assertEquals("rose", updated.paperId)
+        assertEquals(path, updated.backgroundPath)
+        assertEquals("keep-photo", File(updated.backgroundPath!!).readText())
+    }
+
+    @Test
+    fun rewritingNoteBackgroundKeepsReadableFile() = runBlocking {
+        val note = repo.createNote()
+        repo.setNoteBackground(note.uuid, "first-bg".encodeToByteArray())
+        val rewritten = repo.setNoteBackground(note.uuid, "second-bg".encodeToByteArray())
+        assertEquals("second-bg", File(rewritten.backgroundPath!!).readText())
+        assertTrue(!File(files.noteBackgrounds, "${note.uuid}.jpg.tmp").exists())
+    }
 }

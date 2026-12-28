@@ -145,10 +145,15 @@ class AttachmentStore(private val context: Context) {
 
     fun writeNoteBackground(noteUuid: String, bytes: ByteArray, encryptKey: SecretKey?): String {
         val encrypted = encryptKey != null
-        noteBackgroundFile(noteUuid, true).delete()
-        noteBackgroundFile(noteUuid, false).delete()
         val dest = noteBackgroundFile(noteUuid, encrypted)
-        dest.writeBytes(if (encryptKey != null) CryptoEngine.encrypt(bytes, encryptKey) else bytes)
+        val tmp = File(noteBackgrounds, dest.name + ".tmp")
+        tmp.writeBytes(if (encryptKey != null) CryptoEngine.encrypt(bytes, encryptKey) else bytes)
+        if (dest.exists()) dest.delete()
+        if (!tmp.renameTo(dest)) {
+            tmp.copyTo(dest, overwrite = true)
+            tmp.delete()
+        }
+        noteBackgroundFile(noteUuid, !encrypted).delete()
         return dest.absolutePath
     }
 

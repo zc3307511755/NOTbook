@@ -1,10 +1,8 @@
 package app.superbook.notes.ui.countdown
 
 import android.net.Uri
-import androidx.compose.foundation.clickable
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,8 +17,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -48,6 +44,8 @@ import androidx.compose.ui.unit.dp
 import app.superbook.notes.AppContainer
 import app.superbook.notes.data.db.CountdownEntity
 import app.superbook.notes.domain.CountdownMath
+import app.superbook.notes.ui.components.EmptyStateMotion
+import app.superbook.notes.ui.components.GlassSurface
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
 import java.io.File
@@ -73,10 +71,7 @@ fun CountdownScreen(container: AppContainer, focusId: String? = null) {
     }
     Column(Modifier.fillMaxSize()) {
         if (items.isEmpty()) {
-            Column(Modifier.weight(1f).padding(32.dp), verticalArrangement = Arrangement.Center) {
-                Text("还没有倒数日", style = MaterialTheme.typography.titleLarge)
-                Text("记录生日、考试或纪念日。", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            EmptyStateMotion("还没有倒数日", "记录生日、考试或纪念日。", Modifier.weight(1f))
         } else {
             LazyColumn(
                 Modifier.weight(1f),
@@ -127,19 +122,16 @@ private fun CountdownCard(
     onDelete: () -> Unit,
 ) {
     val days = CountdownMath.daysBetween(item.eventAt, System.currentTimeMillis(), item.countDown, item.repeatYearly)
-    Card(
-        Modifier.fillMaxWidth(),
-        colors = if (focused) {
-            CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
-        } else {
-            CardDefaults.cardColors()
-        },
+    GlassSurface(
+        modifier = Modifier.fillMaxWidth(),
+        tonal = if (focused) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
+        onClick = onEdit,
     ) {
         Box {
             if (item.backgroundPath != null) {
                 AsyncImage(model = File(item.backgroundPath), contentDescription = null, modifier = Modifier.fillMaxWidth().height(140.dp), contentScale = ContentScale.Crop)
             }
-            Column(Modifier.padding(16.dp).clickable(onClick = onEdit)) {
+            Column(Modifier.padding(16.dp)) {
                 Text(item.title, style = MaterialTheme.typography.titleMedium)
                 Text(
                     abs(days).toString() + when {

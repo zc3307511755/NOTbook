@@ -188,6 +188,8 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
                         nav.navigate("editor/${note.uuid}")
                     }
                 },
+                sharedTransitionScope = sharedScope,
+                animatedVisibilityScope = this,
             )
         }
         composable(
@@ -283,8 +285,8 @@ private fun HomeScaffold(
                     }
                 },
                 colors = TopAppBarDefaults.largeTopAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    scrolledContainerColor = MaterialTheme.colorScheme.surface,
+                    containerColor = MaterialTheme.colorScheme.background.copy(alpha = 0.92f),
+                    scrolledContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
                 ),
             )
         },
@@ -304,7 +306,7 @@ private fun HomeScaffold(
             }
         },
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)) {
                 tabs.forEach { item ->
                     val selected = tab == item
                     val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
