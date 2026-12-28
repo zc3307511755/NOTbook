@@ -68,6 +68,8 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
     val scope = rememberCoroutineScope()
     var gateReady by remember { mutableStateOf(false) }
     var locked by remember { mutableStateOf(false) }
+    var requestedTab by remember { mutableStateOf<String?>(null) }
+    var focusCountdown by remember { mutableStateOf<String?>(null) }
     val nav = rememberNavController()
 
     LaunchedEffect(sessionRev) {
@@ -80,11 +82,22 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
     LaunchedEffect(gateReady, launchRequest.token) {
         if (!gateReady || launchRequest.token == 0L) return@LaunchedEffect
         val startIntent = launchRequest.intent ?: return@LaunchedEffect
+        val host = startIntent.data?.host
+        val segment = startIntent.data?.pathSegments?.getOrNull(0)
+        if (host == "countdown" || startIntent.getBooleanExtra("open_countdown", false)) {
+            requestedTab = "countdown"
+            focusCountdown = (startIntent.getStringExtra("countdown_uuid") ?: segment)
+                ?.takeIf { it.isNotBlank() && it != "list" && it != "new" }
+            if (!nav.popBackStack("home", inclusive = false)) {
+                nav.navigate("home") { launchSingleTop = true }
+            }
+            return@LaunchedEffect
+        }
         val startMode = startIntent.data?.getQueryParameter("mode")
-        val startNote = startIntent.data?.pathSegments?.getOrNull(0)?.takeIf { it != "new" }
+        val startNote = segment?.takeIf { host == "note" && it != "new" }
             ?: startIntent.getStringExtra("note_uuid")
         when {
-            startNote != null && startNote != "new" -> nav.navigate("editor/$startNote") { launchSingleTop = true }
+            !startNote.isNullOrBlank() && startNote != "new" -> nav.navigate("editor/$startNote") { launchSingleTop = true }
             !startMode.isNullOrBlank() -> {
                 val doc = when (startMode) {
                     "todo" -> NoteDocument.empty(todo = true)
@@ -102,6 +115,7 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
         composable("home") {
             HomeScaffold(
                 settings = settings,
+                requestedTab = requestedTab,
                 onSearch = { nav.navigate("search") },
                 onSettings = { nav.navigate("settings") },
                 onNew = {
@@ -116,7 +130,7 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
                 notebooks = {
                     NotebooksScreen(container, onOpenNotebook = { nav.navigate("notebook/$it") })
                 },
-                countdown = { CountdownScreen(container) },
+                countdown = { CountdownScreen(container, focusCountdown) },
             )
         }
         composable("search") { SearchScreen(container, onBack = { nav.popBackStack() }, onOpen = { nav.navigate("editor/$it") }) }
@@ -193,6 +207,7 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
 @Composable
 private fun HomeScaffold(
     settings: AppSettings,
+    requestedTab: String?,
     onSearch: () -> Unit,
     onSettings: () -> Unit,
     onNew: () -> Unit,
@@ -203,10 +218,13 @@ private fun HomeScaffold(
     val tabs = buildList {
         if (settings.showTimeline) add("timeline")
         if (settings.showNotebooks) add("notebooks")
-        if (settings.showCountdown) add("countdown")
+        if (settings.showCountdown || requestedTab == "countdown") add("countdown")
     }.ifEmpty { listOf("timeline") }
-    var tab by remember { mutableStateOf(tabs.first()) }
+    var tab by remember { mutableStateOf(requestedTab?.takeIf { it in tabs } ?: tabs.first()) }
     if (tab !in tabs) tab = tabs.first()
+    LaunchedEffect(requestedTab) {
+        if (requestedTab != null && requestedTab in tabs) tab = requestedTab
+    }
 
     val title = when (tab) {
         "notebooks" -> "笔记本"

@@ -1,12 +1,9 @@
 package app.superbook.notes.widget
 
-import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.Context
-import android.content.Intent
 import android.widget.RemoteViews
-import app.superbook.notes.MainActivity
 import app.superbook.notes.R
 import app.superbook.notes.SuperbookApp
 import app.superbook.notes.domain.CountdownMath
@@ -37,13 +34,7 @@ class CountdownWidgetReceiver : AppWidgetProvider() {
                             if (item.countDown) "天后" else "天了",
                         )
                     }
-                    val open = PendingIntent.getActivity(
-                        context,
-                        40_000 + id,
-                        Intent(context, MainActivity::class.java).apply { putExtra("open_countdown", true) },
-                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                    )
-                    views.setOnClickPendingIntent(R.id.widget_countdown_root, open)
+                    views.setOnClickPendingIntent(R.id.widget_countdown_root, openCountdown(context, item?.uuid))
                     appWidgetManager.updateAppWidget(id, views)
                 }
             } finally {

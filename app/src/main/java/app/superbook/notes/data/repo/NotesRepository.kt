@@ -94,19 +94,25 @@ class NotesRepository(
     suspend fun search(query: String): List<NoteEntity> = withContext(Dispatchers.IO) {
         val q = query.trim()
         if (q.isBlank()) return@withContext emptyList()
-        val notebooks = db.notebooks().allActive().associateBy { it.uuid }
-        db.notes().all()
-            .filter { it.deletedAt == null }
-            .filterVisible()
-            .filter { note ->
-                val notebookName = note.notebookUuid?.let { notebooks[it]?.name }.orEmpty()
+        val like = escapeLike(q)
+        val fromSql = db.notes().search(like, unlockedIds())
+        val openEncrypted = db.notebooks().allActive().filter { notebook ->
+            notebook.encrypted && session.isNotebookUnlocked(notebook.uuid)
+        }
+        val fromOpen = if (openEncrypted.isEmpty()) {
+            emptyList()
+        } else {
+            val names = openEncrypted.associate { it.uuid to it.name }
+            db.notes().inNotebooks(openEncrypted.map { it.uuid }).filter { note ->
+                val notebookName = note.notebookUuid?.let { names[it] }.orEmpty()
                 val title = displayTitle(note)
                 val body = runCatching { decodeDocument(note).plainText() }.getOrDefault("")
                 title.contains(q, ignoreCase = true) ||
                     body.contains(q, ignoreCase = true) ||
                     notebookName.contains(q, ignoreCase = true)
             }
-            .sortedByDescending { it.updatedAt }
+        }
+        (fromSql + fromOpen).distinctBy { it.uuid }.sortedByDescending { it.updatedAt }
     }
 
     suspend fun createNote(
@@ -530,6 +536,10 @@ class NotesRepository(
     }
 
     private data class StoredBody(val title: String, val bodyJson: String, val encrypted: Boolean)
+}
+
+internal fun escapeLike(raw: String): String {
+    return raw.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 }
 
 object ReminderTypes {

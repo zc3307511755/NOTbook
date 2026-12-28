@@ -2,6 +2,8 @@ package app.superbook.notes
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import app.superbook.notes.backup.BackupService
+import app.superbook.notes.backup.ConflictChoice
 import app.superbook.notes.data.crypto.UnlockSession
 import app.superbook.notes.data.db.AppDatabase
 import app.superbook.notes.data.files.AttachmentStore
@@ -13,11 +15,13 @@ import app.superbook.notes.domain.model.NoteDocument
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Assert.fail
 import org.junit.Test
+import java.io.File
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -53,6 +57,8 @@ class StorageRoomTest {
         repo.saveNote(note.uuid, NoteDocument(listOf(NoteBlock.Paragraph(text = "季度计划"))), notebook.uuid, "sand")
         assertEquals(1, repo.search("季度").size)
         assertEquals(1, repo.search("工作").size)
+        assertTrue(repo.search("%").isEmpty())
+        assertTrue(repo.search("季_计划").isEmpty())
 
         repo.encryptNotebook(notebook.uuid, "secret-pass".toCharArray())
         repo.session.lockNotebook(notebook.uuid)
@@ -111,5 +117,54 @@ class StorageRoomTest {
             assertTrue(e.message!!.contains("解锁"))
         }
         assertEquals(before, repo.getNote(note.uuid)!!.bodyJson)
+    }
+
+    @Test
+    fun encryptedImportCopyDoesNotShareAttachmentFiles() = runBlocking {
+        val secret = repo.createNotebook("私密")
+        val note = repo.createNote(
+            notebookUuid = secret.uuid,
+            document = NoteDocument(listOf(NoteBlock.Paragraph(text = "原文"))),
+        )
+        val att = repo.addAttachment(note.uuid, AttachmentKind.IMAGE, "jpg", "image/jpeg", "hello-image".encodeToByteArray())
+        val doc = NoteDocument(
+            listOf(
+                NoteBlock.Paragraph(text = "原文"),
+                NoteBlock.Attachment(attachmentId = att.uuid, kind = AttachmentKind.IMAGE),
+            ),
+        )
+        repo.saveNote(note.uuid, doc, secret.uuid, "sand")
+        repo.encryptNotebook(secret.uuid, "pw-secret".toCharArray())
+        val backup = BackupService(repo, files, {}, { null })
+        val dest = File(files.backupDir, "copy-test.sbk")
+        backup.createBackup("backup-pass".toCharArray(), dest)
+        backup.restore(
+            "backup-pass".toCharArray(),
+            dest.readBytes(),
+            mapOf(note.uuid to ConflictChoice.IMPORT_COPY),
+        )
+        val copy = repo.allNotes().single { it.uuid != note.uuid }
+        val copyAtt = repo.attachmentsFor(copy.uuid).single()
+        val origAtt = repo.attachmentsFor(note.uuid).single()
+        assertNotEquals(origAtt.uuid, copyAtt.uuid)
+        assertNotEquals(origAtt.relativePath, copyAtt.relativePath)
+        assertTrue(files.fileFor(origAtt.relativePath).exists())
+        assertTrue(files.fileFor(copyAtt.relativePath).exists())
+        assertEquals(listOf(copyAtt.uuid), repo.decodeDocument(copy).attachmentIds())
+
+        repo.permanentlyDelete(copy.uuid)
+        repo.session.lockNotebook(secret.uuid)
+        backup.restore(
+            "backup-pass".toCharArray(),
+            dest.readBytes(),
+            mapOf(note.uuid to ConflictChoice.IMPORT_COPY),
+            notebookPasswords = mapOf(secret.uuid to "pw-secret".toCharArray()),
+        )
+        val copyAgain = repo.allNotes().single { it.uuid != note.uuid }
+        assertTrue(repo.unlockNotebook(secret.uuid, "pw-secret".toCharArray()))
+        val againAtt = repo.attachmentsFor(copyAgain.uuid).single()
+        assertNotEquals(origAtt.relativePath, againAtt.relativePath)
+        assertEquals(listOf(againAtt.uuid), repo.decodeDocument(copyAgain).attachmentIds())
+        assertTrue(files.fileFor(origAtt.relativePath).exists())
     }
 }

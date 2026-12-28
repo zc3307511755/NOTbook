@@ -15,9 +15,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -25,6 +27,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,10 +50,15 @@ import java.util.UUID
 import kotlin.math.abs
 
 @Composable
-fun CountdownScreen(container: AppContainer) {
+fun CountdownScreen(container: AppContainer, focusId: String? = null) {
     val items by container.repo.countdowns().collectAsState(initial = emptyList())
+    val listState = rememberLazyListState()
     var editing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    LaunchedEffect(focusId, items) {
+        val index = items.indexOfFirst { it.uuid == focusId }
+        if (index >= 0) listState.animateScrollToItem(index)
+    }
     Column(Modifier.fillMaxSize()) {
         if (items.isEmpty()) {
             Column(Modifier.weight(1f).padding(32.dp), verticalArrangement = Arrangement.Center) {
@@ -58,9 +66,14 @@ fun CountdownScreen(container: AppContainer) {
                 Text("记录生日、考试或纪念日。", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else {
-            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            LazyColumn(
+                Modifier.weight(1f),
+                state = listState,
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 items(items, key = { it.uuid }) { item ->
-                    CountdownCard(item) {
+                    CountdownCard(item, focused = item.uuid == focusId) {
                         scope.launch { container.repo.deleteCountdown(item.uuid) }
                     }
                 }
@@ -74,9 +87,16 @@ fun CountdownScreen(container: AppContainer) {
 }
 
 @Composable
-private fun CountdownCard(item: CountdownEntity, onDelete: () -> Unit) {
+private fun CountdownCard(item: CountdownEntity, focused: Boolean, onDelete: () -> Unit) {
     val days = CountdownMath.daysBetween(item.eventAt, System.currentTimeMillis(), item.countDown, item.repeatYearly)
-    Card(Modifier.fillMaxWidth()) {
+    Card(
+        Modifier.fillMaxWidth(),
+        colors = if (focused) {
+            CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+        } else {
+            CardDefaults.cardColors()
+        },
+    ) {
         Box {
             if (item.backgroundPath != null) {
                 AsyncImage(model = File(item.backgroundPath), contentDescription = null, modifier = Modifier.fillMaxWidth().height(140.dp), contentScale = ContentScale.Crop)

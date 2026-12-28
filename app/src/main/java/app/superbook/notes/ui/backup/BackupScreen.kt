@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -13,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -50,6 +52,8 @@ fun BackupScreen(container: AppContainer, onBack: () -> Unit) {
     var preview by remember { mutableStateOf<BackupPreview?>(null) }
     var pendingBlob by remember { mutableStateOf<ByteArray?>(null) }
     var confirmRestore by remember { mutableStateOf<Map<String, ConflictChoice>?>(null) }
+    var choices by remember { mutableStateOf<Map<String, ConflictChoice>>(emptyMap()) }
+    var notebookPasswords by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     val createDoc = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
@@ -74,10 +78,18 @@ fun BackupScreen(container: AppContainer, onBack: () -> Unit) {
                     context.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
                 }
                 pendingBlob = blob
-                preview = withContext(Dispatchers.IO) {
+                val next = withContext(Dispatchers.IO) {
                     container.backup.preview(password.toCharArray(), blob, container.repo.allNotes())
                 }
-                status = "已读取备份，请确认后恢复。"
+                preview = next
+                choices = next.conflicts.associate { conflict ->
+                    conflict.uuid to if (conflict.backupUpdatedAt > conflict.localUpdatedAt) {
+                        ConflictChoice.OVERWRITE
+                    } else {
+                        ConflictChoice.KEEP_LOCAL
+                    }
+                }
+                status = "已读取备份。冲突的笔记可以逐条选择。"
             }.onFailure { status = it.message ?: "无法读取备份" }
         }
     }
@@ -118,36 +130,59 @@ fun BackupScreen(container: AppContainer, onBack: () -> Unit) {
                 Text("备份时间：${SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA).format(Date(p.createdAt))}")
                 Text("笔记 ${p.noteCount} · 笔记本 ${p.notebookCount} · 附件 ${p.attachmentCount}")
                 Text("提醒 ${p.reminderCount} · 倒数日 ${p.countdownCount}")
-                if (p.conflicts.isEmpty()) Text("没有冲突")
+                if (p.conflicts.isEmpty()) Text("没有冲突，恢复会补上备份里多出来的内容。")
                 p.conflicts.forEach { c ->
+                    val selected = choices[c.uuid] ?: ConflictChoice.KEEP_LOCAL
+                    Text(c.title, style = MaterialTheme.typography.titleSmall)
                     Text(
-                        "冲突：${c.title}（本地 ${formatBackupTime(c.localUpdatedAt)} / 备份 ${formatBackupTime(c.backupUpdatedAt)}）",
+                        "本地 ${formatBackupTime(c.localUpdatedAt)} · 备份 ${formatBackupTime(c.backupUpdatedAt)}",
                         style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(
+                            selected = selected == ConflictChoice.KEEP_LOCAL,
+                            onClick = { choices = choices + (c.uuid to ConflictChoice.KEEP_LOCAL) },
+                            label = { Text("保留本地") },
+                        )
+                        FilterChip(
+                            selected = selected == ConflictChoice.OVERWRITE,
+                            onClick = { choices = choices + (c.uuid to ConflictChoice.OVERWRITE) },
+                            label = { Text("用备份") },
+                        )
+                        FilterChip(
+                            selected = selected == ConflictChoice.IMPORT_COPY,
+                            onClick = { choices = choices + (c.uuid to ConflictChoice.IMPORT_COPY) },
+                            label = { Text("存副本") },
+                        )
+                    }
+                    val notebookId = c.notebookUuid
+                    if (selected == ConflictChoice.IMPORT_COPY && c.encrypted && notebookId != null &&
+                        !container.session.isNotebookUnlocked(notebookId)
+                    ) {
+                        OutlinedTextField(
+                            value = notebookPasswords[notebookId].orEmpty(),
+                            onValueChange = { notebookPasswords = notebookPasswords + (notebookId to it) },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("${c.notebookName ?: "笔记本"}密码") },
+                            visualTransformation = PasswordVisualTransformation(),
+                        )
+                    }
                 }
                 Button(
-                    onClick = { confirmRestore = p.conflicts.associate { it.uuid to ConflictChoice.OVERWRITE } },
+                    onClick = { confirmRestore = p.conflicts.associate { it.uuid to (choices[it.uuid] ?: ConflictChoice.KEEP_LOCAL) } },
                     modifier = Modifier.fillMaxWidth(),
-                ) { Text("覆盖冲突并恢复") }
-                Button(
-                    onClick = { confirmRestore = p.conflicts.associate { it.uuid to ConflictChoice.KEEP_LOCAL } },
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("冲突时保留本地") }
-                Button(
-                    onClick = { confirmRestore = p.conflicts.associate { it.uuid to ConflictChoice.IMPORT_COPY } },
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("冲突时导入为副本") }
+                ) { Text("按每条笔记的选择恢复") }
             }
             Text(status, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
     val choice = confirmRestore
     if (choice != null) {
-        val label = when (choice.values.firstOrNull()) {
-            ConflictChoice.KEEP_LOCAL -> "冲突的笔记会保留手机上的版本。"
-            ConflictChoice.IMPORT_COPY -> "冲突的笔记会额外导入一份。加密笔记的附件仍指向原来的那份。"
-            else -> "冲突的笔记会被备份覆盖。"
-        }
+        val keep = choice.values.count { it == ConflictChoice.KEEP_LOCAL }
+        val overwrite = choice.values.count { it == ConflictChoice.OVERWRITE }
+        val copy = choice.values.count { it == ConflictChoice.IMPORT_COPY }
+        val label = "保留本地 $keep 条，用备份覆盖 $overwrite 条，另存副本 $copy 条。副本会带上自己的附件。"
         AlertDialog(
             onDismissRequest = { confirmRestore = null },
             title = { Text("恢复备份") },
@@ -158,14 +193,16 @@ fun BackupScreen(container: AppContainer, onBack: () -> Unit) {
                     confirmRestore = null
                     scope.launch {
                         val blob = pendingBlob ?: return@launch
-                        val done = when (selected.values.firstOrNull()) {
-                            ConflictChoice.KEEP_LOCAL -> "已恢复，冲突项保留本地"
-                            ConflictChoice.IMPORT_COPY -> "冲突项已作为副本导入"
-                            else -> "恢复完成"
-                        }
+                        val done = "恢复完成：保留本地 $keep 条，覆盖 $overwrite 条，副本 $copy 条"
+                        val passwords = notebookPasswords.mapValues { it.value.toCharArray() }
                         runCatching {
                             withContext(Dispatchers.IO) {
-                                container.backup.restore(password.toCharArray(), blob, selected)
+                                container.backup.restore(
+                                    password.toCharArray(),
+                                    blob,
+                                    selected,
+                                    notebookPasswords = passwords,
+                                )
                             }
                             container.scheduler.rescheduleAll()
                             status = done
