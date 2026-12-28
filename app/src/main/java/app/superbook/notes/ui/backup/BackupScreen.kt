@@ -54,6 +54,14 @@ fun BackupScreen(container: AppContainer, onBack: () -> Unit) {
     var confirmRestore by remember { mutableStateOf<Map<String, ConflictChoice>?>(null) }
     var choices by remember { mutableStateOf<Map<String, ConflictChoice>>(emptyMap()) }
     var notebookPasswords by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var conflictTitles by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    androidx.compose.runtime.LaunchedEffect(preview) {
+        val conflicts = preview?.conflicts.orEmpty()
+        conflictTitles = conflicts.associate { conflict ->
+            val note = container.repo.getNote(conflict.uuid)
+            conflict.uuid to (note?.let { container.repo.displayTitle(it) } ?: conflict.title)
+        }
+    }
     val createDoc = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
@@ -133,7 +141,7 @@ fun BackupScreen(container: AppContainer, onBack: () -> Unit) {
                 if (p.conflicts.isEmpty()) Text("没有冲突，恢复会补上备份里多出来的内容。")
                 p.conflicts.forEach { c ->
                     val selected = choices[c.uuid] ?: ConflictChoice.KEEP_LOCAL
-                    Text(c.title, style = MaterialTheme.typography.titleSmall)
+                    Text(conflictTitles[c.uuid] ?: c.title, style = MaterialTheme.typography.titleSmall)
                     Text(
                         "本地 ${formatBackupTime(c.localUpdatedAt)} · 备份 ${formatBackupTime(c.backupUpdatedAt)}",
                         style = MaterialTheme.typography.bodySmall,

@@ -26,6 +26,9 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
                 val reminderId = intent.getStringExtra(ReminderScheduler.EXTRA_REMINDER_ID) ?: return@launch
                 val reminder = app.container.repo.allReminders().firstOrNull { it.uuid == reminderId } ?: return@launch
                 if (!reminder.enabled) return@launch
+                if (reminder.type == ReminderTypes.DAILY_WRITE && !app.container.settings.current().dailyReminderEnabled) {
+                    return@launch
+                }
                 val note = reminder.noteUuid?.let { app.container.repo.getNote(it) }
                 if (reminder.noteUuid != null && (note == null || note.deletedAt != null)) return@launch
                 show(context, app, reminder.noteUuid, reminder.type)

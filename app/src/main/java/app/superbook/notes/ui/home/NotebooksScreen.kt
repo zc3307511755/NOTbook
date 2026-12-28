@@ -77,7 +77,11 @@ fun NotebooksScreen(container: AppContainer, onOpenNotebook: (String) -> Unit) {
                             Text(
                                 listOf(
                                     if (nb.encrypted) "已加密" else "本地笔记本",
-                                    "${counts[nb.uuid] ?: 0} 条笔记",
+                                    if (nb.encrypted && !container.session.isNotebookUnlocked(nb.uuid)) {
+                                        "解锁后可见"
+                                    } else {
+                                        "${counts[nb.uuid] ?: 0} 条笔记"
+                                    },
                                 ).joinToString(" · "),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

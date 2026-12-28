@@ -123,7 +123,19 @@ fun EditorScreen(
     fun leave() {
         if (leaving) return
         leaving = true
+        val rec = recorder
+        recorder = null
+        val audio = if (rec != null) {
+            runCatching { rec.stop() }
+            runCatching { rec.release() }
+            recording = false
+            recordFile?.takeIf { it.exists() && it.length() > 0 }?.readBytes()
+        } else {
+            null
+        }
+        recordFile = null
         scope.launch {
+            if (audio != null) vm.addAttachmentNow(AttachmentKind.AUDIO, "m4a", "audio/mp4", audio)
             vm.discardIfEmpty()
             onBack()
         }

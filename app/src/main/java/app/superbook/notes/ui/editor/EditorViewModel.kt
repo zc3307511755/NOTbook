@@ -167,28 +167,30 @@ class EditorViewModel(
     }
 
     fun addAttachment(kind: AttachmentKind, ext: String, mime: String, bytes: ByteArray) {
-        saveScope.launch {
-            val doc = _state.value.document
-            if (doc.attachmentCount() >= Limits.MAX_ATTACHMENTS) {
-                _state.value = _state.value.copy(message = "附件不能超过 ${Limits.MAX_ATTACHMENTS} 个")
-                return@launch
-            }
-            if (bytes.size > Limits.LARGE_VIDEO_BYTES) {
-                _state.value = _state.value.copy(message = "附件不能超过 ${Limits.LARGE_VIDEO_BYTES / (1024 * 1024)} MB")
-                return@launch
-            }
-            saveJob?.cancel()
-            val result = saveMutex.withLock {
-                val written = writeUnlocked(_state.value)
-                if (written.isFailure) return@withLock written
-                runCatching {
-                    val att = container.repo.addAttachment(noteId, kind, ext, mime, bytes)
-                    commit(documentWithAttachment(att.uuid, kind), schedule = false)
-                    writeUnlocked(_state.value).getOrThrow()
-                }
-            }
-            result.onFailure { _state.value = _state.value.copy(message = it.message ?: "附件保存失败") }
+        saveScope.launch { addAttachmentNow(kind, ext, mime, bytes) }
+    }
+
+    suspend fun addAttachmentNow(kind: AttachmentKind, ext: String, mime: String, bytes: ByteArray) {
+        val doc = _state.value.document
+        if (doc.attachmentCount() >= Limits.MAX_ATTACHMENTS) {
+            _state.value = _state.value.copy(message = "附件不能超过 ${Limits.MAX_ATTACHMENTS} 个")
+            return
         }
+        if (bytes.size > Limits.LARGE_VIDEO_BYTES) {
+            _state.value = _state.value.copy(message = "附件不能超过 ${Limits.LARGE_VIDEO_BYTES / (1024 * 1024)} MB")
+            return
+        }
+        saveJob?.cancel()
+        val result = saveMutex.withLock {
+            val written = writeUnlocked(_state.value)
+            if (written.isFailure) return@withLock written
+            runCatching {
+                val att = container.repo.addAttachment(noteId, kind, ext, mime, bytes)
+                commit(documentWithAttachment(att.uuid, kind), schedule = false)
+                writeUnlocked(_state.value).getOrThrow()
+            }
+        }
+        result.onFailure { _state.value = _state.value.copy(message = it.message ?: "附件保存失败") }
     }
 
     fun addAttachmentUri(kind: AttachmentKind, ext: String, mime: String, uri: Uri) {
