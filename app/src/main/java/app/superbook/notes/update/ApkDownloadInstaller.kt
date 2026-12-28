@@ -59,6 +59,10 @@ class ApkDownloadInstaller(private val context: Context) {
             if (file.length() < 1024 || read < 4 || !UpdateReleaseParser.hasZipMagic(header)) {
                 throw IllegalStateException("下载的文件不是有效的安装包")
             }
+            val archive = context.packageManager.getPackageArchiveInfo(file.absolutePath, 0)
+            if (archive?.packageName != context.packageName) {
+                throw IllegalStateException("下载的安装包不是 Superbook")
+            }
             file
         } catch (t: Throwable) {
             file.delete()
