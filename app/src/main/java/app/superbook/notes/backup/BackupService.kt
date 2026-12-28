@@ -150,6 +150,7 @@ class BackupService(
             val choice = choices[att.noteUuid]
             if (choice == ConflictChoice.KEEP_LOCAL || choice == ConflictChoice.IMPORT_COPY || att.noteUuid in skippedEncrypted) return@forEach
             val bytes = fileMap[att.zipEntry] ?: error("备份缺少附件：${att.relativePath}")
+            require(files.isSafeRelativePath(att.relativePath)) { "备份附件路径无效" }
             files.fileFor(att.relativePath).apply { parentFile?.mkdirs() }.writeBytes(bytes)
             repo.upsertAttachmentEntity(att.toEntity())
         }
@@ -215,6 +216,7 @@ class BackupService(
             val bytes = fileMap[att.zipEntry] ?: return@forEach
             val newAttId = UUID.randomUUID().toString()
             idMap[att.uuid] = newAttId
+            require(files.isSafeRelativePath(att.relativePath)) { "备份附件路径无效" }
             val newPath = "$copyId/${newAttId}-${att.relativePath.substringAfterLast('/')}"
             files.fileFor(newPath).apply { parentFile?.mkdirs() }.writeBytes(bytes)
             repo.upsertAttachmentEntity(

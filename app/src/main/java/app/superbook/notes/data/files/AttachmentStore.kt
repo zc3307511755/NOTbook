@@ -17,7 +17,19 @@ class AttachmentStore(private val context: Context) {
     val backupDir: File = File(context.filesDir, "backups").apply { mkdirs() }
     val migrationDir: File = File(context.cacheDir, "migration").apply { mkdirs() }
 
-    fun fileFor(relativePath: String): File = File(root, relativePath)
+    fun fileFor(relativePath: String): File {
+        require(isSafeRelativePath(relativePath)) { "附件路径无效" }
+        val file = File(root, relativePath)
+        val rootPath = root.canonicalFile
+        val target = file.canonicalFile
+        require(target.path == rootPath.path || target.path.startsWith(rootPath.path + File.separator)) { "附件路径无效" }
+        return file
+    }
+
+    fun isSafeRelativePath(relativePath: String): Boolean {
+        if (relativePath.isBlank() || relativePath.startsWith("/") || relativePath.contains('\\')) return false
+        return relativePath.split('/').none { it.isBlank() || it == "." || it == ".." }
+    }
 
     fun lengthOf(uri: Uri): Long {
         return runCatching {

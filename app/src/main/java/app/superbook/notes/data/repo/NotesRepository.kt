@@ -554,15 +554,14 @@ class NotesRepository(
         if (oldKey == null && newKey == null) return
         val plains = db.attachments().forNote(noteUuid).map { att ->
             val file = files.fileFor(att.relativePath)
+            if (!file.exists()) error("附件缺失，无法移动笔记：${att.relativePath}")
             val plain = when {
-                !file.exists() -> null
                 att.encrypted -> CryptoEngine.decrypt(file.readBytes(), oldKey ?: error("请先解锁原笔记本"))
                 else -> file.readBytes()
             }
             att to plain
         }
-        val staged = plains.mapNotNull { (att, plain) ->
-            if (plain == null) return@mapNotNull null
+        val staged = plains.map { (att, plain) ->
             val fileName = att.relativePath.substringAfterLast('/').removeSuffix(".sbx")
             val storedName = if (newKey != null) "$fileName.sbx" else fileName
             val newPath = "$noteUuid/$storedName"

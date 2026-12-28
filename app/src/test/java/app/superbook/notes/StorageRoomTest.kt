@@ -440,4 +440,14 @@ class StorageRoomTest {
         assertTrue(localNotebook.wrappedDek!!.contentEquals(after.wrappedDek!!))
         assertEquals("本地", repo.decodeDocument(repo.getNote(note.uuid)!!).plainText())
     }
+
+    @Test
+    fun attachmentPathCannotEscapeStore() {
+        try {
+            files.fileFor("../secret")
+            fail("escaping path should be rejected")
+        } catch (e: IllegalArgumentException) {
+            assertTrue(e.message!!.contains("路径"))
+        }
+    }
 }

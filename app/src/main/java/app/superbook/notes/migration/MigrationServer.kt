@@ -117,6 +117,7 @@ class MigrationServer(
         val first = text.lineSequence().first()
         val path = first.split(" ").getOrNull(1) ?: "/"
         val length = Regex("Content-Length:\\s*(\\d+)", RegexOption.IGNORE_CASE).find(text)?.groupValues?.get(1)?.toInt() ?: 0
+        if (length < 0 || length > 200 * 1024 * 1024) return null
         val body = ByteArray(length)
         var read = 0
         while (read < length) {
