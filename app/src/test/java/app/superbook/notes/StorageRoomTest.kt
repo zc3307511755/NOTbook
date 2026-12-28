@@ -6,6 +6,7 @@ import app.superbook.notes.backup.BackupService
 import app.superbook.notes.backup.ConflictChoice
 import app.superbook.notes.data.crypto.UnlockSession
 import app.superbook.notes.data.db.AppDatabase
+import app.superbook.notes.data.db.CountdownEntity
 import app.superbook.notes.data.db.ReminderEntity
 import app.superbook.notes.data.repo.ReminderTypes
 import app.superbook.notes.data.files.AttachmentStore
@@ -170,6 +171,34 @@ class StorageRoomTest {
         assertNotEquals(origAtt.relativePath, againAtt.relativePath)
         assertEquals(listOf(againAtt.uuid), repo.decodeDocument(copyAgain).attachmentIds())
         assertTrue(files.fileFor(origAtt.relativePath).exists())
+    }
+
+    @Test
+    fun keepLocalRestoreDoesNotReplaceReminderOrNewerCountdown() = runBlocking {
+        val note = repo.createNote(document = NoteDocument(listOf(NoteBlock.Paragraph(text = "备份"))))
+        repo.upsertReminder(
+            ReminderEntity("rem-backup", note.uuid, ReminderTypes.NOTE, 2_000L, 0, "NONE", true, 3101, 1L),
+        )
+        repo.upsertCountdown(
+            CountdownEntity("cd-1", "备份日子", 5_000L, true, false, null, 1L, 1L, false),
+        )
+        val backup = BackupService(repo, files, {}, { null })
+        val dest = File(files.backupDir, "reminder-keep.sbk")
+        backup.createBackup("backup-pass".toCharArray(), dest)
+        repo.deleteReminder("rem-backup")
+        repo.upsertReminder(
+            ReminderEntity("rem-local", note.uuid, ReminderTypes.NOTE, 9_000L, 0, "NONE", true, 3102, 2L),
+        )
+        repo.upsertCountdown(
+            CountdownEntity("cd-1", "本地日子", 8_000L, true, false, null, 1L, 9L, false),
+        )
+        backup.restore(
+            "backup-pass".toCharArray(),
+            dest.readBytes(),
+            mapOf(note.uuid to ConflictChoice.KEEP_LOCAL),
+        )
+        assertEquals(9_000L, repo.reminderFor(note.uuid)!!.eventAt)
+        assertEquals("本地日子", repo.getCountdown("cd-1")!!.title)
     }
 
     @Test

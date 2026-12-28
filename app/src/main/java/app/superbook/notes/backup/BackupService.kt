@@ -96,15 +96,20 @@ class BackupService(
         val existing = dbRestoreGet(restoreId)
         if (existing?.state == "COMMITTED") return
         val (payload, fileMap) = BackupCodec.decode(password, blob)
-        payload.notebooks.forEach { repo.upsertNotebookEntity(it.toEntity()) }
+        payload.notebooks.forEach { remote ->
+            val local = repo.getNotebook(remote.uuid)
+            if (local != null && local.updatedAt > remote.updatedAt) return@forEach
+            repo.upsertNotebookEntity(remote.toEntity())
+        }
         val localNotes = repo.allNotes().associateBy { it.uuid }
+        val copyIds = mutableMapOf<String, String>()
         payload.notes.forEach { remote ->
             val local = localNotes[remote.uuid]
             val choice = choices[remote.uuid] ?: if (local == null) ConflictChoice.OVERWRITE else ConflictChoice.KEEP_LOCAL
             when {
                 local == null -> repo.upsertNoteEntity(remote.toEntity())
                 choice == ConflictChoice.KEEP_LOCAL -> Unit
-                choice == ConflictChoice.IMPORT_COPY -> importCopy(remote, payload, fileMap, notebookPasswords)
+                choice == ConflictChoice.IMPORT_COPY -> copyIds[remote.uuid] = importCopy(remote, payload, fileMap, notebookPasswords)
                 else -> repo.upsertNoteEntity(remote.toEntity())
             }
         }
@@ -115,8 +120,40 @@ class BackupService(
             files.fileFor(att.relativePath).apply { parentFile?.mkdirs() }.writeBytes(bytes)
             repo.upsertAttachmentEntity(att.toEntity())
         }
-        payload.reminders.forEach { repo.upsertReminder(it.toEntity()) }
-        payload.countdowns.forEach { repo.upsertCountdown(it.toEntity()) }
+        payload.reminders.forEach { remote ->
+            val noteId = remote.noteUuid
+            if (noteId == null) {
+                val existing = repo.dailyReminder()
+                if (existing != null && existing.uuid != remote.uuid) repo.deleteReminder(existing.uuid)
+                repo.upsertReminder(remote.toEntity())
+                return@forEach
+            }
+            val localNote = localNotes[noteId]
+            val choice = choices[noteId] ?: if (localNote == null) ConflictChoice.OVERWRITE else ConflictChoice.KEEP_LOCAL
+            when (choice) {
+                ConflictChoice.KEEP_LOCAL -> Unit
+                ConflictChoice.IMPORT_COPY -> {
+                    val copyId = copyIds[noteId] ?: return@forEach
+                    repo.upsertReminder(
+                        remote.toEntity().copy(
+                            uuid = UUID.randomUUID().toString(),
+                            noteUuid = copyId,
+                            requestCode = app.superbook.notes.domain.ReminderMath.requestCodeForNote(copyId),
+                        )
+                    )
+                }
+                ConflictChoice.OVERWRITE -> {
+                    val existing = repo.reminderFor(noteId)
+                    if (existing != null && existing.uuid != remote.uuid) repo.deleteReminder(existing.uuid)
+                    repo.upsertReminder(remote.toEntity())
+                }
+            }
+        }
+        payload.countdowns.forEach { remote ->
+            val local = repo.getCountdown(remote.uuid)
+            if (local != null && local.updatedAt > remote.updatedAt) return@forEach
+            repo.upsertCountdown(remote.toEntity())
+        }
         dbRestore(RestoreTxnEntity(restoreId, "COMMITTED", System.currentTimeMillis()))
     }
 
@@ -125,7 +162,7 @@ class BackupService(
         payload: BackupPayload,
         fileMap: Map<String, ByteArray>,
         notebookPasswords: Map<String, CharArray>,
-    ) {
+    ): String {
         val copyId = UUID.randomUUID().toString()
         val idMap = linkedMapOf<String, String>()
         payload.attachments.filter { it.noteUuid == remote.uuid }.forEach { att ->
@@ -146,7 +183,7 @@ class BackupService(
                     bodyJson = rewriteAttachmentIds(remote.bodyJson, idMap),
                 )
             )
-            return
+            return copyId
         }
         val notebook = remote.notebookUuid?.let { repo.getNotebook(it) }
         val key = notebookKey(notebook, remote.notebookUuid?.let { notebookPasswords[it] })
@@ -162,6 +199,7 @@ class BackupService(
             CryptoEngine.encrypt("$plainTitle（导入）".encodeToByteArray(), key)
         )
         repo.upsertNoteEntity(remote.toEntity().copy(uuid = copyId, title = title, bodyJson = body))
+        return copyId
     }
 
     private fun notebookKey(notebook: NotebookEntity?, password: CharArray?): SecretKey? {

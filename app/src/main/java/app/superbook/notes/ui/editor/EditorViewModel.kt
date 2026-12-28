@@ -262,7 +262,7 @@ class EditorViewModel(
     }
 
     fun saveReminder(eventAt: Long, lead: Int, repeat: String) {
-        viewModelScope.launch {
+        saveScope.launch {
             val reminder = app.superbook.notes.data.db.ReminderEntity(
                 uuid = container.repo.reminderFor(noteId)?.uuid ?: UUID.randomUUID().toString(),
                 noteUuid = noteId,
@@ -282,7 +282,7 @@ class EditorViewModel(
     }
 
     fun clearReminder() {
-        viewModelScope.launch {
+        saveScope.launch {
             val existing = container.repo.reminderFor(noteId) ?: return@launch
             container.scheduler.cancel(existing.requestCode)
             container.repo.deleteReminder(existing.uuid)
