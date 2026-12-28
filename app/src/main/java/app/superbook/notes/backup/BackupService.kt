@@ -143,6 +143,10 @@ class BackupService(
                         skippedEncrypted += remote.uuid
                         return@forEach
                     }
+                    if (remote.deletedAt != null && local.deletedAt == null) {
+                        skippedEncrypted += remote.uuid
+                        return@forEach
+                    }
                     repo.upsertNoteEntity(remote.toEntity())
                 }
             }

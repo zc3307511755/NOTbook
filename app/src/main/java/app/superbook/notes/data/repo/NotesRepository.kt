@@ -131,6 +131,7 @@ class NotesRepository(
         val now = System.currentTimeMillis()
         val paper = paperId ?: settings.current().defaultPaper
         val notebook = notebookUuid?.let { db.notebooks().get(it) }
+        if (notebook?.deletedAt != null) error("笔记本已删除")
         if (notebook?.encrypted == true && !session.isNotebookUnlocked(notebook.uuid)) {
             error("请先解锁笔记本")
         }
@@ -166,6 +167,7 @@ class NotesRepository(
         require(document.charCount() <= Limits.MAX_NOTE_CHARS) { "正文超过 ${Limits.MAX_NOTE_CHARS} 字" }
         require(document.attachmentCount() <= Limits.MAX_ATTACHMENTS) { "附件不能超过 ${Limits.MAX_ATTACHMENTS} 个" }
         val existing = db.notes().get(uuid) ?: error("笔记不存在")
+        require(existing.deletedAt == null) { "这条笔记在回收站里，请先恢复再编辑" }
         val stored = protectForStorage(document, notebookUuid)
         if (existing.notebookUuid != notebookUuid || existing.encrypted != stored.encrypted) {
             reprotectAttachments(
@@ -448,6 +450,7 @@ class NotesRepository(
         write: (id: String, key: SecretKey?) -> Pair<String, Long>,
     ): AttachmentEntity {
         val note = db.notes().get(noteUuid) ?: error("笔记不存在")
+        require(note.deletedAt == null) { "这条笔记在回收站里，请先恢复再编辑" }
         require(note.attachmentCount < Limits.MAX_ATTACHMENTS) { "附件不能超过 ${Limits.MAX_ATTACHMENTS} 个" }
         val id = UUID.randomUUID().toString()
         val key = note.notebookUuid?.let { session.notebookKey(it) }

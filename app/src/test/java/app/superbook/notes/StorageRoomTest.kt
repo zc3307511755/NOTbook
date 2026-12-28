@@ -450,4 +450,34 @@ class StorageRoomTest {
             assertTrue(e.message!!.contains("路径"))
         }
     }
+
+    @Test
+    fun trashedBackupDoesNotHideLiveNote() = runBlocking {
+        val note = repo.createNote(document = NoteDocument(listOf(NoteBlock.Paragraph(text = "还在"))))
+        repo.moveToTrash(note.uuid)
+        val backup = BackupService(repo, files, {}, { null })
+        val dest = File(files.backupDir, "trashed.sbk")
+        backup.createBackup("backup-pass".toCharArray(), dest)
+        repo.restore(note.uuid)
+        repo.saveNote(note.uuid, NoteDocument(listOf(NoteBlock.Paragraph(text = "本地还在"))), null, "sand")
+        backup.restore(
+            "backup-pass".toCharArray(),
+            dest.readBytes(),
+            mapOf(note.uuid to ConflictChoice.OVERWRITE),
+        )
+        assertEquals(null, repo.getNote(note.uuid)!!.deletedAt)
+        assertEquals("本地还在", repo.decodeDocument(repo.getNote(note.uuid)!!).plainText())
+    }
+
+    @Test
+    fun saveRejectsTrashedNote() = runBlocking {
+        val note = repo.createNote(document = NoteDocument(listOf(NoteBlock.Paragraph(text = "原文"))))
+        repo.moveToTrash(note.uuid)
+        try {
+            repo.saveNote(note.uuid, NoteDocument(listOf(NoteBlock.Paragraph(text = "覆盖"))), null, "sand")
+            fail("trashed note should reject save")
+        } catch (e: IllegalArgumentException) {
+            assertTrue(e.message!!.contains("回收站"))
+        }
+    }
 }
