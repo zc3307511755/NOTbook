@@ -40,14 +40,7 @@ fun TrashScreen(container: AppContainer, onBack: () -> Unit) {
     val notes by container.repo.trash().collectAsState(initial = emptyList())
     val scope = rememberCoroutineScope()
     var confirmId by remember { mutableStateOf<String?>(null) }
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("回收站") },
-                navigationIcon = { TextButton(onClick = onBack) { Text("返回") } },
-            )
-        }
-    ) { padding ->
+    app.superbook.notes.ui.components.SecondaryScaffold(title = "回收站", onBack = onBack) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             Text(
                 "删除的笔记会保留 ${Limits.TRASH_RETENTION_DAYS} 天。提醒会先停掉，恢复笔记时再安排。锁定笔记本里的笔记要先解锁才能看到。",

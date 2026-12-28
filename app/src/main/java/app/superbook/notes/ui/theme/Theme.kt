@@ -7,37 +7,39 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-val Ink = Color(0xFF1C1C1E)
-val SystemGroupedBackground = Color(0xFFF2F2F7)
+val Ink = Color(0xFF111113)
+val WarmBackground = Color(0xFFF5F4F0)
+val SystemGroupedBackground = WarmBackground
 val SystemBackground = Color(0xFFFFFFFF)
-val AccentBlue = Color(0xFF2563EB)
+val AccentBlue = Ink
 val SecondaryLabel = Color(0xFF8E8E93)
 val Separator = Color(0xFFC6C6C8)
+val FrostedFill = Color(0xF2FFFFFF)
 
 private val LightColors = lightColorScheme(
-    primary = AccentBlue,
+    primary = Ink,
     onPrimary = Color.White,
-    secondary = Color(0xFF5856D6),
+    secondary = Color(0xFF3A3A3C),
     onSecondary = Color.White,
-    background = SystemGroupedBackground,
+    background = WarmBackground,
     onBackground = Ink,
     surface = SystemBackground,
     onSurface = Ink,
-    surfaceVariant = Color(0xFFE5E5EA),
+    surfaceVariant = Color(0xFFECEAE4),
     onSurfaceVariant = SecondaryLabel,
     outline = Separator,
-    outlineVariant = Color(0xFFE5E5EA),
+    outlineVariant = Color(0xFFE6E4DE),
 )
 
 private val DarkColors = darkColorScheme(
-    primary = Color(0xFF5E9EFF),
-    onPrimary = Color(0xFF0B1220),
-    secondary = Color(0xFF9E9CFF),
-    onSecondary = Color(0xFF14122A),
-    background = Color(0xFF000000),
-    onBackground = Color(0xFFF2F2F7),
+    primary = Color(0xFFF5F4F0),
+    onPrimary = Color(0xFF111113),
+    secondary = Color(0xFFD1D1D6),
+    onSecondary = Color(0xFF111113),
+    background = Color(0xFF121211),
+    onBackground = Color(0xFFF5F4F0),
     surface = Color(0xFF1C1C1E),
-    onSurface = Color(0xFFF2F2F7),
+    onSurface = Color(0xFFF5F4F0),
     surfaceVariant = Color(0xFF2C2C2E),
     onSurfaceVariant = Color(0xFFAEAEB2),
     outline = Color(0xFF38383A),

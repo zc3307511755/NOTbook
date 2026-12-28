@@ -54,7 +54,7 @@ private fun SplashScreen(onFinished: () -> Unit) {
   Box(
     modifier = Modifier
       .fillMaxSize()
-      .background(Color.White)
+      .background(Color(0xFFF5F4F0))
       .clickable(
         indication = null,
         interactionSource = remember { MutableInteractionSource() },

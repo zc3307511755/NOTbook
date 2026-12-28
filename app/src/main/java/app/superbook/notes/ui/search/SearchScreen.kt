@@ -7,11 +7,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -25,11 +20,12 @@ import app.superbook.notes.AppContainer
 import app.superbook.notes.data.db.NoteEntity
 import app.superbook.notes.ui.components.EmptyStateMotion
 import app.superbook.notes.ui.components.SearchBarField
+import app.superbook.notes.ui.components.SecondaryScaffold
 import app.superbook.notes.ui.components.SkeletonNoteList
 import app.superbook.notes.ui.home.NoteCard
 import kotlinx.coroutines.delay
 
-@OptIn(ExperimentalMaterial3Api::class, androidx.compose.animation.ExperimentalSharedTransitionApi::class)
+@OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
 @Composable
 fun SearchScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String, String) -> Unit) {
     var query by remember { mutableStateOf("") }
@@ -59,15 +55,8 @@ fun SearchScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String, S
         searching = false
         searched = true
     }
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("搜索") },
-                navigationIcon = { TextButton(onClick = onBack) { Text("返回") } },
-            )
-        }
-    ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
+    SecondaryScaffold(title = "搜索", onBack = onBack) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 18.dp)) {
             SearchBarField(
                 value = query,
                 onValueChange = { query = it },
@@ -88,7 +77,7 @@ fun SearchScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String, S
                 else -> LazyColumn(
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     items(results, key = { it.uuid }) { note ->
                         NoteCard(

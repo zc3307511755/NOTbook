@@ -32,8 +32,8 @@ fun SearchBarField(
     }
     GlassSurface(
         modifier = padded,
-        shape = RoundedCornerShape(16.dp),
-        shadow = 4.dp,
+        shape = RoundedCornerShape(22.dp),
+        shadow = 8.dp,
         onClick = onClick,
     ) {
         Row(

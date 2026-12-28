@@ -27,8 +27,8 @@ fun SettingsGroup(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp),
-            shape = RoundedCornerShape(18.dp),
-            shadow = 6.dp,
+            shape = RoundedCornerShape(22.dp),
+            shadow = 8.dp,
         ) {
             Column { content() }
         }
