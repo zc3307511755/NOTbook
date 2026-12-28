@@ -14,8 +14,8 @@ android {
         applicationId = "app.superbook.notes"
         minSdk = 26
         targetSdk = 36
-        versionCode = 22
-        versionName = "1.21.0"
+        versionCode = 23
+        versionName = "1.22.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
     }

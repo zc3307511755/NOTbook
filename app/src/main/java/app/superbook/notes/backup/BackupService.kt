@@ -58,6 +58,10 @@ class BackupService(
                 item.toBackup().copy(backgroundPath = entry)
             }
         }
+        val signature = File(files.signatures, "custom.png")
+        if (signature.exists() && signature.length() > 0) {
+            fileMap["signature/custom.png"] = signature.readBytes()
+        }
         val payload = BackupPayload(
             notes = notes.map { it.toBackup() },
             notebooks = notebooks.map { it.toBackup() },
@@ -141,7 +145,7 @@ class BackupService(
         payload.attachments.forEach { att ->
             val choice = choices[att.noteUuid]
             if (choice == ConflictChoice.KEEP_LOCAL || choice == ConflictChoice.IMPORT_COPY || att.noteUuid in skippedEncrypted) return@forEach
-            val bytes = fileMap[att.zipEntry] ?: return@forEach
+            val bytes = fileMap[att.zipEntry] ?: error("备份缺少附件：${att.relativePath}")
             files.fileFor(att.relativePath).apply { parentFile?.mkdirs() }.writeBytes(bytes)
             repo.upsertAttachmentEntity(att.toEntity())
         }
@@ -188,6 +192,9 @@ class BackupService(
             if (local != null && local.updatedAt > remote.updatedAt) return@forEach
             val restored = remote.toEntity().copy(backgroundPath = restoreCountdownBackground(remote, fileMap))
             repo.upsertCountdown(restored)
+        }
+        fileMap["signature/custom.png"]?.let { bytes ->
+            File(files.signatures, "custom.png").writeBytes(bytes)
         }
         dbRestore(RestoreTxnEntity(restoreId, "COMMITTED", System.currentTimeMillis()))
     }

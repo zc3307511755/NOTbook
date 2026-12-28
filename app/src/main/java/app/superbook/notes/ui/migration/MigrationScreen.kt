@@ -88,6 +88,8 @@ fun MigrationScreen(container: AppContainer, onBack: () -> Unit) {
                         onPayload = { bytes ->
                             container.backup.restore(password.toCharArray(), bytes, emptyMap<String, ConflictChoice>().withDefault { ConflictChoice.OVERWRITE }.let { emptyMap() })
                             container.scheduler.rescheduleAll()
+                            val signature = java.io.File(container.files.signatures, "custom.png")
+                            if (signature.exists()) container.settings.setSignaturePath(signature.absolutePath)
                         },
                         onStatus = { status = it },
                     )

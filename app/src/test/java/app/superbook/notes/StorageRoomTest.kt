@@ -406,4 +406,15 @@ class StorageRoomTest {
         repo.deleteCountdown("cd-bg")
         assertTrue(!File(restored.backgroundPath!!).exists())
     }
+
+    @Test
+    fun customSignatureSurvivesBackup() = runBlocking {
+        val signature = File(files.signatures, "custom.png").apply { writeBytes("sig-bytes".encodeToByteArray()) }
+        val backup = BackupService(repo, files, {}, { null })
+        val dest = File(files.backupDir, "signature.sbk")
+        backup.createBackup("backup-pass".toCharArray(), dest)
+        signature.delete()
+        backup.restore("backup-pass".toCharArray(), dest.readBytes(), emptyMap())
+        assertEquals("sig-bytes", File(files.signatures, "custom.png").readText())
+    }
 }

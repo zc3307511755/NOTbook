@@ -29,7 +29,14 @@ class NotesWidgetReceiver : AppWidgetProvider() {
                     val views = RemoteViews(context.packageName, R.layout.widget_notes)
                     val lines = listOf(R.id.widget_notes_line1, R.id.widget_notes_line2, R.id.widget_notes_line3)
                     views.setOnClickPendingIntent(R.id.widget_notes_root, openApp(context, id))
-                    if (notes.isEmpty()) {
+                    if (appLocked) {
+                        views.setTextViewText(R.id.widget_notes_line1, "已锁定")
+                        views.setTextViewText(R.id.widget_notes_line2, "")
+                        views.setTextViewText(R.id.widget_notes_line3, "")
+                        lines.forEach { viewId ->
+                            views.setOnClickPendingIntent(viewId, openApp(context, id))
+                        }
+                    } else if (notes.isEmpty()) {
                         views.setTextViewText(R.id.widget_notes_line1, "还没有笔记")
                         views.setTextViewText(R.id.widget_notes_line2, "")
                         views.setTextViewText(R.id.widget_notes_line3, "")

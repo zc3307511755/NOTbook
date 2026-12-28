@@ -213,6 +213,8 @@ fun BackupScreen(container: AppContainer, onBack: () -> Unit) {
                                 )
                             }
                             container.scheduler.rescheduleAll()
+                            val signature = File(container.files.signatures, "custom.png")
+                            if (signature.exists()) container.settings.setSignaturePath(signature.absolutePath)
                             status = done
                         }.onFailure { status = it.message ?: "恢复失败" }
                     }
