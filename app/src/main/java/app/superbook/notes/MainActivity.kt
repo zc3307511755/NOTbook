@@ -63,6 +63,7 @@ class MainActivity : ComponentActivity() {
             val timeoutMs = app.container.settings.current().lockTimeoutMinutes * 60_000L
             if (System.currentTimeMillis() - leftAt >= timeoutMs) {
                 app.container.session.lockApp()
+                app.container.refreshWidgets()
             }
         }
     }

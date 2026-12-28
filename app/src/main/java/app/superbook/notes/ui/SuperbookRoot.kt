@@ -193,7 +193,10 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
                     val salt = android.util.Base64.decode(material.first, android.util.Base64.NO_WRAP)
                     val hash = android.util.Base64.decode(material.second, android.util.Base64.NO_WRAP)
                     val ok = app.superbook.notes.data.crypto.CryptoEngine.passwordMatches(pin.toCharArray(), salt, hash)
-                    if (ok) container.session.unlockApp()
+                    if (ok) {
+                        container.session.unlockApp()
+                        container.refreshWidgets()
+                    }
                     ok
                 },
             )

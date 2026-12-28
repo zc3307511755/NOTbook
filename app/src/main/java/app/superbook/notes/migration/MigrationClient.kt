@@ -19,7 +19,7 @@ class MigrationClient {
         onStatus("正在加密传输")
         val wire = MigrationCrypto.encrypt(encryptedBackup, key)
         val upload = post("http://${offer.host}:${offer.port}/upload", wire, "application/octet-stream")
-        require(upload.code in 200..299) { "传输失败" }
+        require(upload.code in 200..299) { "传输失败（${upload.code}）" }
         onStatus("发送完成")
         backupPassword.fill('\u0000')
     }
@@ -31,7 +31,7 @@ class MigrationClient {
             requestMethod = "POST"
             doOutput = true
             connectTimeout = 8_000
-            readTimeout = 60_000
+            readTimeout = 180_000
             setRequestProperty("Content-Type", contentType)
             setRequestProperty("Content-Length", body.size.toString())
         }

@@ -249,6 +249,12 @@ class NotesRepository(
 
     suspend fun findAttachment(uuid: String): AttachmentEntity? = db.attachments().get(uuid)
 
+    suspend fun pruneUnusedAttachments(noteUuid: String, keepIds: Set<String>) = withContext(Dispatchers.IO) {
+        db.attachments().forNote(noteUuid).forEach { att ->
+            if (att.uuid !in keepIds) deleteAttachment(att.uuid)
+        }
+    }
+
     suspend fun deleteAttachment(uuid: String) = withContext(Dispatchers.IO) {
         val att = db.attachments().get(uuid) ?: return@withContext
         val shared = db.attachments().all().any { it.uuid != att.uuid && it.relativePath == att.relativePath }

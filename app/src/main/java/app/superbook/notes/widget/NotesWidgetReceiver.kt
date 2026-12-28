@@ -16,10 +16,12 @@ class NotesWidgetReceiver : AppWidgetProvider() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val app = context.applicationContext as SuperbookApp
+                val appLocked = app.container.settings.lockEnabled() && !app.container.session.appUnlocked
                 val notes = app.container.repo.allNotes()
                     .filter { it.deletedAt == null }
                     .filter { note ->
-                        !note.encrypted || note.notebookUuid?.let { app.container.session.isNotebookUnlocked(it) } == true
+                        if (!note.encrypted) true
+                        else !appLocked && note.notebookUuid?.let { app.container.session.isNotebookUnlocked(it) } == true
                     }
                     .sortedByDescending { it.updatedAt }
                     .take(3)

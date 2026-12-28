@@ -173,6 +173,17 @@ class StorageRoomTest {
     }
 
     @Test
+    fun pruneKeepsAttachmentUntilItIsUnused() = runBlocking {
+        val note = repo.createNote(document = NoteDocument(listOf(NoteBlock.Paragraph(text = "图"))))
+        val att = repo.addAttachment(note.uuid, AttachmentKind.IMAGE, "jpg", "image/jpeg", "pic".encodeToByteArray())
+        repo.pruneUnusedAttachments(note.uuid, setOf(att.uuid))
+        assertEquals(1, repo.attachmentsFor(note.uuid).size)
+        repo.pruneUnusedAttachments(note.uuid, emptySet())
+        assertTrue(repo.attachmentsFor(note.uuid).isEmpty())
+        assertTrue(!files.fileFor(att.relativePath).exists())
+    }
+
+    @Test
     fun encryptingLockedNotebookDoesNotWipeNotes() = runBlocking {
         val notebook = repo.createNotebook("私密")
         val note = repo.createNote(

@@ -111,11 +111,6 @@ class EditorViewModel(
         val remaining = current.document.blocks.filterNot { it.id == id }
         val nextBlocks = remaining.ifEmpty { listOf(NoteBlock.Paragraph()) }
         commit(current.document.copy(blocks = nextBlocks))
-        if (block is NoteBlock.Attachment) {
-            saveScope.launch {
-                runCatching { container.repo.deleteAttachment(block.attachmentId) }
-            }
-        }
     }
 
     fun indentFirstLine() {
@@ -349,6 +344,12 @@ class EditorViewModel(
         }.onSuccess {
             savedFingerprint = fp
             _state.value = _state.value.copy(note = it, saving = false, savedAt = System.currentTimeMillis())
+            val keep = buildSet {
+                addAll(snapshot.document.attachmentIds())
+                undo.forEach { addAll(it.attachmentIds()) }
+                redo.forEach { addAll(it.attachmentIds()) }
+            }
+            runCatching { container.repo.pruneUnusedAttachments(noteId, keep) }
         }.onFailure {
             _state.value = _state.value.copy(saving = false, message = it.message ?: "保存失败")
         }.map { }

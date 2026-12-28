@@ -147,7 +147,11 @@ fun NotebookNotesScreen(
     val notes by container.repo.notesInNotebook(notebookId).collectAsState(initial = emptyList())
     val notebooks by container.repo.notebooks().collectAsState(initial = emptyList())
     val notebook = notebooks.firstOrNull { it.uuid == notebookId }
+    val sessionRev by container.session.revision.collectAsState()
+    val locked = sessionRev >= 0 && notebook?.encrypted == true && !container.session.isNotebookUnlocked(notebookId)
     val scope = rememberCoroutineScope()
+    var unlockPassword by remember { mutableStateOf("") }
+    var unlockError by remember { mutableStateOf<String?>(null) }
     var encryptDialog by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
@@ -155,6 +159,33 @@ fun NotebookNotesScreen(
     var encryptError by remember { mutableStateOf<String?>(null) }
     var password by remember { mutableStateOf("") }
 
+    if (locked) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = { Text(notebook?.name ?: "笔记本") },
+                    navigationIcon = { TextButton(onClick = onBack) { Text("返回") } },
+                )
+            },
+        ) { padding ->
+            Column(Modifier.padding(padding).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("这个笔记本已锁定")
+                OutlinedTextField(
+                    value = unlockPassword,
+                    onValueChange = { unlockPassword = it; unlockError = null },
+                    label = { Text("密码") },
+                    visualTransformation = PasswordVisualTransformation(),
+                )
+                if (unlockError != null) Text(unlockError!!, color = MaterialTheme.colorScheme.error)
+                Button(onClick = {
+                    scope.launch {
+                        val ok = container.repo.unlockNotebook(notebookId, unlockPassword.toCharArray())
+                        if (!ok) unlockError = "密码不正确" else unlockPassword = ""
+                    }
+                }) { Text("解锁") }
+            }
+        }
+    } else {
     Scaffold(
         topBar = {
             TopAppBar(
@@ -250,5 +281,6 @@ fun NotebookNotesScreen(
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("取消") } },
         )
+    }
     }
 }
