@@ -4,6 +4,7 @@
     <color name="sand">#FFF4EFE6</color>
     <color name="copper">#FFC46B3A</color>
     <color name="teal">#FF2F6F6A</color>
-    <color name="paper">#FFF5F4F0</color>
-    <color name="ic_launcher_background">#FFF5F4F0</color>
+    <color name="paper">#FFFFFFFF</color>
+    <color name="ic_launcher_background">#FFFFFFFF</color>
+    <color name="grouped_background">#FFF2F2F7</color>
 </resources>

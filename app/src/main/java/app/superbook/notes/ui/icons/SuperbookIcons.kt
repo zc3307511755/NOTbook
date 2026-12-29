@@ -31,7 +31,7 @@ fun SuperbookMark(
         contentDescription = null,
         modifier = modifier.size(size),
         contentScale = ContentScale.Fit,
-        colorFilter = if (ink == Color.Black || ink == Color(0xFF111113)) null else ColorFilter.tint(ink),
+        colorFilter = if (ink == Color.Black) null else ColorFilter.tint(ink),
     )
 }
 
