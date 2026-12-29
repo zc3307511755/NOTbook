@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.superbook.notes.AppContainer
 import app.superbook.notes.data.db.NoteEntity
+import app.superbook.notes.domain.NoteTimes
 import app.superbook.notes.ui.components.EmptyStateMotion
 import app.superbook.notes.ui.components.PaperCard
 import app.superbook.notes.ui.components.SkeletonNoteList
@@ -187,7 +188,6 @@ fun NoteCard(
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
 ) {
-    val timeFmt = SimpleDateFormat("HH:mm", Locale.CHINA)
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val paper = Papers.background(note.paperId, dark)
     val context = LocalContext.current
@@ -247,7 +247,7 @@ fun NoteCard(
                 }
                 Text(
                     listOfNotNull(
-                        timeFmt.format(Date(note.updatedAt)),
+                        NoteTimes.formatClock(note.updatedAt),
                         notebookName,
                         if (note.attachmentCount > 0) "${note.attachmentCount} 个附件" else null,
                         if (hasReminder) "有提醒" else null,

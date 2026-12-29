@@ -34,6 +34,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import app.superbook.notes.AppContainer
+import app.superbook.notes.domain.NotebookIds
+import app.superbook.notes.domain.isUncategorizedNotebook
+import app.superbook.notes.domain.notebookNoteCounts
 import app.superbook.notes.ui.components.BlackPlusButton
 import app.superbook.notes.ui.components.EmptyStateMotion
 import app.superbook.notes.ui.components.GlassSurface
@@ -50,10 +53,7 @@ fun NotebooksScreen(
     var counts by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     val scope = rememberCoroutineScope()
     androidx.compose.runtime.LaunchedEffect(notebooks) {
-        counts = container.repo.allNotes()
-            .filter { it.deletedAt == null && it.notebookUuid != null }
-            .groupingBy { it.notebookUuid!! }
-            .eachCount()
+        counts = notebookNoteCounts(container.repo.allNotes())
     }
     var creating by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
@@ -65,9 +65,23 @@ fun NotebooksScreen(
     }
 
     Column(Modifier.fillMaxSize()) {
-        if (notebooks.isEmpty()) {
-            EmptyStateMotion("还没有笔记本", "点右下角按钮新建一个。", Modifier.weight(1f))
-        } else LazyColumn(contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.weight(1f)) {
+        LazyColumn(contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.weight(1f)) {
+            item(key = NotebookIds.UNCATEGORIZED) {
+                GlassSurface(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { onOpenNotebook(NotebookIds.UNCATEGORIZED) },
+                ) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("未分类", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "本地笔记本 · ${counts[NotebookIds.UNCATEGORIZED] ?: 0} 条笔记",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
             items(notebooks, key = { it.uuid }) { nb ->
                 GlassSurface(
                     modifier = Modifier.fillMaxWidth(),
@@ -96,6 +110,11 @@ fun NotebooksScreen(
                         }
                         if (nb.encrypted) Icon(Icons.Filled.Lock, contentDescription = "加密")
                     }
+                }
+            }
+            if (notebooks.isEmpty()) {
+                item(key = "empty-notebooks") {
+                    EmptyStateMotion("还没有笔记本", "点右下角按钮新建一个。")
                 }
             }
         }
@@ -165,6 +184,7 @@ fun NotebookNotesScreen(
         reminders = container.repo.enabledReminders().mapNotNull { it.noteUuid }.toSet()
     }
     val notebooks by container.repo.notebooks().collectAsState(initial = emptyList())
+    val uncategorized = isUncategorizedNotebook(notebookId)
     val notebook = notebooks.firstOrNull { it.uuid == notebookId }
     val sessionRev by container.session.revision.collectAsState()
     val locked = sessionRev >= 0 && notebook?.encrypted == true && !container.session.isNotebookUnlocked(notebookId)
@@ -179,7 +199,7 @@ fun NotebookNotesScreen(
     var password by remember { mutableStateOf("") }
 
     if (locked) {
-        SecondaryScaffold(title = notebook?.name ?: "笔记本", onBack = onBack) { padding ->
+        SecondaryScaffold(title = notebook?.name ?: if (uncategorized) "未分类" else "笔记本", onBack = onBack) { padding ->
             Column(Modifier.padding(padding).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("这个笔记本已锁定")
                 OutlinedTextField(
@@ -199,15 +219,17 @@ fun NotebookNotesScreen(
         }
     } else {
     SecondaryScaffold(
-        title = notebook?.name ?: "笔记本",
+        title = notebook?.name ?: if (uncategorized) "未分类" else "笔记本",
         onBack = onBack,
         actions = {
-            TextButton(onClick = {
-                rename = notebook?.name.orEmpty()
-                renaming = true
-            }) { Text("重命名") }
-            TextButton(onClick = { encryptError = null; encryptDialog = true }) { Text(if (notebook?.encrypted == true) "加密设置" else "加密") }
-            TextButton(onClick = { confirmDelete = true }) { Text("删除") }
+            if (!uncategorized) {
+                TextButton(onClick = {
+                    rename = notebook?.name.orEmpty()
+                    renaming = true
+                }) { Text("重命名") }
+                TextButton(onClick = { encryptError = null; encryptDialog = true }) { Text(if (notebook?.encrypted == true) "加密设置" else "加密") }
+                TextButton(onClick = { confirmDelete = true }) { Text("删除") }
+            }
         },
         floating = { BlackPlusButton(onClick = onNew, contentDescription = "新建笔记") },
     ) { padding ->
@@ -223,7 +245,7 @@ fun NotebookNotesScreen(
                 items(visible, key = { it.uuid }) { note ->
                     NoteCard(
                         note = note,
-                        notebookName = notebook?.name,
+                        notebookName = notebook?.name ?: if (uncategorized) "未分类" else null,
                         title = container.repo.displayTitle(note),
                         onOpen = onOpen,
                         snippet = previews[note.uuid],
