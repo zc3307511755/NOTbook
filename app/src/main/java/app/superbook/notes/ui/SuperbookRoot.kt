@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -38,10 +39,13 @@ import app.superbook.notes.ui.editor.EditorScreen
 import app.superbook.notes.ui.home.NotebookNotesScreen
 import app.superbook.notes.ui.home.NotebooksScreen
 import app.superbook.notes.ui.home.TimelineScreen
+import app.superbook.notes.ui.components.AppWallpaperLayer
 import app.superbook.notes.ui.components.HomeActionRow
 import app.superbook.notes.ui.components.HomeBottomBar
 import app.superbook.notes.ui.components.LargeScreenTitle
+import app.superbook.notes.ui.components.LocalAppWallpaper
 import app.superbook.notes.ui.components.PillTabItem
+import app.superbook.notes.ui.components.appScreenBackground
 import app.superbook.notes.ui.icons.IconCountdown
 import app.superbook.notes.ui.icons.IconNotebook
 import app.superbook.notes.ui.icons.IconSearch
@@ -72,6 +76,14 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
     var requestedTab by remember { mutableStateOf<String?>(null) }
     var focusCountdown by remember { mutableStateOf<String?>(null) }
     val nav = rememberNavController()
+    val wallpaper = remember(settings.appBackgroundPath) {
+        container.files.readableAppBackground(settings.appBackgroundPath)
+    }
+    LaunchedEffect(settings.appBackgroundPath, wallpaper) {
+        if (!settings.appBackgroundPath.isNullOrBlank() && wallpaper == null) {
+            container.settings.setAppBackgroundPath(null)
+        }
+    }
 
     LaunchedEffect(sessionRev) {
         container.repo.seedIfNeeded()
@@ -111,7 +123,9 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
         }
     }
 
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    CompositionLocalProvider(LocalAppWallpaper provides wallpaper) {
+    Box(Modifier.fillMaxSize()) {
+    AppWallpaperLayer(wallpaper)
     if (gateReady) {
     SharedTransitionLayout {
     val sharedScope = this
@@ -214,7 +228,10 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
         Box(
             Modifier
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
+                .background(
+                    if (wallpaper != null) MaterialTheme.colorScheme.background.copy(alpha = 0.92f)
+                    else MaterialTheme.colorScheme.background,
+                )
                 .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {},
         ) {
             LockScreen(
@@ -231,6 +248,7 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
                 },
             )
         }
+    }
     }
     }
     }
@@ -275,7 +293,7 @@ private fun HomeScaffold(
     Column(
         Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(appScreenBackground())
             .statusBarsPadding(),
     ) {
         HomeActionRow(

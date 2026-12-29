@@ -14,6 +14,7 @@ class AttachmentStore(private val context: Context) {
     val signatures: File = File(context.filesDir, "signatures").apply { mkdirs() }
     val countdownBg: File = File(context.filesDir, "countdown").apply { mkdirs() }
     val noteBackgrounds: File = File(context.filesDir, "note-backgrounds").apply { mkdirs() }
+    val appBackgrounds: File = File(context.filesDir, "app-background").apply { mkdirs() }
     val shareDir: File = File(context.cacheDir, "share").apply { mkdirs() }
     val backupDir: File = File(context.filesDir, "backups").apply { mkdirs() }
     val migrationDir: File = File(context.cacheDir, "migration").apply { mkdirs() }
@@ -183,6 +184,37 @@ class AttachmentStore(private val context: Context) {
         }
         noteBackgroundFile(noteUuid, true).delete()
         noteBackgroundFile(noteUuid, false).delete()
+    }
+
+    fun isAppBackgroundPath(path: String): Boolean {
+        val rootPath = appBackgrounds.canonicalFile.path
+        val target = File(path).canonicalFile.path
+        return target == rootPath || target.startsWith(rootPath + File.separator)
+    }
+
+    fun writeAppBackground(bytes: ByteArray): String {
+        require(bytes.isNotEmpty()) { "无法读取图片" }
+        val dest = File(appBackgrounds, "wallpaper-${java.util.UUID.randomUUID()}.jpg")
+        val tmp = File(appBackgrounds, dest.name + ".tmp")
+        tmp.writeBytes(bytes)
+        if (!tmp.renameTo(dest)) {
+            tmp.copyTo(dest, overwrite = true)
+            tmp.delete()
+        }
+        appBackgrounds.listFiles()?.forEach { file ->
+            if (file.absolutePath != dest.absolutePath) file.delete()
+        }
+        return dest.absolutePath
+    }
+
+    fun readableAppBackground(path: String?): File? {
+        if (path.isNullOrBlank() || !isAppBackgroundPath(path)) return null
+        val file = File(path)
+        return file.takeIf { it.isFile && it.length() > 0L }
+    }
+
+    fun clearAppBackground() {
+        appBackgrounds.listFiles()?.forEach { it.delete() }
     }
 
     fun copyAllTo(target: File) {

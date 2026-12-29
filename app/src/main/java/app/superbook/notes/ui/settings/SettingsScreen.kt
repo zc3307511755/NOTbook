@@ -1,13 +1,24 @@
 package app.superbook.notes.ui.settings
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -44,7 +55,9 @@ import app.superbook.notes.data.db.ReminderEntity
 import app.superbook.notes.data.prefs.AppSettings
 import app.superbook.notes.data.repo.ReminderTypes
 import app.superbook.notes.data.repo.RepeatRules
+import app.superbook.notes.domain.Limits
 import app.superbook.notes.domain.ReminderMath
+import app.superbook.notes.domain.WallpaperImages
 import app.superbook.notes.ui.components.PaperSwatchRow
 import app.superbook.notes.ui.components.SettingsGroup
 import app.superbook.notes.ui.components.SettingsRowDivider
@@ -78,6 +91,29 @@ fun SettingsScreen(
     var tabError by remember { mutableStateOf<String?>(null) }
     var showDailyTime by remember { mutableStateOf(false) }
     var resumeTick by remember { mutableIntStateOf(0) }
+    var wallpaperError by remember { mutableStateOf<String?>(null) }
+    val wallpaperFile = remember(settings.appBackgroundPath) {
+        container.files.readableAppBackground(settings.appBackgroundPath)
+    }
+    val wallpaperPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val length = container.files.lengthOf(uri)
+        if (length > Limits.MAX_IMAGE_BYTES) {
+            wallpaperError = "图片过大，请选择小于 ${Limits.MAX_IMAGE_BYTES / (1024 * 1024)} MB 的图片"
+            return@rememberLauncherForActivityResult
+        }
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val raw = container.files.readUriCapped(uri, Limits.MAX_IMAGE_BYTES)
+                    val prepared = WallpaperImages.prepare(raw)
+                    val path = container.files.writeAppBackground(prepared)
+                    container.settings.setAppBackgroundPath(path)
+                }
+            }.onSuccess { wallpaperError = null }
+                .onFailure { wallpaperError = it.message ?: "无法读取图片" }
+        }
+    }
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) resumeTick++
@@ -124,6 +160,53 @@ fun SettingsScreen(
                         dark = dark,
                         onSelect = { id -> scope.launch { container.settings.setDefaultPaper(id) } },
                     )
+                    Text("自定义背景", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "从相册选一张照片作为整个应用的背景。照片会保存在本机，重启后仍然有效。文字和按钮会叠一层遮罩，方便阅读。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (wallpaperFile != null) {
+                        AsyncImage(
+                            model = ImageRequest.Builder(context)
+                                .data(wallpaperFile)
+                                .memoryCacheKey("${wallpaperFile.absolutePath}-${wallpaperFile.lastModified()}")
+                                .diskCacheKey("${wallpaperFile.absolutePath}-${wallpaperFile.lastModified()}")
+                                .build(),
+                            contentDescription = "当前自定义背景",
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(120.dp)
+                                .clip(RoundedCornerShape(16.dp)),
+                            contentScale = ContentScale.Crop,
+                        )
+                    }
+                    TextButton(
+                        onClick = {
+                            wallpaperError = null
+                            wallpaperPicker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text(if (wallpaperFile != null) "更换相册照片" else "从相册选择照片") }
+                    if (wallpaperFile != null) {
+                        TextButton(
+                            onClick = {
+                                scope.launch {
+                                    withContext(Dispatchers.IO) {
+                                        container.files.clearAppBackground()
+                                        container.settings.setAppBackgroundPath(null)
+                                    }
+                                    wallpaperError = null
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("恢复默认背景") }
+                    }
+                    if (wallpaperError != null) {
+                        Text(wallpaperError!!, color = MaterialTheme.colorScheme.error)
+                    }
                 }
             }
 
