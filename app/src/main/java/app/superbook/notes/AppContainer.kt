@@ -1,6 +1,8 @@
 package app.superbook.notes
 
 import android.content.Context
+import app.superbook.notes.account.AccountRepository
+import app.superbook.notes.account.EncryptedAccountStore
 import app.superbook.notes.backup.BackupService
 import app.superbook.notes.data.crypto.UnlockSession
 import app.superbook.notes.data.db.AppDatabase
@@ -16,6 +18,7 @@ class AppContainer(context: Context) {
     val settings = SettingsStore(context)
     val files = AttachmentStore(context)
     val session = UnlockSession()
+    val account = AccountRepository(EncryptedAccountStore(context))
     val repo = NotesRepository(db, files, settings, session)
     val scheduler = ReminderScheduler(context, repo)
     val backup = BackupService(

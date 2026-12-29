@@ -77,8 +77,10 @@ fun SettingsScreen(
     onTrash: () -> Unit,
     onBackup: () -> Unit,
     onMigrate: () -> Unit,
+    onAccount: () -> Unit,
 ) {
     val settings by container.settings.settings.collectAsState(initial = AppSettings())
+    val account by container.account.state.collectAsState(initial = app.superbook.notes.account.AccountState())
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -140,6 +142,26 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             AppUpdateSection()
+
+            SettingsGroup(title = "账号") {
+                Column {
+                    SettingsNavRow(
+                        if (account.signedIn) account.email ?: "已登录" else "未登录",
+                        onAccount,
+                    )
+                    SettingsRowDivider()
+                    Text(
+                        if (account.signedIn) {
+                            "已登录。笔记仍保存在本机，云同步尚未开放。"
+                        } else {
+                            "登录是可选的。不登录也可以继续使用本机笔记。"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    )
+                }
+            }
 
             SettingsGroup(title = "外观") {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -298,7 +320,7 @@ fun SettingsScreen(
             }
 
             Text(
-                "数据仅保存在本机，不含广告、统计或云同步。",
+                "笔记仅保存在本机，不含广告或统计。账号登录可选，云同步尚未开放。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
