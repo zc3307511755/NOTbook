@@ -26,7 +26,7 @@ import androidx.compose.ui.unit.dp
 import app.superbook.notes.ui.icons.SuperbookMark
 import kotlinx.coroutines.delay
 
-private const val SPLASH_MS = 2000L
+internal const val SPLASH_MS = 2000L
 
 @Composable
 fun SplashGate(content: @Composable () -> Unit) {
@@ -40,34 +40,41 @@ fun SplashGate(content: @Composable () -> Unit) {
 
 @Composable
 private fun SplashScreen(onFinished: () -> Unit) {
-  var visible by remember { mutableStateOf(false) }
-  val alpha by animateFloatAsState(
-    targetValue = if (visible) 1f else 0f,
-    animationSpec = tween(durationMillis = 600),
-    label = "splashFade",
-  )
-  LaunchedEffect(Unit) {
-    visible = true
-    delay(SPLASH_MS)
-    onFinished()
-  }
-  Box(
-    modifier = Modifier
-      .fillMaxSize()
-      .background(Color(0xFFF5F4F0))
-      .clickable(
-        indication = null,
-        interactionSource = remember { MutableInteractionSource() },
-        onClick = onFinished,
-      ),
-    contentAlignment = Alignment.Center,
-  ) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.alpha(alpha)) {
-      SuperbookMark(size = 96.dp, ink = Color.Black, onInk = Color.White)
-      Spacer(Modifier.height(20.dp))
-      Text("Superbook", style = MaterialTheme.typography.headlineMedium, color = Color.Black)
-      Spacer(Modifier.height(6.dp))
-      Text("超级本", style = MaterialTheme.typography.bodyMedium, color = Color(0xFF6B6B6B))
+    var visible by remember { mutableStateOf(false) }
+    var finished by remember { mutableStateOf(false) }
+    val alpha by animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = tween(durationMillis = 480),
+        label = "splashFade",
+    )
+    fun finish() {
+        if (!finished) {
+            finished = true
+            onFinished()
+        }
     }
-  }
+    LaunchedEffect(Unit) {
+        visible = true
+        delay(SPLASH_MS)
+        finish()
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.White)
+            .clickable(
+                indication = null,
+                interactionSource = remember { MutableInteractionSource() },
+                onClick = { finish() },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.alpha(alpha)) {
+            SuperbookMark(size = 108.dp, ink = Color.Black, onInk = Color.White)
+            Spacer(Modifier.height(20.dp))
+            Text("Superbook", style = MaterialTheme.typography.headlineMedium, color = Color.Black)
+            Spacer(Modifier.height(6.dp))
+            Text("轻点即可进入", style = MaterialTheme.typography.bodyMedium, color = Color(0xFF8E8E93))
+        }
+    }
 }

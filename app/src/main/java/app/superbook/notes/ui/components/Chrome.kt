@@ -53,7 +53,7 @@ fun FrostedCircleButton(
     Surface(
         modifier = modifier
             .size(size)
-            .shadow(10.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.08f), spotColor = Color.Black.copy(alpha = 0.12f))
+            .shadow(4.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.06f), spotColor = Color.Black.copy(alpha = 0.08f))
             .semantics { this.contentDescription = contentDescription }
             .pressClickable(onClick = onClick),
         shape = CircleShape,
@@ -76,7 +76,7 @@ fun BlackPlusButton(
     Surface(
         modifier = modifier
             .size(58.dp)
-            .shadow(12.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.18f), spotColor = Color.Black.copy(alpha = 0.22f))
+            .shadow(6.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.10f), spotColor = Color.Black.copy(alpha = 0.12f))
             .semantics { this.contentDescription = contentDescription }
             .pressClickable(onClick = onClick),
         shape = CircleShape,
@@ -132,11 +132,11 @@ fun PillTabBar(
     content: @Composable RowScope.() -> Unit,
 ) {
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val fill = if (dark) Color(0xE62C2C2E) else Color(0xF2F7F6F3)
+    val fill = if (dark) Color(0xE61C1C1E) else Color(0xF2FFFFFF)
     Row(
         modifier
             .height(64.dp)
-            .shadow(16.dp, RoundedCornerShape(32.dp), ambientColor = Color.Black.copy(alpha = 0.08f), spotColor = Color.Black.copy(alpha = 0.12f))
+            .shadow(6.dp, RoundedCornerShape(32.dp), ambientColor = Color.Black.copy(alpha = 0.06f), spotColor = Color.Black.copy(alpha = 0.08f))
             .clip(RoundedCornerShape(32.dp))
             .background(fill)
             .padding(horizontal = 6.dp, vertical = 6.dp),
@@ -208,7 +208,7 @@ fun PaperCard(
     val shape = RoundedCornerShape(22.dp)
     Surface(
         modifier = modifier
-            .shadow(10.dp, shape, ambientColor = Color.Black.copy(alpha = 0.06f), spotColor = Color.Black.copy(alpha = 0.10f))
+            .shadow(2.dp, shape, ambientColor = Color.Black.copy(alpha = 0.04f), spotColor = Color.Black.copy(alpha = 0.06f))
             .then(if (onClick != null) Modifier.pressClickable(onClick = onClick) else Modifier),
         shape = shape,
         color = color,
