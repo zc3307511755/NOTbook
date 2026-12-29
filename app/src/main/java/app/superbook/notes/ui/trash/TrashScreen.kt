@@ -25,11 +25,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import app.superbook.notes.AppContainer
 import app.superbook.notes.domain.Limits
+import app.superbook.notes.domain.NoteTimes
 import app.superbook.notes.ui.components.EmptyStateMotion
 import app.superbook.notes.ui.components.GlassSurface
 import kotlinx.coroutines.launch
@@ -60,7 +58,7 @@ fun TrashScreen(container: AppContainer, onBack: () -> Unit) {
                             Text(container.repo.displayTitle(note), style = MaterialTheme.typography.titleMedium)
                             note.deletedAt?.let { deletedAt ->
                                 Text(
-                                    "删除于 " + SimpleDateFormat("M月d日 HH:mm", Locale.CHINA).format(Date(deletedAt)),
+                                    "删除于 " + NoteTimes.formatMonthDayClock(deletedAt),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )

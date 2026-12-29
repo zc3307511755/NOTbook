@@ -32,6 +32,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.superbook.notes.AppContainer
 import app.superbook.notes.data.prefs.AppSettings
+import app.superbook.notes.domain.isUncategorizedNotebook
 import app.superbook.notes.domain.model.NoteDocument
 import app.superbook.notes.ui.backup.BackupScreen
 import app.superbook.notes.ui.countdown.CountdownScreen
@@ -195,7 +196,9 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
                 onOpen = { nav.navigate("editor/$it") },
                 onNew = {
                     scope.launch {
-                        val note = container.repo.createNote(notebookUuid = id)
+                        val note = container.repo.createNote(
+                            notebookUuid = id.takeUnless { isUncategorizedNotebook(it) },
+                        )
                         nav.navigate("editor/${note.uuid}")
                     }
                 },

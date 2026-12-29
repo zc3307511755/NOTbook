@@ -35,6 +35,7 @@ import app.superbook.notes.AppContainer
 import app.superbook.notes.backup.BackupPreview
 import app.superbook.notes.backup.BackupWork
 import app.superbook.notes.backup.ConflictChoice
+import app.superbook.notes.domain.NoteTimes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -130,7 +131,7 @@ fun BackupScreen(container: AppContainer, onBack: () -> Unit) {
                 Text("选择备份并预览")
             }
             preview?.let { p ->
-                Text("备份时间：${SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA).format(Date(p.createdAt))}")
+                Text("备份时间：${SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.CHINA).apply { timeZone = java.util.TimeZone.getDefault() }.format(Date(p.createdAt))}")
                 Text("笔记 ${p.noteCount} · 笔记本 ${p.notebookCount} · 附件 ${p.attachmentCount}")
                 Text("提醒 ${p.reminderCount} · 倒数日 ${p.countdownCount}")
                 if (p.conflicts.isEmpty()) Text("没有冲突，恢复会补上备份里多出来的内容。")
@@ -224,4 +225,4 @@ fun BackupScreen(container: AppContainer, onBack: () -> Unit) {
 }
 
 private fun formatBackupTime(millis: Long): String =
-    SimpleDateFormat("M月d日 HH:mm", Locale.CHINA).format(Date(millis))
+    NoteTimes.formatMonthDayClock(millis)

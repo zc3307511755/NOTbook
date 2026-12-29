@@ -12,6 +12,8 @@ import app.superbook.notes.data.repo.ReminderTypes
 import app.superbook.notes.data.files.AttachmentStore
 import app.superbook.notes.data.prefs.SettingsStore
 import app.superbook.notes.data.repo.NotesRepository
+import app.superbook.notes.domain.NotebookIds
+import app.superbook.notes.domain.notebookNoteCounts
 import app.superbook.notes.domain.model.AttachmentKind
 import app.superbook.notes.domain.model.NoteBlock
 import app.superbook.notes.domain.model.NoteDocument
@@ -682,6 +684,26 @@ class StorageRoomTest {
         assertEquals("rose", updated.paperId)
         assertEquals(path, updated.backgroundPath)
         assertEquals("keep-photo", File(updated.backgroundPath!!).readText())
+    }
+
+    @Test
+    fun homeCreatedNotesStayUncategorizedAndAreCountedThere() = runBlocking {
+        listOf("日记", "待办", "灵感", "购物").forEach { repo.createNotebook(it) }
+        val notebooks = repo.allNotebooks().filter { it.deletedAt == null }
+        assertEquals(listOf("日记", "待办", "灵感", "购物"), notebooks.map { it.name })
+        val note = repo.createNote(document = NoteDocument(listOf(NoteBlock.Paragraph(text = "你好"))))
+        assertEquals(null, note.notebookUuid)
+        assertEquals(1, repo.observeTimeline().first().size)
+        notebooks.forEach { notebook ->
+            assertEquals(0, repo.notesInNotebook(notebook.uuid).first().size)
+        }
+        val uncategorized = repo.notesInNotebook(NotebookIds.UNCATEGORIZED).first()
+        assertEquals(listOf(note.uuid), uncategorized.map { it.uuid })
+        val counts = notebookNoteCounts(repo.allNotes())
+        assertEquals(1, counts[NotebookIds.UNCATEGORIZED])
+        notebooks.forEach { notebook ->
+            assertEquals(null, counts[notebook.uuid])
+        }
     }
 
     @Test

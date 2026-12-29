@@ -35,6 +35,15 @@ interface NoteDao {
     @Query(
         """
         SELECT * FROM notes
+        WHERE deletedAt IS NULL AND notebookUuid IS NULL
+        ORDER BY CASE WHEN pinnedAt IS NULL THEN 1 ELSE 0 END, pinnedAt DESC, updatedAt DESC
+        """
+    )
+    fun observeUncategorized(): Flow<List<NoteEntity>>
+
+    @Query(
+        """
+        SELECT * FROM notes
         WHERE deletedAt IS NULL
         ORDER BY CASE WHEN pinnedAt IS NULL THEN 1 ELSE 0 END, pinnedAt DESC, updatedAt DESC
         """

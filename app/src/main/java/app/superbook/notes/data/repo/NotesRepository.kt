@@ -11,6 +11,7 @@ import app.superbook.notes.data.db.ReminderEntity
 import app.superbook.notes.data.files.AttachmentStore
 import app.superbook.notes.data.prefs.SettingsStore
 import app.superbook.notes.domain.Limits
+import app.superbook.notes.domain.isUncategorizedNotebook
 import app.superbook.notes.domain.model.AttachmentKind
 import app.superbook.notes.domain.model.NoteBlock
 import app.superbook.notes.domain.model.NoteDocument
@@ -59,7 +60,9 @@ class NotesRepository(
             }
         }
     fun countdowns(): Flow<List<CountdownEntity>> = db.countdowns().observeAll()
-    fun notesInNotebook(uuid: String): Flow<List<NoteEntity>> = db.notes().observeNotebook(uuid)
+    fun notesInNotebook(uuid: String): Flow<List<NoteEntity>> =
+        if (isUncategorizedNotebook(uuid)) db.notes().observeUncategorized()
+        else db.notes().observeNotebook(uuid)
 
     suspend fun seedIfNeeded() {
         val current = settings.current()
