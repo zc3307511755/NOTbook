@@ -28,6 +28,7 @@ data class AppSettings(
     val lockTimeoutMinutes: Int = 1,
     val lockEnabled: Boolean = false,
     val defaultPaper: String = "sand",
+    val appBackgroundPath: String? = null,
     val deviceId: String = "",
     val seeded: Boolean = false,
 )
@@ -47,6 +48,7 @@ class SettingsStore(private val context: Context) {
         val dailyMinute = intPreferencesKey("daily_minute")
         val lockTimeout = intPreferencesKey("lock_timeout")
         val paper = stringPreferencesKey("default_paper")
+        val appBackground = stringPreferencesKey("app_background_path")
         val deviceId = stringPreferencesKey("device_id")
         val seeded = booleanPreferencesKey("seeded")
         val lockSalt = stringPreferencesKey("lock_salt")
@@ -70,6 +72,7 @@ class SettingsStore(private val context: Context) {
             lockTimeoutMinutes = p[Keys.lockTimeout] ?: 1,
             lockEnabled = p[Keys.lockEnabled] ?: false,
             defaultPaper = p[Keys.paper] ?: "sand",
+            appBackgroundPath = p[Keys.appBackground],
             deviceId = p[Keys.deviceId] ?: "",
             seeded = p[Keys.seeded] ?: false,
         )
@@ -93,6 +96,9 @@ class SettingsStore(private val context: Context) {
         if (path == null) it.remove(Keys.signPath) else it[Keys.signPath] = path
     }
     suspend fun setDefaultPaper(id: String) = context.dataStore.edit { it[Keys.paper] = id }
+    suspend fun setAppBackgroundPath(path: String?) = context.dataStore.edit {
+        if (path.isNullOrBlank()) it.remove(Keys.appBackground) else it[Keys.appBackground] = path
+    }
     suspend fun setSeeded() = context.dataStore.edit { it[Keys.seeded] = true }
     suspend fun setLockTimeout(minutes: Int) = context.dataStore.edit {
         it[Keys.lockTimeout] = minutes.coerceIn(0, 24 * 60)

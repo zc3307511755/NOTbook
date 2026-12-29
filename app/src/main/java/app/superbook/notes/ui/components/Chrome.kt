@@ -231,7 +231,7 @@ fun SecondaryScaffold(
     Box(
         modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(appScreenBackground()),
     ) {
         Column(
             Modifier
