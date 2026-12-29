@@ -33,6 +33,7 @@ import androidx.navigation.navArgument
 import app.superbook.notes.AppContainer
 import app.superbook.notes.data.prefs.AppSettings
 import app.superbook.notes.domain.model.NoteDocument
+import app.superbook.notes.ui.account.AccountScreen
 import app.superbook.notes.ui.backup.BackupScreen
 import app.superbook.notes.ui.countdown.CountdownScreen
 import app.superbook.notes.ui.editor.EditorScreen
@@ -178,8 +179,10 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
                 onTrash = { nav.navigate("trash") },
                 onBackup = { nav.navigate("backup") },
                 onMigrate = { nav.navigate("migrate") },
+                onAccount = { nav.navigate("account") },
             )
         }
+        composable("account") { AccountScreen(container, onBack = { nav.popBackStack() }) }
         composable("trash") { TrashScreen(container, onBack = { nav.popBackStack() }) }
         composable("backup") { BackupScreen(container, onBack = { nav.popBackStack() }) }
         composable("migrate") { MigrationScreen(container, onBack = { nav.popBackStack() }) }
