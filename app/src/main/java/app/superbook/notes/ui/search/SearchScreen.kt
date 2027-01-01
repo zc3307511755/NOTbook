@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -19,13 +20,21 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import app.superbook.notes.AppContainer
 import app.superbook.notes.data.db.NoteEntity
 import app.superbook.notes.data.db.TagEntity
+import app.superbook.notes.data.prefs.AppSettings
+import app.superbook.notes.domain.RecentSearchMath
 import app.superbook.notes.domain.SearchFilters
+import app.superbook.notes.domain.SearchHighlight
 import app.superbook.notes.domain.model.AttachmentKind
 import app.superbook.notes.ui.components.EmptyStateMotion
 import app.superbook.notes.ui.components.SearchBarField
@@ -33,6 +42,7 @@ import app.superbook.notes.ui.components.SecondaryScaffold
 import app.superbook.notes.ui.components.SkeletonNoteList
 import app.superbook.notes.ui.home.NoteCard
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
 @Composable
@@ -46,11 +56,22 @@ fun SearchScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String, S
     var reminders by remember { mutableStateOf(emptySet<String>()) }
     var filters by remember { mutableStateOf(SearchFilters()) }
     var tags by remember { mutableStateOf<List<TagEntity>>(emptyList()) }
+    var lockedNames by remember { mutableStateOf<List<String>>(emptyList()) }
     val notebooks by container.repo.notebooks().collectAsState(initial = emptyList())
+    val settings by container.settings.settings.collectAsState(initial = AppSettings())
     val names = notebooks.associate { it.uuid to it.name }
+    val scope = rememberCoroutineScope()
+    val sessionRev by container.session.revision.collectAsState()
     LaunchedEffect(Unit) { tags = container.repo.visibleTags() }
-    LaunchedEffect(query, filters) {
+    LaunchedEffect(sessionRev, notebooks) {
+        lockedNames = container.repo.lockedNotebookNames()
+    }
+    val recentSuggestions = remember(settings.recentSearches, lockedNames) {
+        RecentSearchMath.visibleSuggestions(settings.recentSearches, lockedNames)
+    }
+    LaunchedEffect(query, filters, sessionRev) {
         searched = false
+        lockedNames = container.repo.lockedNotebookNames()
         if (query.isBlank() && !filters.isActive()) {
             results = emptyList()
             snippets = emptyMap()
@@ -63,12 +84,15 @@ fun SearchScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String, S
         results = container.repo.search(query, filters)
         snippets = results.associate { note ->
             val body = runCatching { container.repo.decodeDocument(note).plainText() }.getOrDefault("")
-            note.uuid to body.replace('\n', ' ').trim().take(80)
+            note.uuid to SearchHighlight.snippetAround(body, query, 80)
         }
         todoProgress = results.mapNotNull { note ->
             app.superbook.notes.ui.home.noteTodoProgress(container, note)?.let { note.uuid to it }
         }.toMap()
         reminders = container.repo.enabledReminders().mapNotNull { it.noteUuid }.toSet()
+        if (query.isNotBlank()) {
+            container.settings.rememberRecentSearch(query, lockedNames)
+        }
         searching = false
         searched = true
     }
@@ -124,17 +148,51 @@ fun SearchScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String, S
                 }
             }
             when {
-                query.isBlank() && !filters.isActive() -> EmptyStateMotion(
-                    "搜索笔记",
-                    "输入标题、正文或笔记本名称，也可以只用筛选。",
-                    Modifier.weight(1f),
-                )
+                query.isBlank() && !filters.isActive() -> {
+                    if (recentSuggestions.isEmpty()) {
+                        EmptyStateMotion(
+                            "搜索笔记",
+                            "输入标题、正文或笔记本名称，也可以只用筛选。",
+                            Modifier.weight(1f),
+                        )
+                    } else {
+                        Column(Modifier.weight(1f).padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row {
+                                Text(
+                                    "最近搜索",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    modifier = Modifier.weight(1f).padding(top = 12.dp),
+                                )
+                                TextButton(onClick = { scope.launch { container.settings.clearRecentSearches() } }) {
+                                    Text("清除最近搜索")
+                                }
+                            }
+                            recentSuggestions.forEach { item ->
+                                FilterChip(
+                                    selected = false,
+                                    onClick = { query = item },
+                                    label = { Text(item) },
+                                )
+                            }
+                        }
+                    }
+                }
                 searching -> SkeletonNoteList(Modifier.weight(1f).padding(top = 8.dp))
-                searched && results.isEmpty() -> EmptyStateMotion(
-                    if (query.isBlank()) "没有符合筛选的笔记" else "没有找到「$query」",
-                    "换个词或清除筛选再试试。锁定的笔记本不会出现在结果里。",
-                    Modifier.weight(1f),
-                )
+                searched && results.isEmpty() -> Column(Modifier.weight(1f)) {
+                    EmptyStateMotion(
+                        if (query.isBlank()) "没有符合筛选的笔记" else "没有找到「$query」",
+                        "可以换个搜索词，或清除筛选后再试。锁定的笔记本不会出现在结果里。",
+                        Modifier.weight(1f),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (query.isNotBlank()) {
+                            TextButton(onClick = { query = "" }) { Text("换个搜索词") }
+                        }
+                        if (filters.isActive()) {
+                            TextButton(onClick = { filters = SearchFilters() }) { Text("清除筛选") }
+                        }
+                    }
+                }
                 else -> LazyColumn(
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(vertical = 12.dp),
@@ -150,10 +208,29 @@ fun SearchScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String, S
                             container = container,
                             hasReminder = note.uuid in reminders,
                             todoProgress = todoProgress[note.uuid],
+                            highlightQuery = query,
                         )
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+fun highlightedText(text: String, query: String) = buildAnnotatedString {
+    val ranges = SearchHighlight.ranges(text, query)
+    if (ranges.isEmpty()) {
+        append(text)
+        return@buildAnnotatedString
+    }
+    var cursor = 0
+    ranges.forEach { range ->
+        if (range.start > cursor) append(text.substring(cursor, range.start))
+        withStyle(SpanStyle(fontWeight = FontWeight.Bold, background = MaterialTheme.colorScheme.secondaryContainer)) {
+            append(text.substring(range.start, range.end.coerceAtMost(text.length)))
+        }
+        cursor = range.end
+    }
+    if (cursor < text.length) append(text.substring(cursor))
 }

@@ -58,12 +58,15 @@ import app.superbook.notes.data.repo.RepeatRules
 import app.superbook.notes.domain.AppLockPolicy
 import app.superbook.notes.domain.BackupReminder
 import app.superbook.notes.domain.Limits
+import app.superbook.notes.domain.ListDensity
+import app.superbook.notes.domain.LocalBackupNotice
 import app.superbook.notes.domain.ReminderMath
 import app.superbook.notes.domain.MarkdownCodec
 import app.superbook.notes.domain.SettingsSearch
 import app.superbook.notes.domain.SettingsSearchTarget
 import app.superbook.notes.domain.WallpaperImages
 import app.superbook.notes.export.MarkdownExporter
+import app.superbook.notes.ui.components.LocalBackupNoticeBanner
 import app.superbook.notes.ui.components.SearchBarField
 import app.superbook.notes.reminder.ReminderDiagnostics
 import app.superbook.notes.ui.lock.BiometricUnlock
@@ -186,6 +189,12 @@ fun SettingsScreen(
                 placeholder = "搜索设置，例如提醒、备份、密码、主题、账号",
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
+            if (LocalBackupNotice.shouldShow(settings.localBackupNoticeDismissed)) {
+                LocalBackupNoticeBanner(
+                    onDismiss = { scope.launch { container.settings.dismissLocalBackupNotice() } },
+                    modifier = Modifier.padding(horizontal = 0.dp),
+                )
+            }
             val matches = SettingsSearch.search(settingsQuery)
             if (settingsQuery.isNotBlank()) {
                 SettingsGroup(title = "搜索结果") {
@@ -252,6 +261,21 @@ fun SettingsScreen(
                             )
                         }
                     }
+                    Text("列表密度", style = MaterialTheme.typography.bodyMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(ListDensity.COMFORTABLE to "舒适", ListDensity.COMPACT to "紧凑").forEach { (id, label) ->
+                            FilterChip(
+                                selected = ListDensity.normalize(settings.listDensity) == id,
+                                onClick = { scope.launch { container.settings.setListDensity(id) } },
+                                label = { Text(label) },
+                            )
+                        }
+                    }
+                    Text(
+                        "舒适是当前默认间距。紧凑会让时间线和笔记本里的笔记卡片更紧一些。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     Text("默认纸张", style = MaterialTheme.typography.bodyMedium)
                     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
                     PaperSwatchRow(

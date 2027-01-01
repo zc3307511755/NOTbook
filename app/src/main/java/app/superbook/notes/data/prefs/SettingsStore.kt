@@ -7,9 +7,14 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import app.superbook.notes.domain.ListDensity
+import app.superbook.notes.domain.RecentSearchMath
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.Json
 import java.util.UUID
 
 private val Context.dataStore by preferencesDataStore("superbook_settings")
@@ -40,6 +45,9 @@ data class AppSettings(
     val autoBackupFolderUri: String? = null,
     val autoBackupLastAt: Long = 0L,
     val autoBackupExplained: Boolean = false,
+    val listDensity: String = ListDensity.COMFORTABLE,
+    val recentSearches: List<String> = emptyList(),
+    val localBackupNoticeDismissed: Boolean = false,
 )
 
 class SettingsStore(private val context: Context) {
@@ -71,6 +79,9 @@ class SettingsStore(private val context: Context) {
         val autoBackupFolder = stringPreferencesKey("auto_backup_folder")
         val autoBackupLastAt = longPreferencesKey("auto_backup_last_at")
         val autoBackupExplained = booleanPreferencesKey("auto_backup_explained")
+        val listDensity = stringPreferencesKey("list_density")
+        val recentSearches = stringPreferencesKey("recent_searches")
+        val localBackupNoticeDismissed = booleanPreferencesKey("local_backup_notice_dismissed")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -100,6 +111,9 @@ class SettingsStore(private val context: Context) {
             autoBackupFolderUri = p[Keys.autoBackupFolder],
             autoBackupLastAt = p[Keys.autoBackupLastAt] ?: 0L,
             autoBackupExplained = p[Keys.autoBackupExplained] ?: false,
+            listDensity = ListDensity.normalize(p[Keys.listDensity]),
+            recentSearches = decodeRecentSearches(p[Keys.recentSearches]),
+            localBackupNoticeDismissed = p[Keys.localBackupNoticeDismissed] ?: false,
         )
     }
 
@@ -185,6 +199,26 @@ class SettingsStore(private val context: Context) {
         it[Keys.autoBackupExplained] = true
     }
 
+    suspend fun setListDensity(value: String) = context.dataStore.edit {
+        it[Keys.listDensity] = ListDensity.normalize(value)
+    }
+
+    suspend fun rememberRecentSearch(query: String, lockedNotebookNames: Collection<String> = emptyList()) {
+        if (!RecentSearchMath.shouldRetain(query, lockedNotebookNames)) return
+        context.dataStore.edit { prefs ->
+            val next = RecentSearchMath.remember(decodeRecentSearches(prefs[Keys.recentSearches]), query)
+            prefs[Keys.recentSearches] = encodeRecentSearches(next)
+        }
+    }
+
+    suspend fun clearRecentSearches() = context.dataStore.edit {
+        it.remove(Keys.recentSearches)
+    }
+
+    suspend fun dismissLocalBackupNotice() = context.dataStore.edit {
+        it[Keys.localBackupNoticeDismissed] = true
+    }
+
     suspend fun recordScheduleResult(result: String, at: Long = System.currentTimeMillis()) = context.dataStore.edit {
         it[Keys.lastScheduleResult] = result
         it[Keys.lastScheduleAt] = at
@@ -195,5 +229,21 @@ class SettingsStore(private val context: Context) {
         val salt = p[Keys.lockSalt] ?: return null
         val hash = p[Keys.lockHash] ?: return null
         return salt to hash
+    }
+
+    companion object {
+        private val json = Json { ignoreUnknownKeys = true }
+        private val recentSerializer = ListSerializer(String.serializer())
+
+        internal fun decodeRecentSearches(raw: String?): List<String> {
+            if (raw.isNullOrBlank()) return emptyList()
+            return runCatching { json.decodeFromString(recentSerializer, raw) }.getOrDefault(emptyList())
+                .mapNotNull { RecentSearchMath.normalize(it) }
+                .distinctBy { it.lowercase() }
+                .take(RecentSearchMath.MAX_ITEMS)
+        }
+
+        internal fun encodeRecentSearches(items: List<String>): String =
+            json.encodeToString(recentSerializer, items)
     }
 }

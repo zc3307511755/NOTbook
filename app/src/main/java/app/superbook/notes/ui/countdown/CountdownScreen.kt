@@ -63,7 +63,15 @@ fun CountdownScreen(container: AppContainer, focusId: String? = null, createSign
     var creating by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf<CountdownEntity?>(null) }
     var editorError by remember { mutableStateOf<String?>(null) }
+    var reminderIds by remember { mutableStateOf(emptySet<String>()) }
     val scope = rememberCoroutineScope()
+    LaunchedEffect(items) {
+        reminderIds = container.repo.enabledReminders()
+            .mapNotNull { reminder ->
+                app.superbook.notes.domain.CountdownReminderMath.countdownUuid(reminder.uuid)
+            }
+            .toSet()
+    }
     LaunchedEffect(focusId, items) {
         val index = items.indexOfFirst { it.uuid == focusId }
         if (index >= 0) listState.animateScrollToItem(index)
@@ -85,6 +93,7 @@ fun CountdownScreen(container: AppContainer, focusId: String? = null, createSign
                     CountdownCard(
                         item,
                         focused = item.uuid == focusId,
+                        reminderOn = item.uuid in reminderIds,
                         onEdit = { editing = item },
                         onDelete = { confirmDelete = item },
                         onTogglePin = {
@@ -119,7 +128,11 @@ fun CountdownScreen(container: AppContainer, focusId: String? = null, createSign
             confirmButton = {
                 TextButton(onClick = {
                     confirmDelete = null
-                    scope.launch { container.repo.deleteCountdown(pendingDelete.uuid) }
+                    scope.launch {
+                        val reminder = container.repo.countdownReminder(pendingDelete.uuid)
+                        container.repo.deleteCountdown(pendingDelete.uuid)
+                        reminder?.let { container.scheduler.cancel(it.requestCode) }
+                    }
                 }) { Text("删除") }
             },
             dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("取消") } },
@@ -131,6 +144,7 @@ fun CountdownScreen(container: AppContainer, focusId: String? = null, createSign
 private fun CountdownCard(
     item: CountdownEntity,
     focused: Boolean,
+    reminderOn: Boolean,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onTogglePin: () -> Unit,
@@ -168,6 +182,7 @@ private fun CountdownCard(
                     listOf(
                         if (item.pinned) "已置顶" else null,
                         if (item.repeatYearly) "每年重复" else "不重复",
+                        if (reminderOn) "当天提醒" else null,
                     ).filterNotNull().joinToString(" · "),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -193,6 +208,10 @@ private fun CountdownEditor(
     var countDown by remember { mutableStateOf(existing?.countDown ?: true) }
     var yearly by remember { mutableStateOf(existing?.repeatYearly ?: false) }
     var pinned by remember { mutableStateOf(existing?.pinned ?: false) }
+    var remindOnDay by remember { mutableStateOf(false) }
+    LaunchedEffect(existing?.uuid) {
+        remindOnDay = existing?.uuid?.let { container.repo.countdownReminder(it)?.enabled } == true
+    }
     var bg by remember { mutableStateOf(existing?.backgroundPath) }
     var pendingBg by remember { mutableStateOf<ByteArray?>(null) }
     var eventAt by remember {
@@ -244,6 +263,15 @@ private fun CountdownEditor(
                     Text("置顶", modifier = Modifier.weight(1f))
                     Switch(pinned, { pinned = it })
                 }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("当天提醒", modifier = Modifier.weight(1f))
+                    Switch(remindOnDay, { remindOnDay = it })
+                }
+                Text(
+                    "打开后，会在这一天上午尝试提醒。应用锁开启时，通知只显示通用标题。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 FilterChip(
                     selected = pendingBg != null || bg != null,
                     onClick = { picker.launch("image/*") },
@@ -260,19 +288,25 @@ private fun CountdownEditor(
                         file.writeBytes(bytes)
                         file.absolutePath
                     } ?: bg
-                    container.repo.upsertCountdown(
-                        CountdownEntity(
-                            uuid = existing?.uuid ?: UUID.randomUUID().toString(),
-                            title = title.ifBlank { "未命名日子" },
-                            eventAt = eventAt,
-                            countDown = countDown,
-                            repeatYearly = yearly,
-                            backgroundPath = storedBg,
-                            createdAt = existing?.createdAt ?: System.currentTimeMillis(),
-                            updatedAt = System.currentTimeMillis(),
-                            pinned = pinned,
-                        )
+                    val saved = CountdownEntity(
+                        uuid = existing?.uuid ?: UUID.randomUUID().toString(),
+                        title = title.ifBlank { "未命名日子" },
+                        eventAt = eventAt,
+                        countDown = countDown,
+                        repeatYearly = yearly,
+                        backgroundPath = storedBg,
+                        createdAt = existing?.createdAt ?: System.currentTimeMillis(),
+                        updatedAt = System.currentTimeMillis(),
+                        pinned = pinned,
                     )
+                    container.repo.upsertCountdown(saved)
+                    val previous = container.repo.countdownReminder(saved.uuid)
+                    val reminder = container.repo.setCountdownReminder(saved, remindOnDay)
+                    if (reminder != null) {
+                        container.scheduler.schedule(reminder)
+                    } else {
+                        previous?.let { container.scheduler.cancel(it.requestCode) }
+                    }
                     onDismiss()
                 }
             }) { Text("保存") }

@@ -142,8 +142,16 @@ class NotesRepository(
     suspend fun allCountdowns(): List<CountdownEntity> = db.countdowns().all()
     suspend fun attachmentsFor(noteUuid: String) = db.attachments().forNote(noteUuid)
     suspend fun reminderFor(noteUuid: String) = db.reminders().forNote(noteUuid)
+    suspend fun reminderByUuid(uuid: String) = db.reminders().get(uuid)
     suspend fun dailyReminder() = db.reminders().byType(ReminderTypes.DAILY_WRITE)
     suspend fun enabledReminders() = db.reminders().enabled()
+    suspend fun countdownReminder(countdownUuid: String) =
+        db.reminders().get(app.superbook.notes.domain.CountdownReminderMath.reminderUuid(countdownUuid))
+
+    suspend fun lockedNotebookNames(): List<String> =
+        db.notebooks().allActive()
+            .filter { it.encrypted && !session.isNotebookUnlocked(it.uuid) }
+            .map { it.name }
 
     suspend fun search(query: String, filters: SearchFilters = SearchFilters()): List<NoteEntity> = withContext(Dispatchers.IO) {
         val q = query.trim()
@@ -927,9 +935,36 @@ class NotesRepository(
         changed()
     }
 
+    suspend fun setCountdownReminder(item: CountdownEntity, enabled: Boolean): ReminderEntity? {
+        val uuid = app.superbook.notes.domain.CountdownReminderMath.reminderUuid(item.uuid)
+        if (!enabled) {
+            db.reminders().delete(uuid)
+            return null
+        }
+        val now = System.currentTimeMillis()
+        val fireAt = app.superbook.notes.domain.CountdownReminderMath.nextFireAt(item, now) ?: run {
+            db.reminders().delete(uuid)
+            return null
+        }
+        val reminder = ReminderEntity(
+            uuid = uuid,
+            noteUuid = null,
+            type = ReminderTypes.COUNTDOWN,
+            eventAt = fireAt,
+            leadTimeMinutes = 0,
+            repeatRule = app.superbook.notes.domain.CountdownReminderMath.repeatRule(item.repeatYearly),
+            enabled = true,
+            requestCode = app.superbook.notes.domain.CountdownReminderMath.requestCode(item.uuid),
+            updatedAt = now,
+        )
+        db.reminders().upsert(reminder)
+        return reminder
+    }
+
     suspend fun deleteCountdown(uuid: String) {
         val item = db.countdowns().get(uuid)
         db.countdowns().delete(uuid)
+        db.reminders().delete(app.superbook.notes.domain.CountdownReminderMath.reminderUuid(uuid))
         item?.backgroundPath?.let { path ->
             val file = java.io.File(path)
             if (file.absolutePath.startsWith(files.countdownBg.absolutePath)) file.delete()
@@ -1131,6 +1166,7 @@ object ReminderTypes {
     const val NOTE = "NOTE"
     const val DAILY_WRITE = "DAILY_WRITE"
     const val TEST = "TEST"
+    const val COUNTDOWN = "COUNTDOWN"
 }
 
 object RepeatRules {

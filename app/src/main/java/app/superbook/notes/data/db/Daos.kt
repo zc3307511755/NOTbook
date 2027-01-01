@@ -171,6 +171,9 @@ interface ReminderDao {
     @Query("SELECT * FROM reminders WHERE type = :type LIMIT 1")
     suspend fun byType(type: String): ReminderEntity?
 
+    @Query("SELECT * FROM reminders WHERE uuid = :uuid LIMIT 1")
+    suspend fun get(uuid: String): ReminderEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(reminder: ReminderEntity)
 

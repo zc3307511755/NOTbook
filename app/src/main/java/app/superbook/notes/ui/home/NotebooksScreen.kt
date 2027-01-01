@@ -337,7 +337,7 @@ fun NotebookNotesScreen(
                         Modifier.fillMaxSize(),
                     )
                 } else {
-                    LazyColumn(contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    LazyColumn(contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(if (app.superbook.notes.domain.ListDensity.isCompact(app.superbook.notes.ui.theme.LocalListDensity.current)) 8.dp else 12.dp)) {
                         items(visible, key = { it.uuid }) { note ->
                             SwipeNoteRow(
                                 note = note,
