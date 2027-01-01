@@ -36,7 +36,7 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun TagsScreen(container: AppContainer, onBack: () -> Unit) {
+fun TagsScreen(container: AppContainer, onBack: () -> Unit, onOpenTag: (String) -> Unit) {
     var tags by remember { mutableStateOf<List<TagEntity>>(emptyList()) }
     var creating by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
@@ -67,7 +67,11 @@ fun TagsScreen(container: AppContainer, onBack: () -> Unit) {
                     items(tags, key = { it.uuid }) { tag ->
                         Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                TagChip(name = tag.name, colorId = tag.color)
+                                TagChip(
+                                    name = tag.name,
+                                    colorId = tag.color,
+                                    onClick = { onOpenTag(tag.uuid) },
+                                )
                                 Row {
                                     TextButton(onClick = { renameId = tag.uuid; name = tag.name; error = null }) { Text("重命名") }
                                     TextButton(onClick = {

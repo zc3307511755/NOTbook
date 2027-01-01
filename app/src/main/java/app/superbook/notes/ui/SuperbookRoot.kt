@@ -72,6 +72,7 @@ import app.superbook.notes.ui.migration.MigrationScreen
 import app.superbook.notes.ui.search.SearchScreen
 import app.superbook.notes.ui.settings.SettingsScreen
 import app.superbook.notes.ui.reminders.UpcomingRemindersScreen
+import app.superbook.notes.ui.tags.TagNotesScreen
 import app.superbook.notes.ui.tags.TagsScreen
 import app.superbook.notes.ui.templates.TemplatesScreen
 import app.superbook.notes.ui.todos.UnfinishedTodosScreen
@@ -297,7 +298,24 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
                 onOpen = { nav.navigate("editor/$it") },
             )
         }
-        composable("tags") { TagsScreen(container, onBack = { nav.popBackStack() }) }
+        composable("tags") {
+            TagsScreen(
+                container,
+                onBack = { nav.popBackStack() },
+                onOpenTag = { nav.navigate("tag-notes/$it") },
+            )
+        }
+        composable(
+            "tag-notes/{id}",
+            arguments = listOf(navArgument("id") { type = NavType.StringType }),
+        ) { entry ->
+            TagNotesScreen(
+                container = container,
+                tagId = entry.arguments?.getString("id").orEmpty(),
+                onBack = { nav.popBackStack() },
+                onOpen = { nav.navigate("editor/$it") },
+            )
+        }
         composable("templates") {
             TemplatesScreen(
                 container = container,
