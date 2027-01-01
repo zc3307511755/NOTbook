@@ -71,6 +71,7 @@ data class AppSettings(
     val reminderSnoozes: List<ReminderSnoozeRecord> = emptyList(),
     val defaultNewNoteNotebook: String = "",
     val lastMainTab: String = "",
+    val moveCompletedTodosDown: Boolean = false,
 )
 
 class SettingsStore(private val context: Context) {
@@ -118,6 +119,7 @@ class SettingsStore(private val context: Context) {
         val reminderSnoozes = stringPreferencesKey("reminder_snoozes")
         val defaultNewNoteNotebook = stringPreferencesKey("default_new_note_notebook")
         val lastMainTab = stringPreferencesKey("last_main_tab")
+        val moveCompletedTodosDown = booleanPreferencesKey("move_completed_todos_down")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -163,6 +165,7 @@ class SettingsStore(private val context: Context) {
             reminderSnoozes = decodeSnoozes(p[Keys.reminderSnoozes]),
             defaultNewNoteNotebook = app.superbook.notes.domain.DefaultNewNoteNotebook.normalize(p[Keys.defaultNewNoteNotebook]),
             lastMainTab = app.superbook.notes.domain.LastMainTab.normalize(p[Keys.lastMainTab]).orEmpty(),
+            moveCompletedTodosDown = p[Keys.moveCompletedTodosDown] ?: false,
         )
     }
 
@@ -272,6 +275,10 @@ class SettingsStore(private val context: Context) {
         val choice = app.superbook.notes.domain.DefaultNewNoteNotebook.normalize(uuid)
         if (choice.isEmpty()) prefs.remove(Keys.defaultNewNoteNotebook)
         else prefs[Keys.defaultNewNoteNotebook] = choice
+    }
+
+    suspend fun setMoveCompletedTodosDown(value: Boolean) = context.dataStore.edit {
+        it[Keys.moveCompletedTodosDown] = value
     }
 
     suspend fun setLastMainTab(tab: String) = context.dataStore.edit { prefs ->

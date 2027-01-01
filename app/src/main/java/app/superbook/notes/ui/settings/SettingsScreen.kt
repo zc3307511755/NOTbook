@@ -62,6 +62,7 @@ import app.superbook.notes.domain.CountdownWidgetMath
 import app.superbook.notes.domain.EditorLineSpacing
 import app.superbook.notes.domain.EditorTextSize
 import app.superbook.notes.domain.DefaultNewNoteNotebook
+import app.superbook.notes.domain.CompletedTodoMove
 import app.superbook.notes.domain.KeepScreenOn
 import app.superbook.notes.domain.ListDensity
 import app.superbook.notes.domain.ListTextSize
@@ -470,6 +471,16 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    SettingsRowDivider()
+                    SettingSwitch(CompletedTodoMove.TITLE, settings.moveCompletedTodosDown) {
+                        scope.launch { container.settings.setMoveCompletedTodosDown(it) }
+                    }
+                    Text(
+                        CompletedTodoMove.HINT,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
                     SettingsRowDivider()
                     SettingSwitch(KeepScreenOn.TITLE, settings.keepScreenOnWhileWriting) {
                         scope.launch { container.settings.setKeepScreenOnWhileWriting(it) }
