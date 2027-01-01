@@ -131,7 +131,7 @@ fun CountdownScreen(container: AppContainer, focusId: String? = null, createSign
                     scope.launch {
                         val reminder = container.repo.countdownReminder(pendingDelete.uuid)
                         container.repo.deleteCountdown(pendingDelete.uuid)
-                        reminder?.let { container.scheduler.cancel(it.requestCode) }
+                        reminder?.let { container.scheduler.cancelWithSnooze(it.requestCode) }
                     }
                 }) { Text("删除") }
             },
@@ -305,7 +305,7 @@ private fun CountdownEditor(
                     if (reminder != null) {
                         container.scheduler.schedule(reminder)
                     } else {
-                        previous?.let { container.scheduler.cancel(it.requestCode) }
+                        previous?.let { container.scheduler.cancelWithSnooze(it.requestCode) }
                     }
                     onDismiss()
                 }

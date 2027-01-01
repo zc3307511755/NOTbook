@@ -12,6 +12,7 @@ enum class SettingsSearchTarget {
     TEMPLATES,
     UPDATE,
     WIDGETS,
+    EDITOR,
 }
 
 data class SettingsSearchItem(
@@ -26,7 +27,8 @@ object SettingsSearch {
     val catalog: List<SettingsSearchItem> = listOf(
         SettingsSearchItem("account", "账号", "登录、退出和修改密码。登录不会同步笔记。", listOf("账号", "登录", "注册", "邮箱"), SettingsSearchTarget.ACCOUNT),
         SettingsSearchItem("theme", "主题", "显示模式、列表密度、默认纸张和自定义背景。", listOf("主题", "外观", "深色", "浅色", "纸张", "背景", "密度", "舒适", "紧凑"), SettingsSearchTarget.THEME),
-        SettingsSearchItem("reminders", "提醒", "每日写作提醒、通知和精确闹钟。", listOf("提醒", "通知", "闹钟", "每日"), SettingsSearchTarget.REMINDERS),
+        SettingsSearchItem("editor-text-size", "编辑器文字大小", "正文可选小、标准或大。选择只留在这台手机。", listOf("文字大小", "字号", "编辑器", "小", "标准", "大", "正文"), SettingsSearchTarget.EDITOR),
+        SettingsSearchItem("reminders", "提醒", "每日写作提醒、通知、精确闹钟和稍后提醒。", listOf("提醒", "通知", "闹钟", "每日", "稍后", "推迟", "10分钟", "1小时"), SettingsSearchTarget.REMINDERS),
         SettingsSearchItem("backup", "备份", "本地加密备份与恢复。", listOf("备份", "恢复", "sbk", "自动备份"), SettingsSearchTarget.BACKUP),
         SettingsSearchItem("password", "密码", "应用密码锁。笔记本密码在对应笔记本里设置。", listOf("密码", "应用锁", "锁屏", "指纹", "面容"), SettingsSearchTarget.PASSWORD),
         SettingsSearchItem("account-password", "修改账号密码", "已登录时可修改账号密码。登录不会同步笔记。", listOf("密码", "账号", "修改密码"), SettingsSearchTarget.ACCOUNT),

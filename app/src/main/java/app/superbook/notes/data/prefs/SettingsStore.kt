@@ -8,10 +8,12 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import app.superbook.notes.domain.CountdownWidgetMath
+import app.superbook.notes.domain.EditorTextSize
 import app.superbook.notes.domain.ListDensity
 import app.superbook.notes.domain.RecentOpenEntry
 import app.superbook.notes.domain.RecentOpenMath
 import app.superbook.notes.domain.RecentSearchMath
+import app.superbook.notes.domain.ReminderSnoozeRecord
 import app.superbook.notes.domain.TimelineSort
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -57,6 +59,8 @@ data class AppSettings(
     val recentOpens: List<RecentOpenEntry> = emptyList(),
     val countdownWidgetDefault: String = CountdownWidgetMath.AUTO,
     val countdownWidgetChoices: Map<String, String> = emptyMap(),
+    val editorTextSize: String = EditorTextSize.STANDARD,
+    val reminderSnoozes: List<ReminderSnoozeRecord> = emptyList(),
 )
 
 class SettingsStore(private val context: Context) {
@@ -95,6 +99,8 @@ class SettingsStore(private val context: Context) {
         val recentOpens = stringPreferencesKey("recent_opens")
         val countdownWidgetDefault = stringPreferencesKey("countdown_widget_default")
         val countdownWidgetChoices = stringPreferencesKey("countdown_widget_choices")
+        val editorTextSize = stringPreferencesKey("editor_text_size")
+        val reminderSnoozes = stringPreferencesKey("reminder_snoozes")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -131,6 +137,8 @@ class SettingsStore(private val context: Context) {
             recentOpens = decodeRecentOpens(p[Keys.recentOpens]),
             countdownWidgetDefault = CountdownWidgetMath.normalizeChoice(p[Keys.countdownWidgetDefault]),
             countdownWidgetChoices = decodeWidgetChoices(p[Keys.countdownWidgetChoices]),
+            editorTextSize = EditorTextSize.normalize(p[Keys.editorTextSize]),
+            reminderSnoozes = decodeSnoozes(p[Keys.reminderSnoozes]),
         )
     }
 
@@ -220,6 +228,34 @@ class SettingsStore(private val context: Context) {
         it[Keys.listDensity] = ListDensity.normalize(value)
     }
 
+    suspend fun setEditorTextSize(value: String) = context.dataStore.edit {
+        it[Keys.editorTextSize] = EditorTextSize.normalize(value)
+    }
+
+    suspend fun reminderSnoozes(): List<ReminderSnoozeRecord> = current().reminderSnoozes
+
+    suspend fun saveReminderSnooze(record: ReminderSnoozeRecord) = context.dataStore.edit { prefs ->
+        val next = decodeSnoozes(prefs[Keys.reminderSnoozes])
+            .filterNot { it.reminderUuid == record.reminderUuid } + record
+        prefs[Keys.reminderSnoozes] = encodeSnoozes(next)
+    }
+
+    suspend fun removeReminderSnooze(reminderUuid: String) = context.dataStore.edit { prefs ->
+        val next = decodeSnoozes(prefs[Keys.reminderSnoozes]).filterNot { it.reminderUuid == reminderUuid }
+        if (next.isEmpty()) prefs.remove(Keys.reminderSnoozes) else prefs[Keys.reminderSnoozes] = encodeSnoozes(next)
+    }
+
+    suspend fun removeReminderSnoozesByRequestCode(requestCode: Int): List<ReminderSnoozeRecord> {
+        val removed = mutableListOf<ReminderSnoozeRecord>()
+        context.dataStore.edit { prefs ->
+            val current = decodeSnoozes(prefs[Keys.reminderSnoozes])
+            removed += current.filter { it.originalRequestCode == requestCode }
+            val next = current.filterNot { it.originalRequestCode == requestCode }
+            if (next.isEmpty()) prefs.remove(Keys.reminderSnoozes) else prefs[Keys.reminderSnoozes] = encodeSnoozes(next)
+        }
+        return removed
+    }
+
     suspend fun rememberRecentSearch(query: String, lockedNotebookNames: Collection<String> = emptyList()) {
         if (!RecentSearchMath.shouldRetain(query, lockedNotebookNames)) return
         context.dataStore.edit { prefs ->
@@ -295,6 +331,7 @@ class SettingsStore(private val context: Context) {
         private val recentSerializer = ListSerializer(String.serializer())
         private val recentOpenSerializer = ListSerializer(RecentOpenEntry.serializer())
         private val widgetChoiceSerializer = MapSerializer(String.serializer(), String.serializer())
+        private val snoozeSerializer = ListSerializer(ReminderSnoozeRecord.serializer())
 
         internal fun decodeRecentSearches(raw: String?): List<String> {
             if (raw.isNullOrBlank()) return emptyList()
@@ -334,5 +371,15 @@ class SettingsStore(private val context: Context) {
 
         internal fun encodeWidgetChoices(items: Map<String, String>): String =
             json.encodeToString(widgetChoiceSerializer, items)
+
+        internal fun decodeSnoozes(raw: String?): List<ReminderSnoozeRecord> {
+            if (raw.isNullOrBlank()) return emptyList()
+            return runCatching { json.decodeFromString(snoozeSerializer, raw) }.getOrDefault(emptyList())
+                .filter { it.reminderUuid.isNotBlank() && it.fireAt > 0L }
+                .distinctBy { it.reminderUuid }
+        }
+
+        internal fun encodeSnoozes(items: List<ReminderSnoozeRecord>): String =
+            json.encodeToString(snoozeSerializer, items)
     }
 }

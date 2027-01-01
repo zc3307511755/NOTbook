@@ -94,18 +94,14 @@ object PdfExporter {
             plan.items.forEach { item ->
                 when (item.kind) {
                     PdfExportKind.TEXT -> {
-                        val paint = Paint(if (item.heading) heading else body).apply {
-                            typeface = when {
-                                item.bold && item.italic -> Typeface.create(Typeface.DEFAULT, Typeface.BOLD_ITALIC)
-                                item.bold -> Typeface.DEFAULT_BOLD
-                                item.italic -> Typeface.create(Typeface.DEFAULT, Typeface.ITALIC)
-                                else -> Typeface.DEFAULT
-                            }
-                        }
+                        val paint = styledPaint(if (item.heading) heading else body, item)
                         drawWrapped(item.text, paint, if (item.heading) 22f else 16f)
                     }
-                    PdfExportKind.TODO -> drawWrapped((if (item.checked) "☑ " else "☐ ") + item.text, body)
-                    PdfExportKind.LIST -> drawWrapped("• " + item.text, body)
+                    PdfExportKind.TODO -> drawWrapped(
+                        (if (item.checked) "☑ " else "☐ ") + item.text,
+                        styledPaint(body, item, extraStrike = item.checked),
+                    )
+                    PdfExportKind.LIST -> drawWrapped("• " + item.text, styledPaint(body, item))
                     PdfExportKind.ATTACHMENT_LIST -> drawWrapped(item.text, body)
                     PdfExportKind.IMAGE, PdfExportKind.SIGNATURE -> {
                         val bitmap = loadBitmap(container, note.uuid, note.notebookUuid, item.attachmentId)
@@ -131,6 +127,21 @@ object PdfExporter {
         dest.outputStream().use { pdf.writeTo(it) }
         pdf.close()
         return dest
+    }
+
+    private fun styledPaint(
+        base: Paint,
+        item: app.superbook.notes.domain.PdfExportItem,
+        extraStrike: Boolean = false,
+    ): Paint = Paint(base).apply {
+        typeface = when {
+            item.bold && item.italic -> Typeface.create(Typeface.DEFAULT, Typeface.BOLD_ITALIC)
+            item.bold -> Typeface.DEFAULT_BOLD
+            item.italic -> Typeface.create(Typeface.DEFAULT, Typeface.ITALIC)
+            else -> Typeface.DEFAULT
+        }
+        isUnderlineText = item.underline
+        isStrikeThruText = item.strikethrough || extraStrike
     }
 
     private suspend fun loadBitmap(

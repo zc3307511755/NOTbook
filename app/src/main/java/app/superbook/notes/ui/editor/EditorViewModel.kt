@@ -341,6 +341,8 @@ class EditorViewModel(
     fun toggleHeading() = commit(_state.value.document.toggleHeadingOnLastTextBlock())
     fun toggleBold() = commit(_state.value.document.toggleBoldOnLastTextBlock())
     fun toggleItalic() = commit(_state.value.document.toggleItalicOnLastTextBlock())
+    fun toggleUnderline() = commit(_state.value.document.toggleUnderlineOnLastTextBlock())
+    fun toggleStrikethrough() = commit(_state.value.document.toggleStrikethroughOnLastTextBlock())
 
     fun insertRecognizedText(text: String) {
         val trimmed = text.trim()
@@ -420,7 +422,7 @@ class EditorViewModel(
     fun clearReminder() {
         saveScope.launch {
             val existing = container.repo.reminderFor(noteId) ?: return@launch
-            container.scheduler.cancel(existing.requestCode)
+            container.scheduler.cancelWithSnooze(existing.requestCode)
             container.repo.deleteReminder(existing.uuid)
             _state.value = _state.value.copy(message = "已取消提醒")
         }
