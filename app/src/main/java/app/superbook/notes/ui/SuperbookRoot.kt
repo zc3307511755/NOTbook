@@ -39,6 +39,7 @@ import app.superbook.notes.domain.model.NoteDocument
 import app.superbook.notes.share.FileOpenImporter
 import app.superbook.notes.share.ShareImporter
 import app.superbook.notes.ui.theme.LocalListDensity
+import app.superbook.notes.ui.theme.LocalListTextSize
 import app.superbook.notes.ui.account.AccountScreen
 import app.superbook.notes.ui.archive.ArchiveScreen
 import app.superbook.notes.ui.backup.BackupScreen
@@ -183,6 +184,7 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
     CompositionLocalProvider(
         LocalAppWallpaper provides wallpaper,
         LocalListDensity provides settings.listDensity,
+        LocalListTextSize provides settings.listTextSize,
     ) {
     Box(Modifier.fillMaxSize()) {
     AppWallpaperLayer(wallpaper)

@@ -16,6 +16,7 @@ import app.superbook.notes.domain.CalendarNotes
 import app.superbook.notes.domain.CalendarNoteStamp
 import app.superbook.notes.domain.CalendarTimeMode
 import app.superbook.notes.domain.NoteTemplates
+import app.superbook.notes.domain.TemplateDuplicate
 import app.superbook.notes.domain.SearchFilterMath
 import app.superbook.notes.domain.SearchFilters
 import app.superbook.notes.domain.SearchableNote
@@ -829,6 +830,23 @@ class NotesRepository(
             uuid = UUID.randomUUID().toString(),
             name = name.trim().ifBlank { "未命名模板" },
             bodyJson = NoteDocument.stringify(document),
+            builtIn = false,
+            sortOrder = db.templates().all().size,
+            createdAt = now,
+            updatedAt = now,
+        )
+        db.templates().upsert(item)
+        changed()
+        return item
+    }
+
+    suspend fun duplicateTemplate(uuid: String): TemplateEntity {
+        val source = db.templates().get(uuid) ?: error("模板不存在")
+        val now = System.currentTimeMillis()
+        val item = TemplateEntity(
+            uuid = UUID.randomUUID().toString(),
+            name = TemplateDuplicate.copyName(source.name),
+            bodyJson = source.bodyJson,
             builtIn = false,
             sortOrder = db.templates().all().size,
             createdAt = now,

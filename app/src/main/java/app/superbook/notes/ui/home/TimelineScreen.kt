@@ -46,8 +46,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.superbook.notes.domain.ListDensity
+import app.superbook.notes.domain.ListTextSize
 import app.superbook.notes.ui.search.highlightedText
 import app.superbook.notes.ui.theme.LocalListDensity
+import app.superbook.notes.ui.theme.LocalListTextSize
 import app.superbook.notes.ui.components.TagChip
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -158,6 +160,10 @@ fun TimelineScreen(
     var existingTags by remember { mutableStateOf<List<String>>(emptyList()) }
     var moving by remember { mutableStateOf(false) }
     val snackbar = rememberNoteSnackbar()
+    val selectedExport = rememberSelectedNotesExport(container, snackbar) {
+        selecting = false
+        selected = emptySet()
+    }
     val scope = rememberCoroutineScope()
     val settings by container.settings.settings.collectAsState(initial = AppSettings())
     val sort = TimelineSort.normalize(settings.timelineSort)
@@ -294,6 +300,7 @@ fun TimelineScreen(
                                 .onFailure { snackbar.showSnackbar(it.message ?: "无法合并笔记") }
                         }
                     },
+                    onExport = { selectedExport.start(selected.toList()) },
                     onDelete = { pendingDelete = selected.toList() },
                     onCancel = {
                         selecting = false
@@ -453,6 +460,7 @@ fun NoteCard(
     val paper = Papers.background(note.paperId, dark)
     val context = LocalContext.current
     val compact = ListDensity.isCompact(LocalListDensity.current)
+    val listTextSize = LocalListTextSize.current
     var cardTags by remember(note.uuid, note.updatedAt) { mutableStateOf(emptyList<app.superbook.notes.data.db.TagEntity>()) }
     LaunchedEffect(note.uuid, note.updatedAt, container) {
         cardTags = if (container == null) {
@@ -513,7 +521,11 @@ fun NoteCard(
                     }
                     Text(
                         highlightedText(title, highlightQuery),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontSize = ListTextSize.titleSp(listTextSize).sp,
+                            lineHeight = ListTextSize.titleLineHeightSp(listTextSize).sp,
+                        ),
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f),
                         maxLines = 1,
@@ -539,14 +551,20 @@ fun NoteCard(
                         if (hasReminder) "有提醒" else null,
                         todoProgress,
                     ).joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = ListTextSize.metaSp(listTextSize).sp,
+                        lineHeight = ListTextSize.metaLineHeightSp(listTextSize).sp,
+                    ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp),
                 )
                 if (!snippet.isNullOrBlank()) {
                     Text(
                         highlightedText(snippet, highlightQuery),
-                        style = MaterialTheme.typography.bodyLarge,
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            fontSize = ListTextSize.snippetSp(listTextSize).sp,
+                            lineHeight = ListTextSize.snippetLineHeightSp(listTextSize).sp,
+                        ),
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = snippetLines,
                         overflow = TextOverflow.Ellipsis,

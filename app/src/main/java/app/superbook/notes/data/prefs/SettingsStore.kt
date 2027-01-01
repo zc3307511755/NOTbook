@@ -12,6 +12,7 @@ import app.superbook.notes.domain.NotesWidgetMath
 import app.superbook.notes.domain.EditorLineSpacing
 import app.superbook.notes.domain.EditorTextSize
 import app.superbook.notes.domain.ListDensity
+import app.superbook.notes.domain.ListTextSize
 import app.superbook.notes.domain.RecentOpenEntry
 import app.superbook.notes.domain.RecentOpenMath
 import app.superbook.notes.domain.RecentSearchMath
@@ -55,6 +56,7 @@ data class AppSettings(
     val autoBackupLastAt: Long = 0L,
     val autoBackupExplained: Boolean = false,
     val listDensity: String = ListDensity.COMFORTABLE,
+    val listTextSize: String = ListTextSize.STANDARD,
     val recentSearches: List<String> = emptyList(),
     val localBackupNoticeDismissed: Boolean = false,
     val timelineSort: String = TimelineSort.UPDATED,
@@ -99,6 +101,7 @@ class SettingsStore(private val context: Context) {
         val autoBackupLastAt = longPreferencesKey("auto_backup_last_at")
         val autoBackupExplained = booleanPreferencesKey("auto_backup_explained")
         val listDensity = stringPreferencesKey("list_density")
+        val listTextSize = stringPreferencesKey("list_text_size")
         val recentSearches = stringPreferencesKey("recent_searches")
         val localBackupNoticeDismissed = booleanPreferencesKey("local_backup_notice_dismissed")
         val timelineSort = stringPreferencesKey("timeline_sort")
@@ -141,6 +144,7 @@ class SettingsStore(private val context: Context) {
             autoBackupLastAt = p[Keys.autoBackupLastAt] ?: 0L,
             autoBackupExplained = p[Keys.autoBackupExplained] ?: false,
             listDensity = ListDensity.normalize(p[Keys.listDensity]),
+            listTextSize = ListTextSize.normalize(p[Keys.listTextSize]),
             recentSearches = decodeRecentSearches(p[Keys.recentSearches]),
             localBackupNoticeDismissed = p[Keys.localBackupNoticeDismissed] ?: false,
             timelineSort = TimelineSort.normalize(p[Keys.timelineSort]),
@@ -240,6 +244,10 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setListDensity(value: String) = context.dataStore.edit {
         it[Keys.listDensity] = ListDensity.normalize(value)
+    }
+
+    suspend fun setListTextSize(value: String) = context.dataStore.edit {
+        it[Keys.listTextSize] = ListTextSize.normalize(value)
     }
 
     suspend fun setEditorTextSize(value: String) = context.dataStore.edit {

@@ -32,6 +32,7 @@ object SettingsSearch {
     val catalog: List<SettingsSearchItem> = listOf(
         SettingsSearchItem("account", "账号", "登录、退出和修改密码。登录不会同步笔记。", listOf("账号", "登录", "注册", "邮箱"), SettingsSearchTarget.ACCOUNT),
         SettingsSearchItem("theme", "主题", "显示模式、列表密度、默认纸张和自定义背景。", listOf("主题", "外观", "深色", "浅色", "纸张", "背景", "密度", "舒适", "紧凑"), SettingsSearchTarget.THEME),
+        SettingsSearchItem("list-text-size", "列表文字大小", "笔记列表可选小、标准或大。默认是标准。这项选择只影响时间线和笔记本里的笔记卡片，不改编辑器正文。", listOf("列表文字大小", "列表字号", "文字大小", "字号", "小", "标准", "大", "列表"), SettingsSearchTarget.EDITOR),
         SettingsSearchItem("editor-text-size", "编辑器文字大小", "正文可选小、标准或大。选择只留在这台手机。", listOf("文字大小", "字号", "编辑器", "小", "标准", "大", "正文"), SettingsSearchTarget.EDITOR),
         SettingsSearchItem("editor-line-spacing", "编辑器行距", "正文可选紧凑、标准或宽松。选择只留在这台手机。", listOf("行距", "行间距", "紧凑", "宽松", "编辑器", "正文"), SettingsSearchTarget.EDITOR),
         SettingsSearchItem("keep-screen-on", "写笔记时保持屏幕常亮", "打开后编辑器保持屏幕常亮。默认关闭。离开编辑器后恢复原来的熄屏时间。", listOf("常亮", "屏幕", "写笔记", "熄屏", "编辑器"), SettingsSearchTarget.EDITOR),

@@ -311,6 +311,10 @@ fun NotebookNotesScreen(
     var existingTags by remember { mutableStateOf<List<String>>(emptyList()) }
     var moving by remember { mutableStateOf(false) }
     val snackbar = rememberNoteSnackbar()
+    val selectedExport = rememberSelectedNotesExport(container, snackbar) {
+        selecting = false
+        selected = emptySet()
+    }
     androidx.compose.runtime.LaunchedEffect(notes) {
         previews = notes.associate { note -> note.uuid to notePreview(container, note) }
         todoProgress = notes.mapNotNull { note -> noteTodoProgress(container, note)?.let { note.uuid to it } }.toMap()
@@ -487,6 +491,7 @@ fun NotebookNotesScreen(
                                     .onFailure { snackbar.showSnackbar(it.message ?: "无法合并笔记") }
                             }
                         },
+                        onExport = { selectedExport.start(selected.toList()) },
                         onDelete = { pendingDelete = selected.toList() },
                         onCancel = {
                             selecting = false

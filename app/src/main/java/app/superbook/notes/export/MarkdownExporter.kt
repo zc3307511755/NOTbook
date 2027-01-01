@@ -2,10 +2,13 @@ package app.superbook.notes.export
 
 import app.superbook.notes.AppContainer
 import app.superbook.notes.data.db.NoteEntity
+import app.superbook.notes.data.repo.NotesRepository
 import app.superbook.notes.domain.AllNotesExportPlan
 import app.superbook.notes.domain.AllNotesMarkdownExport
 import app.superbook.notes.domain.Limits
 import app.superbook.notes.domain.MarkdownCodec
+import app.superbook.notes.domain.SelectedNotesExportPlan
+import app.superbook.notes.domain.SelectedNotesMarkdownExport
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -94,6 +97,59 @@ object MarkdownExporter {
             }
         }
         return AllNotesExportPlan(exported = exported, skippedLocked = skippedLocked)
+    }
+
+    suspend fun previewSelectedNotes(container: AppContainer, noteIds: Collection<String>): SelectedNotesExportPlan =
+        previewSelectedNotes(container.repo, noteIds)
+
+    suspend fun previewSelectedNotes(repo: NotesRepository, noteIds: Collection<String>): SelectedNotesExportPlan {
+        var exported = 0
+        var skippedLocked = 0
+        noteIds.distinct().forEach { id ->
+            val note = repo.getNote(id) ?: return@forEach
+            if (note.deletedAt != null || note.archivedAt != null) return@forEach
+            if (repo.isNoteLocked(note)) skippedLocked++ else exported++
+        }
+        return SelectedNotesExportPlan(exported = exported, skippedLocked = skippedLocked)
+    }
+
+    suspend fun writeSelectedNotesZip(
+        container: AppContainer,
+        noteIds: Collection<String>,
+        target: File,
+    ): SelectedNotesExportPlan = writeSelectedNotesZip(container.repo, noteIds, target)
+
+    suspend fun writeSelectedNotesZip(
+        repo: NotesRepository,
+        noteIds: Collection<String>,
+        target: File,
+    ): SelectedNotesExportPlan {
+        val notes = noteIds.distinct().mapNotNull { repo.getNote(it) }
+            .filter { it.deletedAt == null && it.archivedAt == null }
+        val unlocked = mutableListOf<NoteEntity>()
+        var skippedLocked = 0
+        notes.forEach { note ->
+            if (repo.isNoteLocked(note)) skippedLocked++ else unlocked += note
+        }
+        if (unlocked.isEmpty()) {
+            if (target.exists()) target.delete()
+            return SelectedNotesExportPlan(exported = 0, skippedLocked = skippedLocked)
+        }
+        val used = mutableSetOf<String>()
+        var exported = 0
+        target.parentFile?.mkdirs()
+        ZipOutputStream(target.outputStream()).use { zip ->
+            unlocked.forEach { note ->
+                val title = repo.displayTitle(note)
+                val fileName = SelectedNotesMarkdownExport.fileName(title, used)
+                val doc = repo.decodeDocument(note)
+                zip.putNextEntry(ZipEntry(fileName))
+                zip.write(MarkdownCodec.exportDocument(doc).encodeToByteArray())
+                zip.closeEntry()
+                exported++
+            }
+        }
+        return SelectedNotesExportPlan(exported = exported, skippedLocked = skippedLocked)
     }
 
     suspend fun importAsNewNote(container: AppContainer, markdown: String, notebookUuid: String? = null): NoteEntity {
