@@ -8,7 +8,7 @@ object ShareLayout {
         val title = doc.titleFromFirstLine()
         var skippedTitle = false
         return doc.blocks.mapNotNull { block ->
-            if (skippedTitle || block is NoteBlock.Attachment) return@mapNotNull block
+            if (skippedTitle || block is NoteBlock.Attachment || block is NoteBlock.Divider) return@mapNotNull block
             val text = block.plainText()
             if (text.isBlank()) return@mapNotNull block
             skippedTitle = true
@@ -26,6 +26,7 @@ object ShareLayout {
                     is NoteBlock.Code -> block.copy(text = rest)
                     is NoteBlock.Attachment -> block
                     is NoteBlock.Table -> block
+                    is NoteBlock.Divider -> block
                 }
             }
         }

@@ -4,7 +4,7 @@ import app.superbook.notes.domain.model.AttachmentKind
 import app.superbook.notes.domain.model.NoteBlock
 import app.superbook.notes.domain.model.NoteDocument
 
-enum class PdfExportKind { TEXT, TODO, LIST, IMAGE, SIGNATURE, ATTACHMENT_LIST }
+enum class PdfExportKind { TEXT, TODO, LIST, IMAGE, SIGNATURE, ATTACHMENT_LIST, DIVIDER }
 
 data class PdfExportItem(
     val kind: PdfExportKind,
@@ -79,6 +79,7 @@ object PdfExportPlan {
                 is NoteBlock.Table -> if (block.plainText().isNotBlank()) {
                     items += PdfExportItem(kind = PdfExportKind.TEXT, text = MarkdownTable.export(block.rows))
                 }
+                is NoteBlock.Divider -> items += PdfExportItem(kind = PdfExportKind.DIVIDER, text = "---")
                 is NoteBlock.Attachment -> when (block.kind) {
                     AttachmentKind.IMAGE -> items += PdfExportItem(
                         PdfExportKind.IMAGE,

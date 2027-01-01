@@ -32,6 +32,7 @@ object NoteDuplicate {
                     id = NoteBlock.newId(),
                     attachmentId = attachmentIds[block.attachmentId] ?: block.attachmentId,
                 )
+                is NoteBlock.Divider -> block.copy(id = NoteBlock.newId())
             }
         }
         return NoteDocument(blocks.ifEmpty { listOf(NoteBlock.Paragraph()) })
@@ -41,7 +42,7 @@ object NoteDuplicate {
         val nextTitle = copyTitle(document.titleFromFirstLine())
         val blocks = document.blocks.toMutableList()
         val index = blocks.indexOfFirst { block ->
-            block !is NoteBlock.Attachment && block.plainText().isNotBlank()
+            block !is NoteBlock.Attachment && block !is NoteBlock.Divider && block.plainText().isNotBlank()
         }
         if (index < 0) {
             return NoteDocument(listOf(NoteBlock.Paragraph(text = nextTitle)) + blocks.filter { it is NoteBlock.Attachment })
@@ -67,6 +68,7 @@ object NoteDuplicate {
                 block.copy(rows = rows.map { it.toList() })
             }
             is NoteBlock.Attachment -> NoteBlock.Paragraph(text = title)
+            is NoteBlock.Divider -> NoteBlock.Paragraph(text = title)
         }
     }
 

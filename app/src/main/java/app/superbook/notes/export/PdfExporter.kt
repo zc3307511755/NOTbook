@@ -30,6 +30,7 @@ object PdfExporter {
                 lines += when (item.kind) {
                     PdfExportKind.TODO -> (if (item.checked) "☑ " else "☐ ") + item.text
                     PdfExportKind.LIST -> "• " + item.text
+                    PdfExportKind.DIVIDER -> "────────"
                     else -> item.text
                 }
             }
@@ -103,6 +104,11 @@ object PdfExporter {
                     )
                     PdfExportKind.LIST -> drawWrapped("• " + item.text, styledPaint(body, item))
                     PdfExportKind.ATTACHMENT_LIST -> drawWrapped(item.text, body)
+                    PdfExportKind.DIVIDER -> {
+                        ensure(18f)
+                        canvas.drawLine(margin, y, pageWidth - margin, y, body)
+                        y += 18f
+                    }
                     PdfExportKind.IMAGE, PdfExportKind.SIGNATURE -> {
                         val bitmap = loadBitmap(container, note.uuid, note.notebookUuid, item.attachmentId)
                         if (bitmap == null) {

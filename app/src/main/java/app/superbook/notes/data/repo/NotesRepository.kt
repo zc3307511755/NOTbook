@@ -6,6 +6,7 @@ import app.superbook.notes.data.db.AppDatabase
 import app.superbook.notes.data.db.AttachmentEntity
 import app.superbook.notes.data.db.CountdownEntity
 import app.superbook.notes.data.db.NoteEntity
+import app.superbook.notes.data.db.NoteHistoryEntity
 import app.superbook.notes.data.db.NoteTagEntity
 import app.superbook.notes.data.db.NotebookEntity
 import app.superbook.notes.data.db.ReminderEntity
@@ -25,6 +26,7 @@ import app.superbook.notes.domain.BatchArchiveResult
 import app.superbook.notes.domain.Limits
 import app.superbook.notes.domain.ArchiveSearch
 import app.superbook.notes.domain.NoteDuplicate
+import app.superbook.notes.domain.NoteHistory
 import app.superbook.notes.domain.NotePlainCopy
 import app.superbook.notes.domain.NoteWordCount
 import app.superbook.notes.domain.NotebookOrder
@@ -363,7 +365,11 @@ class NotesRepository(
         require(existing.deletedAt == null) { "这条笔记在回收站里，请先恢复再编辑" }
         val stored = protectForStorage(document, notebookUuid)
         var backgroundPath = existing.backgroundPath
+        if (existing.bodyJson != stored.bodyJson || existing.title != stored.title) {
+            recordHistorySnapshot(existing)
+        }
         if (existing.notebookUuid != notebookUuid || existing.encrypted != stored.encrypted) {
+            reprotectHistory(uuid, existing.notebookUuid, existing.encrypted, notebookUuid, stored.encrypted)
             reprotectAttachments(
                 noteUuid = uuid,
                 oldNotebook = existing.notebookUuid,
@@ -396,6 +402,43 @@ class NotesRepository(
         db.notes().upsert(updated)
         changed()
         updated
+    }
+
+    private suspend fun requireHistoryNote(noteUuid: String): NoteEntity {
+        val note = db.notes().get(noteUuid) ?: error("笔记不存在")
+        require(note.deletedAt == null) { "这条笔记在回收站里，请先恢复再操作" }
+        if (isNoteLocked(note)) error(NoteHistory.LOCKED)
+        return note
+    }
+
+    suspend fun listHistory(noteUuid: String): List<NoteHistoryEntity> = withContext(Dispatchers.IO) {
+        val note = requireHistoryNote(noteUuid)
+        db.noteHistory().forNote(noteUuid).filter { canDecodeHistory(it, note) }
+    }
+
+    suspend fun previewHistory(noteUuid: String, historyUuid: String): NoteDocument = withContext(Dispatchers.IO) {
+        val note = requireHistoryNote(noteUuid)
+        val item = db.noteHistory().get(historyUuid) ?: error("找不到这个历史版本")
+        require(item.noteUuid == noteUuid) { "找不到这个历史版本" }
+        decodeHistory(item, note) ?: error(NoteHistory.LOCKED)
+    }
+
+    suspend fun restoreHistory(noteUuid: String, historyUuid: String): NoteEntity = withContext(Dispatchers.IO) {
+        val note = requireHistoryNote(noteUuid)
+        val item = db.noteHistory().get(historyUuid) ?: error("找不到这个历史版本")
+        require(item.noteUuid == noteUuid) { "找不到这个历史版本" }
+        val document = decodeHistory(item, note) ?: error(NoteHistory.LOCKED)
+        saveNote(noteUuid, document, note.notebookUuid, note.paperId)
+    }
+
+    suspend fun allHistory(): List<NoteHistoryEntity> = db.noteHistory().all()
+
+    suspend fun upsertHistoryEntity(item: NoteHistoryEntity) = db.noteHistory().upsert(item)
+
+    suspend fun replaceHistoryForNote(noteUuid: String, items: List<NoteHistoryEntity>) {
+        db.noteHistory().deleteForNote(noteUuid)
+        items.forEach { db.noteHistory().upsert(it.copy(noteUuid = noteUuid)) }
+        trimHistory(noteUuid)
     }
 
     suspend fun decodeDocument(note: NoteEntity): NoteDocument {
@@ -724,6 +767,7 @@ class NotesRepository(
         db.attachments().deleteForNote(uuid)
         db.reminders().deleteForNote(uuid)
         db.noteTags().deleteForNote(uuid)
+        db.noteHistory().deleteForNote(uuid)
         val prefix = "$uuid/"
         val stillUsed = db.attachments().all().any { it.relativePath.startsWith(prefix) }
         if (!stillUsed) files.deleteNoteDir(uuid)
@@ -923,6 +967,7 @@ class NotesRepository(
             )
             encryptAttachments(note.uuid, dek)
             encryptBackground(note.uuid, dek)
+            encryptHistory(note.uuid, dek)
         }
         db.notebooks().upsert(
             item.copy(
@@ -1038,6 +1083,7 @@ class NotesRepository(
             )
             decryptAttachments(note.uuid, key)
             decryptBackground(note.uuid, key)
+            decryptHistory(note.uuid, key)
         }
         val item = db.notebooks().get(uuid) ?: return false
         db.notebooks().upsert(
@@ -1185,6 +1231,132 @@ class NotesRepository(
     suspend fun getTemplate(uuid: String) = db.templates().get(uuid)
 
     suspend fun upsertNoteEntity(note: NoteEntity) = db.notes().upsert(note)
+
+    private suspend fun recordHistorySnapshot(previous: NoteEntity) {
+        if (previous.encrypted) {
+            val notebookId = previous.notebookUuid ?: return
+            if (session.notebookKey(notebookId) == null) return
+        }
+        val decoded = runCatching { decodeDocument(previous) }.getOrNull() ?: return
+        val plain = NoteDocument.stringify(decoded)
+        if (decoded.charCount() == 0 && decoded.attachmentCount() == 0 && !decoded.hasDivider()) return
+        val latest = db.noteHistory().forNote(previous.uuid).firstOrNull()
+        val latestPlain = latest?.let { item ->
+            decodeHistory(item, previous)?.let { NoteDocument.stringify(it) }
+        }
+        if (!NoteHistory.shouldKeepSnapshot(plain, latestPlain)) return
+        db.noteHistory().upsert(
+            NoteHistoryEntity(
+                uuid = UUID.randomUUID().toString(),
+                noteUuid = previous.uuid,
+                title = previous.title,
+                bodyJson = previous.bodyJson,
+                savedAt = previous.updatedAt,
+                encrypted = previous.encrypted,
+            ),
+        )
+        trimHistory(previous.uuid)
+    }
+
+    private suspend fun trimHistory(noteUuid: String) {
+        val items = db.noteHistory().forNote(noteUuid)
+        val extra = NoteHistory.trimToLimit(items.size)
+        items.takeLast(extra).forEach { db.noteHistory().delete(it.uuid) }
+    }
+
+    private suspend fun canDecodeHistory(item: NoteHistoryEntity, note: NoteEntity): Boolean =
+        decodeHistory(item, note) != null
+
+    private suspend fun decodeHistory(item: NoteHistoryEntity, note: NoteEntity): NoteDocument? {
+        if (!item.encrypted) return NoteDocument.parse(item.bodyJson)
+        val notebookId = note.notebookUuid ?: return null
+        val key = session.notebookKey(notebookId) ?: return null
+        return runCatching {
+            val plain = CryptoEngine.decrypt(android.util.Base64.decode(item.bodyJson, android.util.Base64.NO_WRAP), key)
+            NoteDocument.parse(plain.decodeToString())
+        }.getOrNull()
+    }
+
+    private suspend fun encryptHistory(noteUuid: String, dek: SecretKey) {
+        db.noteHistory().forNote(noteUuid).forEach { item ->
+            if (item.encrypted) return@forEach
+            val bodyCipher = CryptoEngine.encrypt(item.bodyJson.encodeToByteArray(), dek)
+            val titleCipher = CryptoEngine.encrypt(item.title.encodeToByteArray(), dek)
+            db.noteHistory().upsert(
+                item.copy(
+                    title = android.util.Base64.encodeToString(titleCipher, android.util.Base64.NO_WRAP),
+                    bodyJson = android.util.Base64.encodeToString(bodyCipher, android.util.Base64.NO_WRAP),
+                    encrypted = true,
+                ),
+            )
+        }
+    }
+
+    private suspend fun decryptHistory(noteUuid: String, key: SecretKey) {
+        db.noteHistory().forNote(noteUuid).forEach { item ->
+            if (!item.encrypted) return@forEach
+            val decoded = runCatching {
+                val body = CryptoEngine.decrypt(android.util.Base64.decode(item.bodyJson, android.util.Base64.NO_WRAP), key).decodeToString()
+                val title = CryptoEngine.decrypt(android.util.Base64.decode(item.title, android.util.Base64.NO_WRAP), key).decodeToString()
+                item.copy(title = title, bodyJson = body, encrypted = false)
+            }.getOrNull()
+            if (decoded == null) {
+                db.noteHistory().delete(item.uuid)
+            } else {
+                db.noteHistory().upsert(decoded)
+            }
+        }
+    }
+
+    private suspend fun reprotectHistory(
+        noteUuid: String,
+        oldNotebook: String?,
+        wasEncrypted: Boolean,
+        newNotebook: String?,
+        nowEncrypted: Boolean,
+    ) {
+        val oldKey = if (wasEncrypted) oldNotebook?.let { session.notebookKey(it) } else null
+        val newKey = if (nowEncrypted) newNotebook?.let { session.notebookKey(it) } else null
+        if (wasEncrypted && oldKey == null) {
+            db.noteHistory().deleteForNote(noteUuid)
+            return
+        }
+        db.noteHistory().forNote(noteUuid).forEach { item ->
+            val plainBody = if (item.encrypted) {
+                val key = oldKey ?: return@forEach
+                runCatching {
+                    CryptoEngine.decrypt(android.util.Base64.decode(item.bodyJson, android.util.Base64.NO_WRAP), key).decodeToString()
+                }.getOrNull() ?: run {
+                    db.noteHistory().delete(item.uuid)
+                    return@forEach
+                }
+            } else {
+                item.bodyJson
+            }
+            val plainTitle = if (item.encrypted) {
+                val key = oldKey ?: return@forEach
+                runCatching {
+                    CryptoEngine.decrypt(android.util.Base64.decode(item.title, android.util.Base64.NO_WRAP), key).decodeToString()
+                }.getOrDefault("")
+            } else {
+                item.title
+            }
+            if (nowEncrypted) {
+                val key = newKey ?: error("请先解锁笔记本")
+                val bodyCipher = CryptoEngine.encrypt(plainBody.encodeToByteArray(), key)
+                val titleCipher = CryptoEngine.encrypt(plainTitle.encodeToByteArray(), key)
+                db.noteHistory().upsert(
+                    item.copy(
+                        title = android.util.Base64.encodeToString(titleCipher, android.util.Base64.NO_WRAP),
+                        bodyJson = android.util.Base64.encodeToString(bodyCipher, android.util.Base64.NO_WRAP),
+                        encrypted = true,
+                    ),
+                )
+            } else {
+                db.noteHistory().upsert(item.copy(title = plainTitle, bodyJson = plainBody, encrypted = false))
+            }
+        }
+    }
     suspend fun upsertNotebookEntity(item: NotebookEntity) = db.notebooks().upsert(item)
     suspend fun upsertAttachmentEntity(item: AttachmentEntity) = db.attachments().upsert(item)
 

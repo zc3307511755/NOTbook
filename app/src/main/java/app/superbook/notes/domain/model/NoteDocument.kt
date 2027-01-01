@@ -27,6 +27,8 @@ data class NoteDocument(
 
     fun charCount(): Int = blocks.sumOf { it.plainText().length }
 
+    fun hasDivider(): Boolean = blocks.any { it is NoteBlock.Divider }
+
     fun attachmentIds(): List<String> = blocks.mapNotNull { (it as? NoteBlock.Attachment)?.attachmentId }
 
     fun attachmentCount(): Int = attachmentIds().size
@@ -229,6 +231,14 @@ sealed class NoteBlock {
         fun addColumn(): Table = copy(rows = app.superbook.notes.domain.MarkdownTable.addColumn(rows))
 
         fun removeColumn(index: Int): Table = copy(rows = app.superbook.notes.domain.MarkdownTable.removeColumn(rows, index))
+    }
+
+    @Serializable
+    @SerialName("divider")
+    data class Divider(
+        override val id: String = newId(),
+    ) : NoteBlock() {
+        override fun plainText(): String = ""
     }
 
     companion object {

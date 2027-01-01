@@ -137,6 +137,19 @@ data class NoteTagEntity(
     val tagUuid: String,
 )
 
+@Entity(
+    tableName = "note_history",
+    indices = [Index(value = ["noteUuid"]), Index(value = ["savedAt"])],
+)
+data class NoteHistoryEntity(
+    @PrimaryKey val uuid: String,
+    val noteUuid: String,
+    val title: String,
+    val bodyJson: String,
+    val savedAt: Long,
+    val encrypted: Boolean,
+)
+
 @Entity(tableName = "templates")
 data class TemplateEntity(
     @PrimaryKey val uuid: String,

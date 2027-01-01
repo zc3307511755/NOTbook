@@ -92,6 +92,8 @@ import app.superbook.notes.data.db.ReminderEntity
 import app.superbook.notes.data.prefs.AppSettings
 import app.superbook.notes.data.repo.RepeatRules
 import app.superbook.notes.domain.BlockOrder
+import app.superbook.notes.domain.NoteFindReplace
+import app.superbook.notes.domain.NoteHistory
 import app.superbook.notes.domain.EditorLineSpacing
 import app.superbook.notes.domain.EditorTextSize
 import app.superbook.notes.domain.KeepScreenOn
@@ -173,6 +175,10 @@ fun EditorScreen(
     var linkLabel by remember { mutableStateOf("") }
     var linkUrl by remember { mutableStateOf("https://") }
     var pendingLink by remember { mutableStateOf<MarkdownLink?>(null) }
+    var showHistory by remember { mutableStateOf(false) }
+    var historyItems by remember { mutableStateOf(emptyList<app.superbook.notes.data.db.NoteHistoryEntity>()) }
+    var historyPreview by remember { mutableStateOf<String?>(null) }
+    var historyPreviewId by remember { mutableStateOf<String?>(null) }
     val speechAvailable = remember { OnDeviceSpeech.available(context) }
 
     fun leave() {
@@ -529,6 +535,21 @@ fun EditorScreen(
                             }
                         })
                         DropdownMenuItem(text = { Text("搜索正文") }, onClick = { showSearch = true; menu = false })
+                        DropdownMenuItem(text = { Text(NoteHistory.MENU) }, onClick = {
+                            menu = false
+                            scope.launch {
+                                vm.flush()
+                                val locked = runCatching { container.repo.requireOpenNote(noteId) }.isFailure
+                                if (locked) {
+                                    vm.showMessage(NoteHistory.LOCKED)
+                                } else {
+                                    historyItems = runCatching { container.repo.listHistory(noteId) }.getOrDefault(emptyList())
+                                    historyPreview = null
+                                    historyPreviewId = null
+                                    showHistory = true
+                                }
+                            }
+                        })
                         DropdownMenuItem(text = { Text("纸张") }, onClick = { showPaper = true; menu = false })
                         DropdownMenuItem(text = { Text("提醒") }, onClick = { showReminder = true; menu = false })
                         DropdownMenuItem(text = { Text("分享长图") }, onClick = {
@@ -561,6 +582,7 @@ fun EditorScreen(
                 FilterChip(selected = false, onClick = { vm.addQuote() }, label = { Text("引用") })
                 FilterChip(selected = false, onClick = { vm.addCode() }, label = { Text("代码") })
                 FilterChip(selected = false, onClick = { vm.addTable() }, label = { Text("表格") })
+                FilterChip(selected = false, onClick = { vm.addDivider() }, label = { Text("分割线") })
                 FilterChip(selected = false, onClick = { vm.toggleHeading() }, label = { Text("标题") })
                 FilterChip(selected = false, onClick = { vm.toggleBold() }, label = { Text("粗体") })
                 FilterChip(selected = false, onClick = { vm.toggleItalic() }, label = { Text("斜体") })
@@ -633,9 +655,38 @@ fun EditorScreen(
                 SearchBarField(
                     value = state.query,
                     onValueChange = vm::setQuery,
-                    placeholder = "在正文中查找",
+                    placeholder = NoteFindReplace.FIND_PLACEHOLDER,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 )
+                SearchBarField(
+                    value = state.replaceWith,
+                    onValueChange = vm::setReplaceWith,
+                    placeholder = NoteFindReplace.REPLACE_PLACEHOLDER,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = { vm.previousMatch() }) { Text(NoteFindReplace.PREVIOUS) }
+                    TextButton(onClick = { vm.nextMatch() }) { Text(NoteFindReplace.NEXT) }
+                    TextButton(onClick = { vm.replaceCurrentMatch() }) { Text(NoteFindReplace.REPLACE) }
+                    TextButton(onClick = { vm.replaceAllMatches() }) { Text(NoteFindReplace.REPLACE_ALL) }
+                }
+                val matchStatus = NoteFindReplace.statusMessage(
+                    state.query,
+                    NoteFindReplace.matches(state.document, state.query).size,
+                    state.matchIndex,
+                )
+                if (matchStatus.isNotBlank()) {
+                    Text(
+                        matchStatus,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                    )
+                }
             }
             if (state.note?.archivedAt != null) {
                 Text(
@@ -649,15 +700,23 @@ fun EditorScreen(
                 Text(state.message!!, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.padding(horizontal = 16.dp))
             }
             val listState = rememberLazyListState()
-            LaunchedEffect(state.query, state.document.blocks) {
+            LaunchedEffect(state.query, state.matchIndex, state.document.blocks) {
                 if (state.query.isBlank()) return@LaunchedEffect
-                val index = state.document.blocks.indexOfFirst { it.plainText().contains(state.query, ignoreCase = true) }
+                val blockId = vm.currentMatchBlockId()
+                val index = if (blockId != null) {
+                    state.document.blocks.indexOfFirst { it.id == blockId }
+                } else {
+                    state.document.blocks.indexOfFirst { it.plainText().contains(state.query, ignoreCase = true) }
+                }
                 if (index >= 0) listState.animateScrollToItem(index)
             }
             LazyColumn(Modifier.weight(1f).padding(horizontal = 12.dp), state = listState) {
                 items(state.document.blocks, key = { it.id }) { block ->
-                    val highlight = state.query.isNotBlank() && block.plainText().contains(state.query, ignoreCase = true)
-                    val canDelete = state.document.blocks.size > 1 || block is NoteBlock.Attachment
+                    val highlight = state.query.isNotBlank() && (
+                        block.id == vm.currentMatchBlockId() ||
+                            NoteFindReplace.matches(state.document.copy(blocks = listOf(block)), state.query).isNotEmpty()
+                        )
+                    val canDelete = state.document.blocks.size > 1 || block is NoteBlock.Attachment || block is NoteBlock.Divider
                     BlockEditor(
                         container = container,
                         noteId = noteId,
@@ -728,6 +787,49 @@ fun EditorScreen(
         }
     }
 
+    if (showHistory) {
+        AlertDialog(
+            onDismissRequest = { showHistory = false },
+            title = { Text(NoteHistory.MENU) },
+            text = {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(NoteHistory.PRIVACY, style = MaterialTheme.typography.bodySmall)
+                    if (historyItems.isEmpty()) {
+                        Text(NoteHistory.EMPTY)
+                        Text(NoteHistory.EMPTY_HINT, style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        historyItems.forEach { item ->
+                            val stamp = java.text.SimpleDateFormat("M月d日 HH:mm", java.util.Locale.CHINA)
+                                .format(java.util.Date(item.savedAt))
+                            Column(Modifier.fillMaxWidth()) {
+                                Text(stamp)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    TextButton(onClick = {
+                                        scope.launch {
+                                            historyPreviewId = item.uuid
+                                            historyPreview = runCatching {
+                                                NotePlainCopy.fromDocument(container.repo.previewHistory(noteId, item.uuid))
+                                            }.getOrElse { it.message ?: NoteHistory.LOCKED }
+                                        }
+                                    }) { Text(NoteHistory.PREVIEW) }
+                                    TextButton(onClick = {
+                                        scope.launch {
+                                            vm.restoreHistoryVersion(item.uuid)
+                                            showHistory = false
+                                        }
+                                    }) { Text(NoteHistory.RESTORE) }
+                                }
+                            }
+                        }
+                    }
+                    historyPreview?.let { preview ->
+                        Text(preview, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showHistory = false }) { Text("关闭") } },
+        )
+    }
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
@@ -1091,6 +1193,13 @@ private fun BlockEditor(
         is NoteBlock.Attachment -> Box(Modifier.fillMaxWidth().background(bg)) {
             AttachmentPreview(container, noteId, notebookUuid, block)
         }
+        is NoteBlock.Divider -> Box(
+            Modifier
+                .fillMaxWidth()
+                .padding(vertical = 12.dp)
+                .height(1.dp)
+                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)),
+        )
         is NoteBlock.Table -> Column(Modifier.fillMaxWidth().background(bg).padding(vertical = 4.dp)) {
             Text(
                 MarkdownTable.EDIT_NOTICE,

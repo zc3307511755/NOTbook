@@ -21,6 +21,7 @@ object NoteWordCount {
         is NoteBlock.Table -> block.rows.joinToString("\n") { row ->
             row.joinToString(" ") { visibleMarkup(it) }
         }
+        is NoteBlock.Divider -> ""
         else -> visibleMarkup(block.plainText())
     }
 

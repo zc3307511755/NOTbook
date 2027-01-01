@@ -34,6 +34,7 @@ object MarkdownCodec {
                 }
                 is NoteBlock.Attachment -> lines += attachmentPlaceholder(block)
                 is NoteBlock.Table -> lines += MarkdownTable.export(block.rows)
+                is NoteBlock.Divider -> lines += "---"
             }
             lines += ""
         }
@@ -62,7 +63,8 @@ object MarkdownCodec {
         var i = 0
         while (i < lines.size) {
             val line = lines[i]
-            if (line.trim() == "---") {
+            if (isHorizontalRule(line)) {
+                blocks += NoteBlock.Divider()
                 i++
                 continue
             }
@@ -246,4 +248,7 @@ object MarkdownCodec {
 
     private val TODO_UNCHECKED = Regex("""^[-*]\s+\[ \]\s+(.*)$""")
     private val TODO_CHECKED = Regex("""^[-*]\s+\[[xX]\]\s+(.*)$""")
+    private val HORIZONTAL_RULE = Regex("""^\s{0,3}((-\s*){3,}|(\*\s*){3,}|(_\s*){3,})$""")
+
+    fun isHorizontalRule(line: String): Boolean = HORIZONTAL_RULE.matches(line.trimEnd())
 }
