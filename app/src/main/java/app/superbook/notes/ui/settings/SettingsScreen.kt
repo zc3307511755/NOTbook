@@ -59,6 +59,7 @@ import app.superbook.notes.domain.AppLockPolicy
 import app.superbook.notes.domain.BackupReminder
 import app.superbook.notes.domain.Limits
 import app.superbook.notes.domain.CountdownWidgetMath
+import app.superbook.notes.domain.EditorLineSpacing
 import app.superbook.notes.domain.EditorTextSize
 import app.superbook.notes.domain.ListDensity
 import app.superbook.notes.domain.ReminderSnooze
@@ -91,6 +92,7 @@ fun SettingsScreen(
     container: AppContainer,
     onBack: () -> Unit,
     onTrash: () -> Unit,
+    onArchive: () -> Unit = {},
     onBackup: () -> Unit,
     onMigrate: () -> Unit,
     onAccount: () -> Unit,
@@ -220,6 +222,7 @@ fun SettingsScreen(
                                         SettingsSearchTarget.THEME -> themeDialog = true
                                         SettingsSearchTarget.REMINDERS -> reminderDialog = true
                                         SettingsSearchTarget.TRASH -> onTrash()
+                                        SettingsSearchTarget.ARCHIVE -> onArchive()
                                         SettingsSearchTarget.MIGRATE -> onMigrate()
                                         SettingsSearchTarget.TAGS -> onTags()
                                         SettingsSearchTarget.TEMPLATES -> onTemplates()
@@ -360,6 +363,28 @@ fun SettingsScreen(
                         }
                         Text(
                             "默认是标准，也就是当前正文大小。这项选择只影响编辑器正文，并留在这台手机。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    SettingsRowDivider()
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("编辑器行距", style = MaterialTheme.typography.bodyMedium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(
+                                EditorLineSpacing.COMPACT to "紧凑",
+                                EditorLineSpacing.STANDARD to "标准",
+                                EditorLineSpacing.LOOSE to "宽松",
+                            ).forEach { (id, label) ->
+                                FilterChip(
+                                    selected = EditorLineSpacing.normalize(settings.editorLineSpacing) == id,
+                                    onClick = { scope.launch { container.settings.setEditorLineSpacing(id) } },
+                                    label = { Text(label) },
+                                )
+                            }
+                        }
+                        Text(
+                            "默认是标准，也就是当前正文行距。这项选择和文字大小一起作用于编辑器正文，并留在这台手机。",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -534,6 +559,8 @@ fun SettingsScreen(
             SettingsGroup(title = "数据与安全") {
                 Column {
                     SettingsNavRow("回收站", onTrash)
+                    SettingsRowDivider()
+                    SettingsNavRow("已归档", onArchive)
                     SettingsRowDivider()
                     SettingsNavRow("标签", onTags)
                     SettingsRowDivider()

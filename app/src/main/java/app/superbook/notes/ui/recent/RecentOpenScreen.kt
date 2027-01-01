@@ -59,6 +59,7 @@ fun RecentOpenScreen(container: AppContainer, onBack: () -> Unit, onOpen: (Strin
             title = if (locked) "" else container.repo.displayTitle(note),
             locked = locked,
             deleted = note.deletedAt != null,
+            archived = note.archivedAt != null,
         )
     }
 

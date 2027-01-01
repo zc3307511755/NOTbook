@@ -38,7 +38,7 @@ object RecentOpenMath {
     ): List<RecentOpenVisible> {
         return entries.mapNotNull { entry ->
             val candidate = resolve(entry.uuid) ?: return@mapNotNull null
-            if (candidate.deleted) return@mapNotNull null
+            if (candidate.deleted || candidate.archived) return@mapNotNull null
             if (candidate.locked) {
                 RecentOpenVisible(entry.uuid, LOCKED_TITLE, locked = true, openedAt = entry.openedAt)
             } else {
@@ -57,4 +57,5 @@ data class RecentOpenCandidate(
     val title: String,
     val locked: Boolean,
     val deleted: Boolean,
+    val archived: Boolean = false,
 )

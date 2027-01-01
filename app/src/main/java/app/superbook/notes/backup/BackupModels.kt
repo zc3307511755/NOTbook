@@ -43,6 +43,7 @@ data class BackupNote(
     val deviceId: String,
     val backgroundPath: String? = null,
     val favoritedAt: Long? = null,
+    val archivedAt: Long? = null,
 )
 
 @Serializable

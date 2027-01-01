@@ -38,6 +38,7 @@ import app.superbook.notes.domain.model.NoteDocument
 import app.superbook.notes.share.ShareImporter
 import app.superbook.notes.ui.theme.LocalListDensity
 import app.superbook.notes.ui.account.AccountScreen
+import app.superbook.notes.ui.archive.ArchiveScreen
 import app.superbook.notes.ui.backup.BackupScreen
 import app.superbook.notes.ui.calendar.CalendarScreen
 import app.superbook.notes.ui.countdown.CountdownScreen
@@ -235,6 +236,7 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
                 container = container,
                 onBack = { nav.popBackStack() },
                 onTrash = { nav.navigate("trash") },
+                onArchive = { nav.navigate("archive") },
                 onBackup = { nav.navigate("backup") },
                 onMigrate = { nav.navigate("migrate") },
                 onAccount = { nav.navigate("account") },
@@ -245,6 +247,13 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
         }
         composable("account") { AccountScreen(container, onBack = { nav.popBackStack() }) }
         composable("trash") { TrashScreen(container, onBack = { nav.popBackStack() }) }
+        composable("archive") {
+            ArchiveScreen(
+                container = container,
+                onBack = { nav.popBackStack() },
+                onOpen = { nav.navigate("editor/$it") },
+            )
+        }
         composable("backup") { BackupScreen(container, onBack = { nav.popBackStack() }) }
         composable("migrate") { MigrationScreen(container, onBack = { nav.popBackStack() }) }
         composable(

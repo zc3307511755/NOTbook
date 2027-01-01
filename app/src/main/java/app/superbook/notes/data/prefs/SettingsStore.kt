@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import app.superbook.notes.domain.CountdownWidgetMath
+import app.superbook.notes.domain.EditorLineSpacing
 import app.superbook.notes.domain.EditorTextSize
 import app.superbook.notes.domain.ListDensity
 import app.superbook.notes.domain.RecentOpenEntry
@@ -60,6 +61,7 @@ data class AppSettings(
     val countdownWidgetDefault: String = CountdownWidgetMath.AUTO,
     val countdownWidgetChoices: Map<String, String> = emptyMap(),
     val editorTextSize: String = EditorTextSize.STANDARD,
+    val editorLineSpacing: String = EditorLineSpacing.STANDARD,
     val reminderSnoozes: List<ReminderSnoozeRecord> = emptyList(),
 )
 
@@ -100,6 +102,7 @@ class SettingsStore(private val context: Context) {
         val countdownWidgetDefault = stringPreferencesKey("countdown_widget_default")
         val countdownWidgetChoices = stringPreferencesKey("countdown_widget_choices")
         val editorTextSize = stringPreferencesKey("editor_text_size")
+        val editorLineSpacing = stringPreferencesKey("editor_line_spacing")
         val reminderSnoozes = stringPreferencesKey("reminder_snoozes")
     }
 
@@ -138,6 +141,7 @@ class SettingsStore(private val context: Context) {
             countdownWidgetDefault = CountdownWidgetMath.normalizeChoice(p[Keys.countdownWidgetDefault]),
             countdownWidgetChoices = decodeWidgetChoices(p[Keys.countdownWidgetChoices]),
             editorTextSize = EditorTextSize.normalize(p[Keys.editorTextSize]),
+            editorLineSpacing = EditorLineSpacing.normalize(p[Keys.editorLineSpacing]),
             reminderSnoozes = decodeSnoozes(p[Keys.reminderSnoozes]),
         )
     }
@@ -230,6 +234,10 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setEditorTextSize(value: String) = context.dataStore.edit {
         it[Keys.editorTextSize] = EditorTextSize.normalize(value)
+    }
+
+    suspend fun setEditorLineSpacing(value: String) = context.dataStore.edit {
+        it[Keys.editorLineSpacing] = EditorLineSpacing.normalize(value)
     }
 
     suspend fun reminderSnoozes(): List<ReminderSnoozeRecord> = current().reminderSnoozes

@@ -13,6 +13,7 @@ interface NoteDao {
         """
         SELECT * FROM notes
         WHERE deletedAt IS NULL
+          AND archivedAt IS NULL
           AND (
             notebookUuid IS NULL
             OR notebookUuid NOT IN (SELECT uuid FROM notebooks WHERE encrypted = 1)
@@ -26,7 +27,7 @@ interface NoteDao {
     @Query(
         """
         SELECT * FROM notes
-        WHERE deletedAt IS NULL AND notebookUuid = :notebookUuid
+        WHERE deletedAt IS NULL AND archivedAt IS NULL AND notebookUuid = :notebookUuid
         ORDER BY CASE WHEN pinnedAt IS NULL THEN 1 ELSE 0 END, pinnedAt DESC, updatedAt DESC
         """
     )
@@ -35,7 +36,7 @@ interface NoteDao {
     @Query(
         """
         SELECT * FROM notes
-        WHERE deletedAt IS NULL
+        WHERE deletedAt IS NULL AND archivedAt IS NULL
         ORDER BY CASE WHEN pinnedAt IS NULL THEN 1 ELSE 0 END, pinnedAt DESC, updatedAt DESC
         """
     )
@@ -43,6 +44,9 @@ interface NoteDao {
 
     @Query("SELECT * FROM notes WHERE deletedAt IS NOT NULL ORDER BY deletedAt DESC")
     fun observeTrash(): Flow<List<NoteEntity>>
+
+    @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND archivedAt IS NOT NULL ORDER BY archivedAt DESC")
+    fun observeArchived(): Flow<List<NoteEntity>>
 
     @Query("SELECT * FROM notes WHERE notebookUuid = :notebookUuid")
     suspend fun allInNotebook(notebookUuid: String): List<NoteEntity>
@@ -53,10 +57,10 @@ interface NoteDao {
     @Query("SELECT * FROM notes")
     suspend fun all(): List<NoteEntity>
 
-    @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND pinnedAt IS NOT NULL ORDER BY pinnedAt DESC LIMIT :limit")
+    @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND archivedAt IS NULL AND pinnedAt IS NOT NULL ORDER BY pinnedAt DESC LIMIT :limit")
     suspend fun pinned(limit: Int): List<NoteEntity>
 
-    @Query("SELECT * FROM notes WHERE deletedAt IS NULL ORDER BY updatedAt DESC LIMIT :limit")
+    @Query("SELECT * FROM notes WHERE deletedAt IS NULL AND archivedAt IS NULL ORDER BY updatedAt DESC LIMIT :limit")
     suspend fun recent(limit: Int): List<NoteEntity>
 
     @Query(
@@ -64,6 +68,7 @@ interface NoteDao {
         SELECT notes.* FROM notes
         LEFT JOIN notebooks ON notebooks.uuid = notes.notebookUuid
         WHERE notes.deletedAt IS NULL
+          AND notes.archivedAt IS NULL
           AND (
             notes.notebookUuid IS NULL
             OR notebooks.encrypted = 0
@@ -82,7 +87,7 @@ interface NoteDao {
     @Query(
         """
         SELECT * FROM notes
-        WHERE deletedAt IS NULL AND notebookUuid IN (:notebookIds)
+        WHERE deletedAt IS NULL AND archivedAt IS NULL AND notebookUuid IN (:notebookIds)
         """
     )
     suspend fun inNotebooks(notebookIds: List<String>): List<NoteEntity>
@@ -102,7 +107,7 @@ interface NoteDao {
     @Query(
         """
         SELECT * FROM notes
-        WHERE deletedAt IS NULL AND favoritedAt IS NOT NULL
+        WHERE deletedAt IS NULL AND archivedAt IS NULL AND favoritedAt IS NOT NULL
         ORDER BY favoritedAt DESC
         """
     )

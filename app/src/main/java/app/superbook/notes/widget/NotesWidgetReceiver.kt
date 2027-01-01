@@ -21,7 +21,7 @@ class NotesWidgetReceiver : AppWidgetProvider() {
                 val appLocked = app.container.settings.lockEnabled() && !app.container.session.appUnlocked
                 val notebooks = app.container.repo.allNotebooks().associateBy { it.uuid }
                 val notes = app.container.repo.allNotes()
-                    .filter { it.deletedAt == null }
+                    .filter { it.deletedAt == null && it.archivedAt == null }
                     .filter { note ->
                         val notebook = note.notebookUuid?.let { notebooks[it] }
                         if (notebook?.deletedAt != null) return@filter false

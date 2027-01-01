@@ -78,6 +78,11 @@ class NotesRepository(
                 nb == null || nb !in encryptedIds || nb in unlocked
             }
         }
+
+    fun observeArchived(): Flow<List<NoteEntity>> =
+        combine(db.notes().observeArchived(), db.notebooks().observeEvery(), session.revision) { notes, _, _ ->
+            notes
+        }
     fun countdowns(): Flow<List<CountdownEntity>> = db.countdowns().observeAll()
     fun notesInNotebook(uuid: String): Flow<List<NoteEntity>> = db.notes().observeNotebook(uuid)
 
@@ -184,6 +189,7 @@ class NotesRepository(
         val attachments = db.attachments().all().groupBy { it.noteUuid }
         val tagLinks = db.noteTags().all().groupBy { it.noteUuid }
         candidates.filter { note ->
+            note.deletedAt == null && note.archivedAt == null &&
             SearchFilterMath.matches(
                 SearchableNote(
                     uuid = note.uuid,
@@ -198,6 +204,20 @@ class NotesRepository(
                 filters,
             )
         }.sortedByDescending { it.updatedAt }
+    }
+
+    suspend fun searchTrash(query: String): List<NoteEntity> = withContext(Dispatchers.IO) {
+        val q = query.trim()
+        if (q.isBlank()) return@withContext emptyList()
+        db.notes().all()
+            .filter { it.deletedAt != null }
+            .filterVisibleIncludingLockedNotebooks()
+            .filter { note ->
+                val title = displayTitle(note)
+                val body = runCatching { decodeDocument(note).plainText() }.getOrDefault("")
+                title.contains(q, ignoreCase = true) || body.contains(q, ignoreCase = true)
+            }
+            .sortedByDescending { it.deletedAt ?: 0L }
     }
 
     suspend fun createNote(
@@ -394,6 +414,42 @@ class NotesRepository(
         changed()
     }
 
+    suspend fun archive(uuid: String) {
+        val note = requireOpenNote(uuid)
+        require(note.archivedAt == null) { "这条笔记已经归档" }
+        db.notes().upsert(
+            note.copy(
+                archivedAt = System.currentTimeMillis(),
+                dirty = true,
+            ),
+        )
+        changed()
+    }
+
+    suspend fun unarchive(uuid: String) {
+        val note = db.notes().get(uuid) ?: error("笔记不存在")
+        require(note.deletedAt == null) { "这条笔记在回收站里，请先恢复再操作" }
+        require(note.archivedAt != null) { "这条笔记没有归档" }
+        val notebook = note.notebookUuid?.let { db.notebooks().get(it) }
+        if (notebook?.encrypted == true && !session.isNotebookUnlocked(notebook.uuid)) {
+            error("请先解锁笔记本")
+        }
+        db.notes().upsert(
+            note.copy(
+                archivedAt = null,
+                dirty = true,
+            ),
+        )
+        changed()
+    }
+
+    suspend fun isNoteLocked(note: NoteEntity): Boolean {
+        val notebookId = note.notebookUuid ?: return note.encrypted
+        val notebook = db.notebooks().get(notebookId) ?: return note.encrypted
+        if (!notebook.encrypted && !note.encrypted) return false
+        return !session.isNotebookUnlocked(notebookId)
+    }
+
     fun observeFavorites(): Flow<List<NoteEntity>> =
         combine(db.notes().observeFavorites(), db.notebooks().observeAll(), session.revision) { notes, notebooks, _ ->
             val encryptedIds = notebooks.filter { it.encrypted }.map { it.uuid }.toSet()
@@ -508,12 +564,12 @@ class NotesRepository(
     }
 
     suspend fun calendarNotes(mode: CalendarTimeMode): List<Pair<NoteEntity, Boolean>> {
-        val notes = db.notes().all().filter { it.deletedAt == null }
+        val notes = db.notes().all().filter { it.deletedAt == null && it.archivedAt == null }
         return notes.map { it to isNoteVisible(it) }
     }
 
     suspend fun notesOnCalendarDay(year: Int, month: Int, day: Int, mode: CalendarTimeMode): List<NoteEntity> {
-        val stamps = db.notes().all().filter { it.deletedAt == null }.map { note ->
+        val stamps = db.notes().all().filter { it.deletedAt == null && it.archivedAt == null }.map { note ->
             CalendarNoteStamp(note.uuid, note.createdAt, note.updatedAt, isNoteVisible(note))
         }
         val ids = CalendarNotes.notesOnDay(stamps, year, month, day, mode).map { it.uuid }.toSet()
@@ -1072,7 +1128,16 @@ class NotesRepository(
     }
 
     private suspend fun visibleActiveNotes(): List<NoteEntity> =
-        db.notes().all().filter { it.deletedAt == null }.filterVisible()
+        db.notes().all().filter { it.deletedAt == null && it.archivedAt == null }.filterVisible()
+
+    private suspend fun List<NoteEntity>.filterVisibleIncludingLockedNotebooks(): List<NoteEntity> {
+        val encryptedIds = db.notebooks().all().filter { it.encrypted }.map { it.uuid }.toSet()
+        val unlocked = session.unlockedNotebookIds()
+        return filter { note ->
+            val nb = note.notebookUuid
+            nb == null || nb !in encryptedIds || nb in unlocked
+        }
+    }
 
     private suspend fun isNoteVisible(note: NoteEntity): Boolean {
         val notebookId = note.notebookUuid ?: return true

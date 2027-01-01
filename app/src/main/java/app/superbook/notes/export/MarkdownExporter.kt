@@ -22,7 +22,7 @@ object MarkdownExporter {
         if (notebook.encrypted && !container.session.isNotebookUnlocked(notebookId)) {
             error("请先解锁笔记本后再导出")
         }
-        val notes = container.repo.notesSnapshotInNotebook(notebookId).filter { it.deletedAt == null }
+        val notes = container.repo.notesSnapshotInNotebook(notebookId).filter { it.deletedAt == null && it.archivedAt == null }
         return buildString {
             append(MarkdownCodec.PRIVACY_NOTICE)
             append("\n\n")
@@ -42,7 +42,7 @@ object MarkdownExporter {
         if (notebook.encrypted && !container.session.isNotebookUnlocked(notebookId)) {
             error("请先解锁笔记本后再导出")
         }
-        val notes = container.repo.notesSnapshotInNotebook(notebookId).filter { it.deletedAt == null }
+        val notes = container.repo.notesSnapshotInNotebook(notebookId).filter { it.deletedAt == null && it.archivedAt == null }
         val payload = notes.map { note ->
             val doc = container.repo.decodeDocument(note)
             doc.titleFromFirstLine() to doc
