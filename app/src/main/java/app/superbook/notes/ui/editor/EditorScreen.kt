@@ -92,6 +92,7 @@ import app.superbook.notes.domain.model.NoteBlock
 import app.superbook.notes.ui.components.PaperSwatchRow
 import app.superbook.notes.ui.components.SearchBarField
 import app.superbook.notes.domain.PdfExportDecision
+import app.superbook.notes.export.AttachmentExporter
 import app.superbook.notes.export.MarkdownExporter
 import app.superbook.notes.export.PdfExporter
 import app.superbook.notes.domain.MarkdownCodec
@@ -99,6 +100,7 @@ import app.superbook.notes.domain.MarkdownTable
 import app.superbook.notes.speech.OnDeviceSpeech
 import app.superbook.notes.ui.share.ShareNote
 import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
+import androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree
 import android.speech.RecognizerIntent
 import app.superbook.notes.ui.theme.Papers
 import coil.request.ImageRequest
@@ -149,6 +151,7 @@ fun EditorScreen(
     var tagDraft by remember { mutableStateOf("") }
     var noteTags by remember { mutableStateOf(emptyList<String>()) }
     var pdfPreview by remember { mutableStateOf<String?>(null) }
+    var attachmentPreview by remember { mutableStateOf<String?>(null) }
     var speechDraft by remember { mutableStateOf<String?>(null) }
     var linkDialog by remember { mutableStateOf(false) }
     var linkLabel by remember { mutableStateOf("") }
@@ -255,6 +258,17 @@ fun EditorScreen(
                 context.contentResolver.openOutputStream(uri)?.use { out -> tmp.inputStream().use { it.copyTo(out) } }
                     ?: error("无法写入所选位置")
             }.onSuccess { vm.showMessage("已导出 PDF。这不是加密备份。") }
+                .onFailure { vm.showMessage(it.message ?: "导出失败") }
+        }
+    }
+    val attachmentFolder = rememberLauncherForActivityResult(OpenDocumentTree()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        runCatching { context.contentResolver.takePersistableUriPermission(uri, flags) }
+        scope.launch {
+            runCatching {
+                AttachmentExporter.writeNoteToTree(context, container, noteId, uri)
+            }.onSuccess { vm.showMessage(it.message) }
                 .onFailure { vm.showMessage(it.message ?: "导出失败") }
         }
     }
@@ -411,6 +425,15 @@ fun EditorScreen(
                             scope.launch {
                                 vm.flush()
                                 markdownPreview = MarkdownExporter.previewNote(container, noteId)
+                            }
+                        })
+                        DropdownMenuItem(text = { Text("导出附件") }, onClick = {
+                            menu = false
+                            scope.launch {
+                                vm.flush()
+                                runCatching { AttachmentExporter.previewNote(container, noteId) }
+                                    .onSuccess { attachmentPreview = it }
+                                    .onFailure { vm.showMessage(it.message ?: "无法导出附件") }
                             }
                         })
                         DropdownMenuItem(text = { Text("搜索正文") }, onClick = { showSearch = true; menu = false })
@@ -645,6 +668,20 @@ fun EditorScreen(
                 }) { Text("选择保存位置") }
             },
             dismissButton = { TextButton(onClick = { pdfPreview = null }) { Text("取消") } },
+        )
+    }
+    if (attachmentPreview != null) {
+        AlertDialog(
+            onDismissRequest = { attachmentPreview = null },
+            title = { Text("导出附件") },
+            text = { Text(attachmentPreview!!) },
+            confirmButton = {
+                TextButton(onClick = {
+                    attachmentPreview = null
+                    attachmentFolder.launch(null)
+                }) { Text("选择保存位置") }
+            },
+            dismissButton = { TextButton(onClick = { attachmentPreview = null }) { Text("取消") } },
         )
     }
     if (markdownPreview != null) {
@@ -905,6 +942,7 @@ private fun BlockEditor(
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     row.forEachIndexed { columnIndex, cell ->
                         OutlinedTextField(
@@ -923,7 +961,39 @@ private fun BlockEditor(
                             singleLine = true,
                         )
                     }
+                    if (block.rows.size > 1) {
+                        TextButton(onClick = {
+                            onChange { current ->
+                                (current as? NoteBlock.Table)?.removeRow(rowIndex) ?: current
+                            }
+                        }) { Text("删除此行") }
+                    }
                 }
+            }
+            if (block.rows.firstOrNull()?.size ?: 0 > 1) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    block.rows.first().forEachIndexed { columnIndex, _ ->
+                        TextButton(onClick = {
+                            onChange { current ->
+                                (current as? NoteBlock.Table)?.removeColumn(columnIndex) ?: current
+                            }
+                        }) { Text("删除第${columnIndex + 1}列") }
+                    }
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                TextButton(onClick = {
+                    onChange { current -> (current as? NoteBlock.Table)?.addRow() ?: current }
+                }) { Text("添加一行") }
+                TextButton(onClick = {
+                    onChange { current -> (current as? NoteBlock.Table)?.addColumn() ?: current }
+                }) { Text("添加一列") }
             }
         }
     }

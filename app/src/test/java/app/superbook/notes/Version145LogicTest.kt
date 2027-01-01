@@ -105,7 +105,7 @@ class Version145LogicTest {
         assertTrue(opened.blocks.any { it is NoteBlock.Table })
         val old = """{"blocks":[{"type":"paragraph","id":"p1","text":"旧笔记","firstLineIndent":false,"heading":false,"bold":false,"italic":false}]}"""
         assertEquals("旧笔记", NoteDocument.parse(old).blocks.single().plainText())
-        assertTrue(MarkdownTable.EDIT_NOTICE.contains("暂不能增删行列"))
+        assertTrue(MarkdownTable.EDIT_NOTICE.contains("格子里的文字可以改"))
         val piped = MarkdownCodec.importAsNewDocument("| 含\\|竖线 | 值 |\n| --- | --- |\n| a | b |\n")
         val pipedTable = piped.blocks.filterIsInstance<NoteBlock.Table>().single()
         assertEquals("含|竖线", pipedTable.rows[0][0])

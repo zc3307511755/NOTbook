@@ -7,6 +7,7 @@ import android.widget.RemoteViews
 import app.superbook.notes.R
 import app.superbook.notes.SuperbookApp
 import app.superbook.notes.domain.CountdownMath
+import app.superbook.notes.domain.CountdownWidgetMath
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -23,22 +24,11 @@ class CountdownWidgetReceiver : AppWidgetProvider() {
                 val appLocked = app.container.settings.lockEnabled() && !app.container.session.appUnlocked
                 val now = System.currentTimeMillis()
                 val all = app.container.repo.allCountdowns()
-                fun nextAt(item: app.superbook.notes.data.db.CountdownEntity): Long {
-                    return if (item.repeatYearly) {
-                        CountdownMath.nextYearly(item.eventAt, now, item.countDown)
-                    } else {
-                        item.eventAt
-                    }
-                }
-                val today = CountdownMath.startOfDay(now)
-                val pinned = all.filter { it.pinned }
-                val item = pinned.filter { nextAt(it) >= today }.minByOrNull { nextAt(it) }
-                    ?: pinned.maxByOrNull { nextAt(it) }
-                    ?: all.filter { nextAt(it) >= today }.minByOrNull { nextAt(it) }
-                    ?: all.maxByOrNull { nextAt(it) }
                 appWidgetIds.forEach { id ->
                     val views = RemoteViews(context.packageName, R.layout.widget_countdown)
                     WidgetTheme.applyCountdown(views, dark)
+                    val selected = app.container.settings.countdownChoiceFor(settings, id)
+                    val item = if (appLocked) null else CountdownWidgetMath.pick(all, selected, now)
                     if (appLocked) {
                         views.setTextViewText(R.id.widget_countdown_title, "已锁定")
                         views.setTextViewText(R.id.widget_countdown_days, "—")
@@ -65,6 +55,20 @@ class CountdownWidgetReceiver : AppWidgetProvider() {
                         openCountdown(context, if (appLocked) null else item?.uuid),
                     )
                     appWidgetManager.updateAppWidget(id, views)
+                }
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val app = context.applicationContext as SuperbookApp
+                appWidgetIds.forEach { id ->
+                    app.container.settings.clearCountdownWidgetChoice(id)
                 }
             } finally {
                 pending.finish()

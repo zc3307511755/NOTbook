@@ -1,7 +1,7 @@
 package app.superbook.notes.domain
 
 object MarkdownTable {
-    const val EDIT_NOTICE = "表格可以查看和导出。格子里的文字可以改，暂不能增删行列。"
+    const val EDIT_NOTICE = "格子里的文字可以改，也可以增删行列。导出和导入会保留改过的表格。"
     const val MAX_COLUMNS = 12
     const val MAX_ROWS = 40
 
@@ -53,6 +53,33 @@ object MarkdownTable {
         return rows.take(MAX_ROWS).map { row ->
             List(width) { index -> row.getOrElse(index) { "" } }
         }
+    }
+
+    fun addRow(rows: List<List<String>>): List<List<String>> {
+        val table = normalize(rows)
+        if (table.size >= MAX_ROWS) return table
+        val width = table.first().size
+        return table + listOf(List(width) { "" })
+    }
+
+    fun removeRow(rows: List<List<String>>, index: Int): List<List<String>> {
+        val table = normalize(rows)
+        if (table.size <= 1 || index !in table.indices) return table
+        return table.filterIndexed { rowIndex, _ -> rowIndex != index }
+    }
+
+    fun addColumn(rows: List<List<String>>): List<List<String>> {
+        val table = normalize(rows)
+        val width = table.first().size
+        if (width >= MAX_COLUMNS) return table
+        return table.map { row -> row + "" }
+    }
+
+    fun removeColumn(rows: List<List<String>>, index: Int): List<List<String>> {
+        val table = normalize(rows)
+        val width = table.first().size
+        if (width <= 1 || index !in 0 until width) return table
+        return table.map { row -> row.filterIndexed { columnIndex, _ -> columnIndex != index } }
     }
 
     fun export(rows: List<List<String>>): String {

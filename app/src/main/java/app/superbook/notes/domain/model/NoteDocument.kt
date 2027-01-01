@@ -178,6 +178,14 @@ sealed class NoteBlock {
             next[row][column] = text
             return copy(rows = next.map { it.toList() })
         }
+
+        fun addRow(): Table = copy(rows = app.superbook.notes.domain.MarkdownTable.addRow(rows))
+
+        fun removeRow(index: Int): Table = copy(rows = app.superbook.notes.domain.MarkdownTable.removeRow(rows, index))
+
+        fun addColumn(): Table = copy(rows = app.superbook.notes.domain.MarkdownTable.addColumn(rows))
+
+        fun removeColumn(index: Int): Table = copy(rows = app.superbook.notes.domain.MarkdownTable.removeColumn(rows, index))
     }
 
     companion object {

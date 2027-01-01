@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import app.superbook.notes.domain.CountdownWidgetMath
 import app.superbook.notes.domain.ListDensity
 import app.superbook.notes.domain.RecentOpenEntry
 import app.superbook.notes.domain.RecentOpenMath
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import java.util.UUID
@@ -53,6 +55,8 @@ data class AppSettings(
     val localBackupNoticeDismissed: Boolean = false,
     val timelineSort: String = TimelineSort.UPDATED,
     val recentOpens: List<RecentOpenEntry> = emptyList(),
+    val countdownWidgetDefault: String = CountdownWidgetMath.AUTO,
+    val countdownWidgetChoices: Map<String, String> = emptyMap(),
 )
 
 class SettingsStore(private val context: Context) {
@@ -89,6 +93,8 @@ class SettingsStore(private val context: Context) {
         val localBackupNoticeDismissed = booleanPreferencesKey("local_backup_notice_dismissed")
         val timelineSort = stringPreferencesKey("timeline_sort")
         val recentOpens = stringPreferencesKey("recent_opens")
+        val countdownWidgetDefault = stringPreferencesKey("countdown_widget_default")
+        val countdownWidgetChoices = stringPreferencesKey("countdown_widget_choices")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -123,6 +129,8 @@ class SettingsStore(private val context: Context) {
             localBackupNoticeDismissed = p[Keys.localBackupNoticeDismissed] ?: false,
             timelineSort = TimelineSort.normalize(p[Keys.timelineSort]),
             recentOpens = decodeRecentOpens(p[Keys.recentOpens]),
+            countdownWidgetDefault = CountdownWidgetMath.normalizeChoice(p[Keys.countdownWidgetDefault]),
+            countdownWidgetChoices = decodeWidgetChoices(p[Keys.countdownWidgetChoices]),
         )
     }
 
@@ -243,6 +251,33 @@ class SettingsStore(private val context: Context) {
         it.remove(Keys.recentOpens)
     }
 
+    suspend fun setCountdownWidgetDefault(uuid: String?) = context.dataStore.edit { prefs ->
+        val choice = CountdownWidgetMath.normalizeChoice(uuid)
+        if (choice.isEmpty()) prefs.remove(Keys.countdownWidgetDefault) else prefs[Keys.countdownWidgetDefault] = choice
+        val current = decodeWidgetChoices(prefs[Keys.countdownWidgetChoices]).toMutableMap()
+        current.keys.toList().forEach { id ->
+            if (choice.isEmpty()) current.remove(id) else current[id] = choice
+        }
+        if (current.isEmpty()) prefs.remove(Keys.countdownWidgetChoices)
+        else prefs[Keys.countdownWidgetChoices] = encodeWidgetChoices(current)
+    }
+
+    suspend fun setCountdownWidgetChoice(appWidgetId: Int, uuid: String?) = context.dataStore.edit { prefs ->
+        val current = decodeWidgetChoices(prefs[Keys.countdownWidgetChoices]).toMutableMap()
+        val choice = CountdownWidgetMath.normalizeChoice(uuid)
+        if (choice.isEmpty()) current.remove(appWidgetId.toString()) else current[appWidgetId.toString()] = choice
+        if (current.isEmpty()) prefs.remove(Keys.countdownWidgetChoices)
+        else prefs[Keys.countdownWidgetChoices] = encodeWidgetChoices(current)
+    }
+
+    suspend fun clearCountdownWidgetChoice(appWidgetId: Int) = setCountdownWidgetChoice(appWidgetId, null)
+
+    fun countdownChoiceFor(settings: AppSettings, appWidgetId: Int): String =
+        CountdownWidgetMath.choiceForWidget(
+            settings.countdownWidgetChoices[appWidgetId.toString()],
+            settings.countdownWidgetDefault,
+        )
+
     suspend fun recordScheduleResult(result: String, at: Long = System.currentTimeMillis()) = context.dataStore.edit {
         it[Keys.lastScheduleResult] = result
         it[Keys.lastScheduleAt] = at
@@ -259,6 +294,7 @@ class SettingsStore(private val context: Context) {
         private val json = Json { ignoreUnknownKeys = true }
         private val recentSerializer = ListSerializer(String.serializer())
         private val recentOpenSerializer = ListSerializer(RecentOpenEntry.serializer())
+        private val widgetChoiceSerializer = MapSerializer(String.serializer(), String.serializer())
 
         internal fun decodeRecentSearches(raw: String?): List<String> {
             if (raw.isNullOrBlank()) return emptyList()
@@ -284,5 +320,19 @@ class SettingsStore(private val context: Context) {
 
         internal fun encodeRecentOpens(items: List<RecentOpenEntry>): String =
             json.encodeToString(recentOpenSerializer, items)
+
+        internal fun decodeWidgetChoices(raw: String?): Map<String, String> {
+            if (raw.isNullOrBlank()) return emptyMap()
+            return runCatching { json.decodeFromString(widgetChoiceSerializer, raw) }.getOrDefault(emptyMap())
+                .mapNotNull { (id, uuid) ->
+                    val widgetId = id.trim()
+                    val choice = CountdownWidgetMath.normalizeChoice(uuid)
+                    if (widgetId.isEmpty() || choice.isEmpty()) null else widgetId to choice
+                }
+                .toMap()
+        }
+
+        internal fun encodeWidgetChoices(items: Map<String, String>): String =
+            json.encodeToString(widgetChoiceSerializer, items)
     }
 }
