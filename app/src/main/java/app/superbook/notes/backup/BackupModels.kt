@@ -58,6 +58,9 @@ data class BackupNotebook(
     val wrappedDekB64: String?,
     val kdfIterations: Int,
     val revision: Long,
+    val recoverySaltB64: String? = null,
+    val recoveryWrappedDekB64: String? = null,
+    val recoveryKdfIterations: Int = 0,
 )
 
 @Serializable

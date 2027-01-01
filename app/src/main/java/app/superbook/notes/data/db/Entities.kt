@@ -49,6 +49,9 @@ data class NotebookEntity(
     val kdfIterations: Int,
     val revision: Long,
     val dirty: Boolean,
+    val recoverySalt: ByteArray? = null,
+    val recoveryWrappedDek: ByteArray? = null,
+    val recoveryKdfIterations: Int = 0,
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true

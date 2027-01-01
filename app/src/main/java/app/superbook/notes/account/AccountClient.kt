@@ -40,6 +40,11 @@ class AccountClient(
         }
     }
 
+    fun updatePassword(accessToken: String, newPassword: String) {
+        val payload = JSONObject().put("password", newPassword)
+        request("PUT", "/auth/v1/user", payload, bearer = accessToken)
+    }
+
     private fun parseSession(json: JSONObject): AccountSession? {
         val access = json.optString("access_token").takeIf { it.isNotBlank() } ?: return null
         val refresh = json.optString("refresh_token").takeIf { it.isNotBlank() } ?: return null
@@ -55,7 +60,10 @@ class AccountClient(
         return AccountSession(userId, email, access, refresh, expiresAt)
     }
 
-    private fun post(path: String, body: JSONObject, bearer: String): JSONObject {
+    private fun post(path: String, body: JSONObject, bearer: String): JSONObject =
+        request("POST", path, body, bearer)
+
+    private fun request(method: String, path: String, body: JSONObject, bearer: String): JSONObject {
         val target = URL(baseUrl.trimEnd('/') + path)
         if (!target.protocol.equals("https", ignoreCase = true) ||
             target.host != "xsvfkuwlmrarneezkmmj.supabase.co"
@@ -66,7 +74,7 @@ class AccountClient(
             instanceFollowRedirects = false
             connectTimeout = 15_000
             readTimeout = 15_000
-            requestMethod = "POST"
+            requestMethod = method
             doOutput = true
             setRequestProperty("apikey", publishableKey)
             setRequestProperty("Authorization", "Bearer $bearer")

@@ -45,9 +45,12 @@ fun AccountScreen(container: AppContainer, onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             if (account.signedIn) {
-                SignedInPane(email = account.email.orEmpty(), onSignOut = {
-                    container.account.signOut()
-                }, onDone = onBack)
+                SignedInPane(
+                    email = account.email.orEmpty(),
+                    onChangePassword = { password -> container.account.changePassword(password) },
+                    onSignOut = { container.account.signOut() },
+                    onDone = onBack,
+                )
             } else {
                 AuthForm(container = container, onDone = onBack)
             }
@@ -58,19 +61,73 @@ fun AccountScreen(container: AppContainer, onBack: () -> Unit) {
 @Composable
 private fun SignedInPane(
     email: String,
+    onChangePassword: suspend (String) -> Unit,
     onSignOut: suspend () -> Unit,
     onDone: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var status by remember { mutableStateOf<String?>(null) }
+    var newPassword by remember { mutableStateOf("") }
+    var confirmPassword by remember { mutableStateOf("") }
     Text("已登录", style = MaterialTheme.typography.titleMedium)
     Text(email, style = MaterialTheme.typography.bodyLarge)
     Text(
-        "笔记仍保存在本机。云同步尚未开放，登录只用于账号，不会上传笔记正文或附件。",
+        "登录不会同步笔记。笔记仍保存在本机。云同步尚未开放，登录只用于账号，不会上传笔记正文或附件。",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+    Text("修改密码", style = MaterialTheme.typography.titleSmall)
+    Text(
+        "修改密码需要当前登录状态，不发送邮件。本应用没有忘记密码入口。",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    OutlinedTextField(
+        value = newPassword,
+        onValueChange = { newPassword = it; error = null; status = null },
+        modifier = Modifier.fillMaxWidth(),
+        label = { Text("新密码") },
+        singleLine = true,
+        visualTransformation = PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+    )
+    OutlinedTextField(
+        value = confirmPassword,
+        onValueChange = { confirmPassword = it; error = null; status = null },
+        modifier = Modifier.fillMaxWidth(),
+        label = { Text("确认新密码") },
+        singleLine = true,
+        visualTransformation = PasswordVisualTransformation(),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+    )
+    Button(
+        onClick = {
+            val passwordError = AccountValidation.passwordError(newPassword)
+            val confirmError = AccountValidation.confirmError(newPassword, confirmPassword)
+            val first = passwordError ?: confirmError
+            if (first != null) {
+                error = first
+                return@Button
+            }
+            if (busy) return@Button
+            busy = true
+            scope.launch {
+                runCatching { onChangePassword(newPassword) }
+                    .onSuccess {
+                        newPassword = ""
+                        confirmPassword = ""
+                        status = "密码已修改"
+                    }
+                    .onFailure { error = it.message ?: "无法修改密码" }
+                busy = false
+            }
+        },
+        enabled = !busy,
+        modifier = Modifier.fillMaxWidth(),
+    ) { Text("保存新密码") }
+    if (status != null) Text(status!!, color = MaterialTheme.colorScheme.primary)
     if (error != null) Text(error!!, color = MaterialTheme.colorScheme.error)
     Button(
         onClick = {
@@ -99,7 +156,7 @@ private fun AuthForm(container: AppContainer, onDone: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
 
     Text(
-        "登录是可选的。不登录也可以继续使用本机笔记。本版本不会上传笔记。",
+        "登录是可选的。不登录也可以继续使用本机笔记。登录不会同步笔记，也不会上传笔记正文或附件。",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

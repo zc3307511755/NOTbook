@@ -22,6 +22,7 @@ import app.superbook.notes.domain.TagNames
 import app.superbook.notes.data.files.AttachmentStore
 import app.superbook.notes.data.prefs.SettingsStore
 import app.superbook.notes.domain.Limits
+import app.superbook.notes.domain.RecoveryKeys
 import app.superbook.notes.domain.model.AttachmentKind
 import app.superbook.notes.domain.model.NoteBlock
 import app.superbook.notes.domain.model.NoteDocument
@@ -78,6 +79,8 @@ class NotesRepository(
         }
     fun countdowns(): Flow<List<CountdownEntity>> = db.countdowns().observeAll()
     fun notesInNotebook(uuid: String): Flow<List<NoteEntity>> = db.notes().observeNotebook(uuid)
+
+    suspend fun notesSnapshotInNotebook(uuid: String): List<NoteEntity> = db.notes().allInNotebook(uuid)
 
     suspend fun seedIfNeeded() {
         val current = settings.current()
@@ -676,8 +679,8 @@ class NotesRepository(
         return codes
     }
 
-    suspend fun encryptNotebook(uuid: String, password: CharArray) {
-        val item = db.notebooks().get(uuid) ?: return
+    suspend fun encryptNotebook(uuid: String, password: CharArray): String {
+        val item = db.notebooks().get(uuid) ?: error("笔记本不存在")
         if (item.encrypted) error("笔记本已经加密")
         val notes = db.notes().all().filter { it.notebookUuid == uuid }
         notes.forEach { note ->
@@ -703,6 +706,11 @@ class NotesRepository(
         val dekRaw = CryptoEngine.newDek()
         val dek = CryptoEngine.aesKey(dekRaw)
         val wrapped = CryptoEngine.wrapKey(dekRaw, kek)
+        val recoveryRaw = RecoveryKeys.generateRaw()
+        val recoverySalt = CryptoEngine.newSalt()
+        val recoveryWrapped = CryptoEngine.wrapKey(dekRaw, RecoveryKeys.derive(recoveryRaw, recoverySalt))
+        val recoveryDisplay = RecoveryKeys.format(recoveryRaw)
+        recoveryRaw.fill(0)
         decoded.forEach { (note, doc) ->
             val bodyCipher = CryptoEngine.encrypt(NoteDocument.stringify(doc).encodeToByteArray(), dek)
             val titleCipher = CryptoEngine.encrypt(doc.titleFromFirstLine().encodeToByteArray(), dek)
@@ -723,11 +731,16 @@ class NotesRepository(
                 kdfSalt = salt,
                 wrappedDek = wrapped,
                 kdfIterations = CryptoEngine.PBKDF2_ITERATIONS,
+                recoverySalt = recoverySalt,
+                recoveryWrappedDek = recoveryWrapped,
+                recoveryKdfIterations = CryptoEngine.PBKDF2_ITERATIONS,
                 updatedAt = System.currentTimeMillis(),
                 dirty = true,
             )
         )
         session.unlockNotebook(uuid, dek)
+        dekRaw.fill(0)
+        return recoveryDisplay
     }
 
     suspend fun unlockNotebook(uuid: String, password: CharArray): Boolean {
@@ -745,6 +758,54 @@ class NotesRepository(
         } catch (_: Exception) {
             false
         }
+    }
+
+    suspend fun unlockNotebookWithRecovery(uuid: String, recoveryKey: String): Boolean {
+        val item = db.notebooks().get(uuid) ?: return false
+        if (!item.encrypted) return true
+        val salt = item.recoverySalt ?: return false
+        val wrapped = item.recoveryWrappedDek ?: return false
+        val raw = RecoveryKeys.parse(recoveryKey) ?: return false
+        return try {
+            val iterations = item.recoveryKdfIterations.takeIf { it > 0 } ?: CryptoEngine.PBKDF2_ITERATIONS
+            val kek = RecoveryKeys.derive(raw, salt, iterations)
+            val dek = CryptoEngine.unwrapKey(wrapped, kek)
+            session.unlockNotebook(uuid, dek)
+            true
+        } catch (_: Exception) {
+            false
+        } finally {
+            raw.fill(0)
+        }
+    }
+
+    suspend fun notebookHasRecoveryKey(uuid: String): Boolean {
+        val item = db.notebooks().get(uuid) ?: return false
+        return item.encrypted && item.recoverySalt != null && item.recoveryWrappedDek != null
+    }
+
+    suspend fun generateRecoveryKeyForUnlockedNotebook(uuid: String): String {
+        val item = db.notebooks().get(uuid) ?: error("笔记本不存在")
+        if (!item.encrypted) error("请先加密笔记本")
+        if (item.recoveryWrappedDek != null) error("这个笔记本已经有恢复密钥")
+        val dek = session.notebookKey(uuid) ?: error("请先解锁笔记本")
+        val dekRaw = dek.encoded
+        val recoveryRaw = RecoveryKeys.generateRaw()
+        val recoverySalt = CryptoEngine.newSalt()
+        val recoveryWrapped = CryptoEngine.wrapKey(dekRaw, RecoveryKeys.derive(recoveryRaw, recoverySalt))
+        val display = RecoveryKeys.format(recoveryRaw)
+        recoveryRaw.fill(0)
+        db.notebooks().upsert(
+            item.copy(
+                recoverySalt = recoverySalt,
+                recoveryWrappedDek = recoveryWrapped,
+                recoveryKdfIterations = CryptoEngine.PBKDF2_ITERATIONS,
+                updatedAt = System.currentTimeMillis(),
+                dirty = true,
+            ),
+        )
+        changed()
+        return display
     }
 
     suspend fun removeNotebookEncryption(uuid: String, password: CharArray): Boolean {
@@ -780,7 +841,18 @@ class NotesRepository(
             decryptBackground(note.uuid, key)
         }
         val item = db.notebooks().get(uuid) ?: return false
-        db.notebooks().upsert(item.copy(encrypted = false, kdfSalt = null, wrappedDek = null, updatedAt = System.currentTimeMillis(), dirty = true))
+        db.notebooks().upsert(
+            item.copy(
+                encrypted = false,
+                kdfSalt = null,
+                wrappedDek = null,
+                recoverySalt = null,
+                recoveryWrappedDek = null,
+                recoveryKdfIterations = 0,
+                updatedAt = System.currentTimeMillis(),
+                dirty = true,
+            ),
+        )
         session.lockNotebook(uuid)
         return true
     }

@@ -55,6 +55,17 @@ object PdfExportPlan {
                     bold = block.bold,
                     italic = block.italic,
                 )
+                is NoteBlock.Quote -> if (block.text.isNotBlank()) {
+                    items += PdfExportItem(
+                        kind = PdfExportKind.TEXT,
+                        text = block.text,
+                        bold = block.bold,
+                        italic = true,
+                    )
+                }
+                is NoteBlock.Code -> if (block.text.isNotBlank()) {
+                    items += PdfExportItem(kind = PdfExportKind.TEXT, text = block.text)
+                }
                 is NoteBlock.Attachment -> when (block.kind) {
                     AttachmentKind.IMAGE -> items += PdfExportItem(
                         PdfExportKind.IMAGE,

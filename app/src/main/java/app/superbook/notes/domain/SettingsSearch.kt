@@ -1,0 +1,48 @@
+package app.superbook.notes.domain
+
+enum class SettingsSearchTarget {
+    ACCOUNT,
+    THEME,
+    REMINDERS,
+    BACKUP,
+    PASSWORD,
+    TRASH,
+    MIGRATE,
+    TAGS,
+    TEMPLATES,
+    UPDATE,
+}
+
+data class SettingsSearchItem(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val keywords: List<String>,
+    val target: SettingsSearchTarget,
+)
+
+object SettingsSearch {
+    val catalog: List<SettingsSearchItem> = listOf(
+        SettingsSearchItem("account", "账号", "登录、退出和修改密码。登录不会同步笔记。", listOf("账号", "登录", "注册", "邮箱"), SettingsSearchTarget.ACCOUNT),
+        SettingsSearchItem("theme", "主题", "显示模式、默认纸张和自定义背景。", listOf("主题", "外观", "深色", "浅色", "纸张", "背景"), SettingsSearchTarget.THEME),
+        SettingsSearchItem("reminders", "提醒", "每日写作提醒、通知和精确闹钟。", listOf("提醒", "通知", "闹钟", "每日"), SettingsSearchTarget.REMINDERS),
+        SettingsSearchItem("backup", "备份", "本地加密备份与恢复。", listOf("备份", "恢复", "sbk", "自动备份"), SettingsSearchTarget.BACKUP),
+        SettingsSearchItem("password", "密码", "应用密码锁。笔记本密码在对应笔记本里设置。", listOf("密码", "应用锁", "锁屏", "指纹", "面容"), SettingsSearchTarget.PASSWORD),
+        SettingsSearchItem("account-password", "修改账号密码", "已登录时可修改账号密码。登录不会同步笔记。", listOf("密码", "账号", "修改密码"), SettingsSearchTarget.ACCOUNT),
+        SettingsSearchItem("trash", "回收站", "恢复或彻底删除笔记。", listOf("回收站", "删除"), SettingsSearchTarget.TRASH),
+        SettingsSearchItem("migrate", "局域网迁移", "在同一网络里迁移加密备份。", listOf("迁移", "局域网", "二维码"), SettingsSearchTarget.MIGRATE),
+        SettingsSearchItem("tags", "标签", "管理笔记标签。", listOf("标签"), SettingsSearchTarget.TAGS),
+        SettingsSearchItem("templates", "笔记模板", "使用或编辑模板。", listOf("模板"), SettingsSearchTarget.TEMPLATES),
+        SettingsSearchItem("update", "软件更新", "检查并安装新版本。", listOf("更新", "版本"), SettingsSearchTarget.UPDATE),
+    )
+
+    fun search(query: String): List<SettingsSearchItem> {
+        val needle = query.trim()
+        if (needle.isEmpty()) return emptyList()
+        return catalog.filter { item ->
+            item.title.contains(needle, ignoreCase = true) ||
+                item.subtitle.contains(needle, ignoreCase = true) ||
+                item.keywords.any { it.contains(needle, ignoreCase = true) || needle.contains(it, ignoreCase = true) }
+        }
+    }
+}
