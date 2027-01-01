@@ -65,6 +65,7 @@ data class AppSettings(
     val notesWidgetChoices: Map<String, String> = emptyMap(),
     val editorTextSize: String = EditorTextSize.STANDARD,
     val editorLineSpacing: String = EditorLineSpacing.STANDARD,
+    val keepScreenOnWhileWriting: Boolean = false,
     val reminderSnoozes: List<ReminderSnoozeRecord> = emptyList(),
 )
 
@@ -108,6 +109,7 @@ class SettingsStore(private val context: Context) {
         val notesWidgetChoices = stringPreferencesKey("notes_widget_choices")
         val editorTextSize = stringPreferencesKey("editor_text_size")
         val editorLineSpacing = stringPreferencesKey("editor_line_spacing")
+        val keepScreenOnWhileWriting = booleanPreferencesKey("keep_screen_on_while_writing")
         val reminderSnoozes = stringPreferencesKey("reminder_snoozes")
     }
 
@@ -149,6 +151,7 @@ class SettingsStore(private val context: Context) {
             notesWidgetChoices = decodeWidgetChoices(p[Keys.notesWidgetChoices]),
             editorTextSize = EditorTextSize.normalize(p[Keys.editorTextSize]),
             editorLineSpacing = EditorLineSpacing.normalize(p[Keys.editorLineSpacing]),
+            keepScreenOnWhileWriting = p[Keys.keepScreenOnWhileWriting] ?: false,
             reminderSnoozes = decodeSnoozes(p[Keys.reminderSnoozes]),
         )
     }
@@ -245,6 +248,10 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setEditorLineSpacing(value: String) = context.dataStore.edit {
         it[Keys.editorLineSpacing] = EditorLineSpacing.normalize(value)
+    }
+
+    suspend fun setKeepScreenOnWhileWriting(value: Boolean) = context.dataStore.edit {
+        it[Keys.keepScreenOnWhileWriting] = value
     }
 
     suspend fun reminderSnoozes(): List<ReminderSnoozeRecord> = current().reminderSnoozes

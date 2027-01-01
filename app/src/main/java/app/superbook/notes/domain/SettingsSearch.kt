@@ -30,6 +30,7 @@ object SettingsSearch {
         SettingsSearchItem("theme", "主题", "显示模式、列表密度、默认纸张和自定义背景。", listOf("主题", "外观", "深色", "浅色", "纸张", "背景", "密度", "舒适", "紧凑"), SettingsSearchTarget.THEME),
         SettingsSearchItem("editor-text-size", "编辑器文字大小", "正文可选小、标准或大。选择只留在这台手机。", listOf("文字大小", "字号", "编辑器", "小", "标准", "大", "正文"), SettingsSearchTarget.EDITOR),
         SettingsSearchItem("editor-line-spacing", "编辑器行距", "正文可选紧凑、标准或宽松。选择只留在这台手机。", listOf("行距", "行间距", "紧凑", "宽松", "编辑器", "正文"), SettingsSearchTarget.EDITOR),
+        SettingsSearchItem("keep-screen-on", "写笔记时保持屏幕常亮", "打开后编辑器保持屏幕常亮。默认关闭。离开编辑器后恢复原来的熄屏时间。", listOf("常亮", "屏幕", "写笔记", "熄屏", "编辑器"), SettingsSearchTarget.EDITOR),
         SettingsSearchItem("archive", "已归档", "查看归档笔记，或取消归档回到原来的笔记本。", listOf("归档", "已归档", "取消归档"), SettingsSearchTarget.ARCHIVE),
         SettingsSearchItem("reminders", "提醒", "每日写作提醒、通知、精确闹钟和稍后提醒。", listOf("提醒", "通知", "闹钟", "每日", "稍后", "推迟", "10分钟", "1小时"), SettingsSearchTarget.REMINDERS),
         SettingsSearchItem("backup", "备份", "本地加密备份与恢复。", listOf("备份", "恢复", "sbk", "自动备份"), SettingsSearchTarget.BACKUP),
