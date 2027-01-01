@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import app.superbook.notes.domain.CountdownWidgetMath
+import app.superbook.notes.domain.NotesWidgetMath
 import app.superbook.notes.domain.EditorLineSpacing
 import app.superbook.notes.domain.EditorTextSize
 import app.superbook.notes.domain.ListDensity
@@ -60,6 +61,8 @@ data class AppSettings(
     val recentOpens: List<RecentOpenEntry> = emptyList(),
     val countdownWidgetDefault: String = CountdownWidgetMath.AUTO,
     val countdownWidgetChoices: Map<String, String> = emptyMap(),
+    val notesWidgetDefault: String = NotesWidgetMath.AUTO,
+    val notesWidgetChoices: Map<String, String> = emptyMap(),
     val editorTextSize: String = EditorTextSize.STANDARD,
     val editorLineSpacing: String = EditorLineSpacing.STANDARD,
     val reminderSnoozes: List<ReminderSnoozeRecord> = emptyList(),
@@ -101,6 +104,8 @@ class SettingsStore(private val context: Context) {
         val recentOpens = stringPreferencesKey("recent_opens")
         val countdownWidgetDefault = stringPreferencesKey("countdown_widget_default")
         val countdownWidgetChoices = stringPreferencesKey("countdown_widget_choices")
+        val notesWidgetDefault = stringPreferencesKey("notes_widget_default")
+        val notesWidgetChoices = stringPreferencesKey("notes_widget_choices")
         val editorTextSize = stringPreferencesKey("editor_text_size")
         val editorLineSpacing = stringPreferencesKey("editor_line_spacing")
         val reminderSnoozes = stringPreferencesKey("reminder_snoozes")
@@ -140,6 +145,8 @@ class SettingsStore(private val context: Context) {
             recentOpens = decodeRecentOpens(p[Keys.recentOpens]),
             countdownWidgetDefault = CountdownWidgetMath.normalizeChoice(p[Keys.countdownWidgetDefault]),
             countdownWidgetChoices = decodeWidgetChoices(p[Keys.countdownWidgetChoices]),
+            notesWidgetDefault = NotesWidgetMath.normalizeChoice(p[Keys.notesWidgetDefault]),
+            notesWidgetChoices = decodeWidgetChoices(p[Keys.notesWidgetChoices]),
             editorTextSize = EditorTextSize.normalize(p[Keys.editorTextSize]),
             editorLineSpacing = EditorLineSpacing.normalize(p[Keys.editorLineSpacing]),
             reminderSnoozes = decodeSnoozes(p[Keys.reminderSnoozes]),
@@ -320,6 +327,33 @@ class SettingsStore(private val context: Context) {
         CountdownWidgetMath.choiceForWidget(
             settings.countdownWidgetChoices[appWidgetId.toString()],
             settings.countdownWidgetDefault,
+        )
+
+    suspend fun setNotesWidgetDefault(uuid: String?) = context.dataStore.edit { prefs ->
+        val choice = NotesWidgetMath.normalizeChoice(uuid)
+        if (choice.isEmpty()) prefs.remove(Keys.notesWidgetDefault) else prefs[Keys.notesWidgetDefault] = choice
+        val current = decodeWidgetChoices(prefs[Keys.notesWidgetChoices]).toMutableMap()
+        current.keys.toList().forEach { id ->
+            if (choice.isEmpty()) current.remove(id) else current[id] = choice
+        }
+        if (current.isEmpty()) prefs.remove(Keys.notesWidgetChoices)
+        else prefs[Keys.notesWidgetChoices] = encodeWidgetChoices(current)
+    }
+
+    suspend fun setNotesWidgetChoice(appWidgetId: Int, uuid: String?) = context.dataStore.edit { prefs ->
+        val current = decodeWidgetChoices(prefs[Keys.notesWidgetChoices]).toMutableMap()
+        val choice = NotesWidgetMath.normalizeChoice(uuid)
+        if (choice.isEmpty()) current.remove(appWidgetId.toString()) else current[appWidgetId.toString()] = choice
+        if (current.isEmpty()) prefs.remove(Keys.notesWidgetChoices)
+        else prefs[Keys.notesWidgetChoices] = encodeWidgetChoices(current)
+    }
+
+    suspend fun clearNotesWidgetChoice(appWidgetId: Int) = setNotesWidgetChoice(appWidgetId, null)
+
+    fun notesChoiceFor(settings: AppSettings, appWidgetId: Int): String =
+        NotesWidgetMath.choiceForWidget(
+            settings.notesWidgetChoices[appWidgetId.toString()],
+            settings.notesWidgetDefault,
         )
 
     suspend fun recordScheduleResult(result: String, at: Long = System.currentTimeMillis()) = context.dataStore.edit {

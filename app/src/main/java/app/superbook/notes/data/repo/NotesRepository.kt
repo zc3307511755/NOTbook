@@ -23,6 +23,7 @@ import app.superbook.notes.data.files.AttachmentStore
 import app.superbook.notes.data.prefs.SettingsStore
 import app.superbook.notes.domain.Limits
 import app.superbook.notes.domain.NoteDuplicate
+import app.superbook.notes.domain.NotebookOrder
 import app.superbook.notes.domain.RecoveryKeys
 import app.superbook.notes.domain.model.AttachmentKind
 import app.superbook.notes.domain.model.NoteBlock
@@ -790,6 +791,30 @@ class NotesRepository(
     suspend fun renameNotebook(uuid: String, name: String) {
         val item = db.notebooks().get(uuid) ?: return
         db.notebooks().upsert(item.copy(name = name.trim().ifBlank { item.name }, updatedAt = System.currentTimeMillis(), revision = item.revision + 1, dirty = true))
+        changed()
+    }
+
+    suspend fun moveNotebook(uuid: String, delta: Int) {
+        val item = db.notebooks().get(uuid) ?: return
+        if (item.deletedAt != null) return
+        val active = db.notebooks().allActive()
+        val ordered = NotebookOrder.move(active.map { it.uuid }, uuid, delta)
+        if (ordered == active.map { it.uuid }) return
+        val byId = active.associateBy { it.uuid }
+        val now = System.currentTimeMillis()
+        ordered.forEachIndexed { index, id ->
+            val notebook = byId[id] ?: return@forEachIndexed
+            if (notebook.sortOrder != index) {
+                db.notebooks().upsert(
+                    notebook.copy(
+                        sortOrder = index,
+                        updatedAt = now,
+                        revision = notebook.revision + 1,
+                        dirty = true,
+                    ),
+                )
+            }
+        }
         changed()
     }
 

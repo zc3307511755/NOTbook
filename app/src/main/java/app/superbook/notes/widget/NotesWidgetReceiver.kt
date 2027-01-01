@@ -6,6 +6,7 @@ import android.content.Context
 import android.widget.RemoteViews
 import app.superbook.notes.R
 import app.superbook.notes.SuperbookApp
+import app.superbook.notes.domain.NotesWidgetMath
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -19,24 +20,31 @@ class NotesWidgetReceiver : AppWidgetProvider() {
                 val settings = app.container.settings.current()
                 val dark = WidgetTheme.isDark(context, settings.darkMode)
                 val appLocked = app.container.settings.lockEnabled() && !app.container.session.appUnlocked
-                val notebooks = app.container.repo.allNotebooks().associateBy { it.uuid }
+                val notebooks = app.container.repo.allNotebooks()
+                val unlocked = app.container.session.unlockedNotebookIds()
                 val notes = app.container.repo.allNotes()
-                    .filter { it.deletedAt == null && it.archivedAt == null }
-                    .filter { note ->
-                        val notebook = note.notebookUuid?.let { notebooks[it] }
-                        if (notebook?.deletedAt != null) return@filter false
-                        val lockedNotebook = notebook?.encrypted == true || note.encrypted
-                        if (!lockedNotebook) true
-                        else !appLocked && note.notebookUuid?.let { app.container.session.isNotebookUnlocked(it) } == true
-                    }
-                val visible = WidgetNotes.pick(notes)
                 appWidgetIds.forEach { id ->
                     val views = RemoteViews(context.packageName, R.layout.widget_notes)
                     WidgetTheme.applyNotes(views, dark)
                     val lines = listOf(R.id.widget_notes_line1, R.id.widget_notes_line2, R.id.widget_notes_line3)
                     views.setOnClickPendingIntent(R.id.widget_notes_root, openApp(context, id))
-                    if (appLocked) {
-                        views.setTextViewText(R.id.widget_notes_line1, "已锁定")
+                    val selected = app.container.settings.notesChoiceFor(settings, id)
+                    val notebookLocked = NotesWidgetMath.chosenNotebookLocked(selected, notebooks, unlocked)
+                    val visible = if (appLocked || notebookLocked) {
+                        emptyList()
+                    } else {
+                        WidgetNotes.pick(
+                            NotesWidgetMath.notesForWidget(
+                                notes = notes,
+                                notebooks = notebooks,
+                                selectedUuid = selected,
+                                unlockedIds = unlocked,
+                                appLocked = false,
+                            ),
+                        )
+                    }
+                    if (appLocked || notebookLocked) {
+                        views.setTextViewText(R.id.widget_notes_line1, NotesWidgetMath.LOCKED)
                         views.setTextViewText(R.id.widget_notes_line2, "")
                         views.setTextViewText(R.id.widget_notes_line3, "")
                         lines.forEach { viewId ->
@@ -60,6 +68,20 @@ class NotesWidgetReceiver : AppWidgetProvider() {
                         }
                     }
                     appWidgetManager.updateAppWidget(id, views)
+                }
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val app = context.applicationContext as SuperbookApp
+                appWidgetIds.forEach { id ->
+                    app.container.settings.clearNotesWidgetChoice(id)
                 }
             } finally {
                 pending.finish()

@@ -39,6 +39,7 @@ import app.superbook.notes.ui.components.BlackPlusButton
 import app.superbook.notes.ui.components.EmptyStateMotion
 import app.superbook.notes.ui.components.GlassSurface
 import app.superbook.notes.domain.MarkdownCodec
+import app.superbook.notes.domain.NotebookOrder
 import app.superbook.notes.domain.RecoveryKeys
 import app.superbook.notes.export.MarkdownExporter
 import app.superbook.notes.export.PdfExporter
@@ -83,6 +84,7 @@ fun NotebooksScreen(
             EmptyStateMotion("还没有笔记本", "点右下角按钮新建一个。", Modifier.weight(1f))
         } else LazyColumn(contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.weight(1f)) {
             items(notebooks, key = { it.uuid }) { nb ->
+                val ids = notebooks.map { it.uuid }
                 GlassSurface(
                     modifier = Modifier.fillMaxWidth(),
                     onClick = {
@@ -111,6 +113,16 @@ fun NotebooksScreen(
                             )
                         }
                         if (nb.encrypted) Icon(Icons.Filled.Lock, contentDescription = "加密")
+                        Column {
+                            TextButton(
+                                onClick = { scope.launch { container.repo.moveNotebook(nb.uuid, -1) } },
+                                enabled = NotebookOrder.canMoveUp(ids, nb.uuid),
+                            ) { Text(NotebookOrder.UP) }
+                            TextButton(
+                                onClick = { scope.launch { container.repo.moveNotebook(nb.uuid, 1) } },
+                                enabled = NotebookOrder.canMoveDown(ids, nb.uuid),
+                            ) { Text(NotebookOrder.DOWN) }
+                        }
                     }
                 }
             }

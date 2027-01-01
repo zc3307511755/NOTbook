@@ -162,6 +162,14 @@
                 android:resource="@xml/widget_notes" />
         </receiver>
         <activity
+            android:name=".widget.NotesWidgetConfigureActivity"
+            android:exported="true"
+            android:theme="@style/Theme.Superbook">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+        <activity
             android:name=".widget.CountdownWidgetConfigureActivity"
             android:exported="true"
             android:theme="@style/Theme.Superbook">

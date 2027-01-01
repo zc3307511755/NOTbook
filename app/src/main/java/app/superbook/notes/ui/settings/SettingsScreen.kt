@@ -102,6 +102,7 @@ fun SettingsScreen(
 ) {
     val settings by container.settings.settings.collectAsState(initial = AppSettings())
     val countdowns by container.repo.countdowns().collectAsState(initial = emptyList())
+    val notebooks by container.repo.notebooks().collectAsState(initial = emptyList())
     val account by container.account.state.collectAsState(initial = app.superbook.notes.account.AccountState())
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -447,6 +448,37 @@ fun SettingsScreen(
                                     }
                                 },
                                 label = { Text(item.title.ifBlank { "未命名日子" }) },
+                            )
+                        }
+                    }
+                    SettingsRowDivider()
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("笔记小部件", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "选择小部件显示哪一个笔记本。不选时，会先显示置顶笔记，再显示最近更新的笔记。归档和回收站里的笔记不会出现。锁定的笔记本未解锁时，或应用锁定时，小部件只显示已锁定，不会露出笔记标题。选中的笔记本被删除后，会回到原来的显示方式。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        FilterChip(
+                            selected = settings.notesWidgetDefault.isEmpty(),
+                            onClick = {
+                                scope.launch {
+                                    container.settings.setNotesWidgetDefault(null)
+                                    container.refreshWidgets()
+                                }
+                            },
+                            label = { Text("自动选择") },
+                        )
+                        notebooks.forEach { item ->
+                            FilterChip(
+                                selected = settings.notesWidgetDefault == item.uuid,
+                                onClick = {
+                                    scope.launch {
+                                        container.settings.setNotesWidgetDefault(item.uuid)
+                                        container.refreshWidgets()
+                                    }
+                                },
+                                label = { Text(item.name.ifBlank { "未命名笔记本" }) },
                             )
                         }
                     }
