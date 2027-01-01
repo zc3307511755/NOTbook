@@ -299,6 +299,17 @@ class NotesRepository(
             .sortedByDescending { it.updatedAt }
     }
 
+    suspend fun searchLiveNotesForTag(tagUuid: String, query: String): List<NoteEntity> = withContext(Dispatchers.IO) {
+        val q = query.trim()
+        val notes = liveNotesForTag(tagUuid)
+        if (q.isBlank()) return@withContext notes
+        notes.filter { note ->
+            val title = displayTitle(note)
+            val body = runCatching { NoteWordCount.visibleText(decodeDocument(note)) }.getOrDefault("")
+            app.superbook.notes.domain.TagNotesSearch.matches(title, body, q)
+        }
+    }
+
     suspend fun searchUnfinishedTodos(query: String): List<UnfinishedTodoItem> = withContext(Dispatchers.IO) {
         app.superbook.notes.domain.UnfinishedTodoSearch.filter(unfinishedTodos(), query)
     }
@@ -1558,6 +1569,44 @@ class NotesRepository(
         )
         db.reminders().upsert(reminder)
         return reminder
+    }
+
+    suspend fun duplicateCountdown(uuid: String): app.superbook.notes.domain.CountdownDuplicateResult {
+        val source = db.countdowns().get(uuid) ?: error("倒数日不存在")
+        val now = System.currentTimeMillis()
+        val newId = UUID.randomUUID().toString()
+        val copiedBg = source.backgroundPath?.let { path ->
+            val src = java.io.File(path)
+            if (!src.isFile) {
+                null
+            } else {
+                val dest = java.io.File(files.countdownBg, "$newId.jpg")
+                src.copyTo(dest, overwrite = true)
+                dest.absolutePath
+            }
+        }
+        val copy = CountdownEntity(
+            uuid = newId,
+            title = app.superbook.notes.domain.CountdownDuplicate.copyTitle(source.title),
+            eventAt = source.eventAt,
+            countDown = source.countDown,
+            repeatYearly = source.repeatYearly,
+            backgroundPath = copiedBg,
+            createdAt = now,
+            updatedAt = now,
+            pinned = source.pinned,
+        )
+        upsertCountdown(copy)
+        val originalHadReminder = countdownReminder(source.uuid)?.enabled == true
+        var reminderCopied = false
+        if (originalHadReminder) {
+            reminderCopied = setCountdownReminder(copy, true) != null
+        }
+        return app.superbook.notes.domain.CountdownDuplicateResult(
+            copy = copy,
+            reminderCopied = reminderCopied,
+            originalHadReminder = originalHadReminder,
+        )
     }
 
     suspend fun deleteCountdown(uuid: String) {

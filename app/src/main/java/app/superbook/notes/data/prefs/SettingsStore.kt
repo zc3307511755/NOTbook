@@ -18,6 +18,7 @@ import app.superbook.notes.domain.RecentOpenMath
 import app.superbook.notes.domain.RecentSearchMath
 import app.superbook.notes.domain.ReminderSnoozeRecord
 import app.superbook.notes.domain.FavoriteSort
+import app.superbook.notes.domain.TagNotesSort
 import app.superbook.notes.domain.TimelineSort
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -74,6 +75,7 @@ data class AppSettings(
     val lastMainTab: String = "",
     val moveCompletedTodosDown: Boolean = false,
     val favoritesSort: String = FavoriteSort.DEFAULT,
+    val tagNotesSort: String = TagNotesSort.DEFAULT,
 )
 
 class SettingsStore(private val context: Context) {
@@ -123,6 +125,7 @@ class SettingsStore(private val context: Context) {
         val lastMainTab = stringPreferencesKey("last_main_tab")
         val moveCompletedTodosDown = booleanPreferencesKey("move_completed_todos_down")
         val favoritesSort = stringPreferencesKey("favorites_sort")
+        val tagNotesSort = stringPreferencesKey("tag_notes_sort")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -170,6 +173,7 @@ class SettingsStore(private val context: Context) {
             lastMainTab = app.superbook.notes.domain.LastMainTab.normalize(p[Keys.lastMainTab]).orEmpty(),
             moveCompletedTodosDown = p[Keys.moveCompletedTodosDown] ?: false,
             favoritesSort = FavoriteSort.normalize(p[Keys.favoritesSort]),
+            tagNotesSort = TagNotesSort.normalize(p[Keys.tagNotesSort]),
         )
     }
 
@@ -337,6 +341,10 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setFavoritesSort(value: String) = context.dataStore.edit {
         it[Keys.favoritesSort] = FavoriteSort.normalize(value)
+    }
+
+    suspend fun setTagNotesSort(value: String) = context.dataStore.edit {
+        it[Keys.tagNotesSort] = TagNotesSort.normalize(value)
     }
 
     suspend fun rememberRecentOpen(uuid: String, openedAt: Long = System.currentTimeMillis()) {
