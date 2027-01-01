@@ -22,4 +22,10 @@ object NotebookOrder {
         val index = ids.indexOf(uuid)
         return index >= 0 && index < ids.lastIndex
     }
+
+    fun groupedIds(pinnedIds: List<String>, unpinnedIds: List<String>): List<String> =
+        pinnedIds + unpinnedIds
+
+    fun groupFor(uuid: String, pinnedIds: List<String>, unpinnedIds: List<String>): List<String> =
+        if (uuid in pinnedIds) pinnedIds else unpinnedIds
 }

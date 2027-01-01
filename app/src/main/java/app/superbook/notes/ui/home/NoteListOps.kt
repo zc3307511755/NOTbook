@@ -10,9 +10,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -22,8 +24,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -32,7 +37,10 @@ import app.superbook.notes.AppContainer
 import app.superbook.notes.data.db.NoteEntity
 import app.superbook.notes.data.db.NotebookEntity
 import app.superbook.notes.domain.BatchArchive
+import app.superbook.notes.domain.BatchFavorite
+import app.superbook.notes.domain.BatchTag
 import app.superbook.notes.domain.NoteMerge
+import app.superbook.notes.domain.TagNames
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -76,6 +84,8 @@ fun SwipeNoteRow(
 fun MultiSelectBar(
     count: Int,
     onPin: () -> Unit,
+    onFavorite: () -> Unit,
+    onTag: () -> Unit,
     onMove: () -> Unit,
     onArchive: () -> Unit,
     onMerge: () -> Unit,
@@ -93,6 +103,8 @@ fun MultiSelectBar(
         Text("已选 $count 条", style = MaterialTheme.typography.titleSmall)
         Row(Modifier.horizontalScroll(rememberScrollState())) {
             TextButton(onClick = onPin, enabled = count > 0) { Text("置顶") }
+            TextButton(onClick = onFavorite, enabled = count > 0) { Text(BatchFavorite.ACTION) }
+            TextButton(onClick = onTag, enabled = count > 0) { Text(BatchTag.ACTION) }
             TextButton(onClick = onMove, enabled = count > 0) { Text("移动") }
             TextButton(onClick = onArchive, enabled = count > 0) { Text(BatchArchive.ACTION) }
             TextButton(onClick = onMerge, enabled = count > 0) { Text(app.superbook.notes.domain.NoteMerge.ACTION) }
@@ -174,6 +186,72 @@ suspend fun trashWithUndo(
     if (result == SnackbarResult.ActionPerformed) {
         ids.forEach { container.restoreNote(it) }
     }
+}
+
+suspend fun favoriteSelected(
+    container: AppContainer,
+    ids: List<String>,
+    snackbar: SnackbarHostState,
+) {
+    val result = container.repo.favoriteMany(ids)
+    snackbar.showSnackbar(
+        message = BatchFavorite.snackbarMessage(result),
+        withDismissAction = true,
+    )
+}
+
+suspend fun tagSelected(
+    container: AppContainer,
+    ids: List<String>,
+    tagName: String,
+    snackbar: SnackbarHostState,
+) {
+    if (!TagNames.isValid(tagName)) {
+        snackbar.showSnackbar("标签名称不能为空，且不超过 24 个字")
+        return
+    }
+    val result = runCatching { container.repo.tagMany(ids, tagName) }
+        .getOrElse {
+            snackbar.showSnackbar(it.message ?: "无法添加标签")
+            return
+        }
+    snackbar.showSnackbar(
+        message = BatchTag.snackbarMessage(result),
+        withDismissAction = true,
+    )
+}
+
+@Composable
+fun BatchTagDialog(
+    existingTags: List<String>,
+    onPick: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var draft by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(BatchTag.DIALOG_TITLE) },
+        text = {
+            Column {
+                Text(if (existingTags.isEmpty()) BatchTag.EMPTY_TAGS else BatchTag.EXISTING)
+                existingTags.forEach { name ->
+                    TextButton(onClick = { onPick(name) }) { Text(name) }
+                }
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    label = { Text(BatchTag.NEW_TAG) },
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onPick(draft) },
+                enabled = draft.isNotBlank(),
+            ) { Text(BatchTag.CONFIRM) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+    )
 }
 
 suspend fun archiveWithUndo(
