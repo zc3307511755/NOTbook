@@ -238,6 +238,18 @@ class BackupService(
             payload.reminders.forEach { remote ->
                 val noteId = remote.noteUuid
                 if (noteId == null) {
+                    if (remote.type == app.superbook.notes.data.repo.ReminderTypes.COUNTDOWN) {
+                        val countdownId = app.superbook.notes.domain.CountdownReminderMath.countdownUuid(remote.uuid)
+                        val countdownPresent = countdownId != null && (
+                            repo.getCountdown(countdownId) != null || payload.countdowns.any { it.uuid == countdownId }
+                        )
+                        if (!countdownPresent) return@forEach
+                        val local = repo.reminderByUuid(remote.uuid)
+                        if (preserveExistingAuxiliary && local != null) return@forEach
+                        if (!preferBackup && local != null && local.updatedAt > remote.updatedAt) return@forEach
+                        repo.upsertReminder(remote.toEntity())
+                        return@forEach
+                    }
                     val daily = repo.dailyReminder()
                     if (preserveExistingAuxiliary && daily != null) return@forEach
                     if (!preferBackup && daily != null && daily.updatedAt > remote.updatedAt) return@forEach

@@ -45,6 +45,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.superbook.notes.domain.ListDensity
+import app.superbook.notes.ui.search.highlightedText
+import app.superbook.notes.ui.theme.LocalListDensity
 import app.superbook.notes.AppContainer
 import app.superbook.notes.data.db.NoteEntity
 import app.superbook.notes.data.db.NotebookEntity
@@ -225,7 +228,7 @@ fun TimelineScreen(
                     val sections = remember(filtered) { groupTimelineNotes(filtered) }
                     LazyColumn(
                         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (ListDensity.isCompact(LocalListDensity.current)) 8.dp else 12.dp),
                     ) {
                         sections.forEach { section ->
                             item(key = "header-${section.label}") {
@@ -321,11 +324,17 @@ fun NoteCard(
     onLongPress: (() -> Unit)? = null,
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
+    highlightQuery: String = "",
 ) {
     val timeFmt = SimpleDateFormat("HH:mm", Locale.CHINA)
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val paper = Papers.background(note.paperId, dark)
     val context = LocalContext.current
+    val compact = ListDensity.isCompact(LocalListDensity.current)
+    val cardPadH = if (compact) 14.dp else 18.dp
+    val cardPadV = if (compact) 10.dp else 16.dp
+    val snippetLines = if (compact) 1 else 2
+    val thumbSize = if (compact) 40.dp else 56.dp
     var thumb by remember(note.uuid, note.backgroundPath, note.updatedAt) { mutableStateOf<File?>(null) }
     LaunchedEffect(note.uuid, note.backgroundPath, note.notebookUuid, note.updatedAt, container) {
         val path = note.backgroundPath
@@ -359,7 +368,7 @@ fun NoteCard(
         onLongClick = onLongPress,
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
+            Modifier.fillMaxWidth().padding(horizontal = cardPadH, vertical = cardPadV),
             verticalAlignment = Alignment.Top,
         ) {
             Column(Modifier.weight(1f)) {
@@ -372,7 +381,7 @@ fun NoteCard(
                         )
                     }
                     Text(
-                        title,
+                        highlightedText(title, highlightQuery),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f),
@@ -405,12 +414,12 @@ fun NoteCard(
                 )
                 if (!snippet.isNullOrBlank()) {
                     Text(
-                        snippet,
+                        highlightedText(snippet, highlightQuery),
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
+                        maxLines = snippetLines,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 8.dp),
+                        modifier = Modifier.padding(top = if (compact) 4.dp else 8.dp),
                     )
                 }
             }
@@ -425,7 +434,7 @@ fun NoteCard(
                     contentDescription = "笔记背景",
                     modifier = Modifier
                         .padding(start = 12.dp)
-                        .size(56.dp)
+                        .size(thumbSize)
                         .clip(RoundedCornerShape(12.dp)),
                     contentScale = ContentScale.Crop,
                 )

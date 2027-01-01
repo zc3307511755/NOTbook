@@ -16,6 +16,7 @@ import app.superbook.notes.MainActivity
 import app.superbook.notes.R
 import app.superbook.notes.SuperbookApp
 import app.superbook.notes.data.repo.ReminderTypes
+import app.superbook.notes.domain.CountdownReminderMath
 import app.superbook.notes.domain.ReminderMath
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -39,11 +40,36 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
                 }
                 val note = reminder.noteUuid?.let { app.container.repo.getNote(it) }
                 if (reminder.noteUuid != null && (note == null || note.deletedAt != null)) return@launch
-                val notified = show(context, app, reminder.noteUuid, reminder.type)
+                val countdownId = if (reminder.type == ReminderTypes.COUNTDOWN) {
+                    CountdownReminderMath.countdownUuid(reminder.uuid)
+                } else {
+                    null
+                }
+                val countdown = countdownId?.let { app.container.repo.getCountdown(it) }
+                if (reminder.type == ReminderTypes.COUNTDOWN && countdown == null) {
+                    app.container.repo.deleteReminder(reminder.uuid)
+                    app.container.scheduler.cancel(reminder.requestCode)
+                    return@launch
+                }
+                val notified = show(context, app, reminder.noteUuid, reminder.type, countdownId)
                 if (!notified && reminder.type != ReminderTypes.DAILY_WRITE && reminder.repeatRule == "NONE") {
                     return@launch
                 }
-                if (reminder.type == ReminderTypes.DAILY_WRITE) {
+                if (reminder.type == ReminderTypes.COUNTDOWN) {
+                    if (countdown?.repeatYearly == true) {
+                        val next = reminder.copy(
+                            eventAt = CountdownReminderMath.nextFireAt(countdown, System.currentTimeMillis() + 1_000L)
+                                ?: reminder.eventAt,
+                            updatedAt = System.currentTimeMillis(),
+                        )
+                        app.container.repo.upsertReminder(next)
+                        app.container.scheduler.schedule(next)
+                    } else {
+                        val done = reminder.copy(enabled = false, updatedAt = System.currentTimeMillis())
+                        app.container.repo.upsertReminder(done)
+                        app.container.scheduler.cancel(done.requestCode)
+                    }
+                } else if (reminder.type == ReminderTypes.DAILY_WRITE) {
                     val settings = app.container.settings.current()
                     val next = reminder.copy(eventAt = ReminderMath.nextDaily(settings.dailyReminderHour, settings.dailyReminderMinute))
                     app.container.repo.upsertReminder(next)
@@ -94,7 +120,13 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
         return true
     }
 
-    private suspend fun show(context: Context, app: SuperbookApp, noteUuid: String?, type: String): Boolean {
+    private suspend fun show(
+        context: Context,
+        app: SuperbookApp,
+        noteUuid: String?,
+        type: String,
+        countdownUuid: String? = null,
+    ): Boolean {
         if (!notificationsAllowed(context)) return false
         ensureChannel(context)
         if (!notificationsAllowed(context)) return false
@@ -105,11 +137,23 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
             if (noteUuid != null) {
                 data = android.net.Uri.parse("superbook://note/$noteUuid")
                 putExtra("note_uuid", noteUuid)
+            } else if (!countdownUuid.isNullOrBlank()) {
+                data = android.net.Uri.parse("superbook://countdown/$countdownUuid")
+                putExtra("countdown_uuid", countdownUuid)
+                putExtra("open_countdown", true)
             }
         }
+        val notifyId: Int
         if (type == ReminderTypes.DAILY_WRITE) {
             title = "该写点什么了"
             text = "花一分钟记下今天。系统优化可能影响提醒送达。"
+            notifyId = "daily".hashCode()
+        } else if (type == ReminderTypes.COUNTDOWN) {
+            val appLockOn = app.container.settings.lockEnabled()
+            val countdown = countdownUuid?.let { app.container.repo.getCountdown(it) }
+            title = CountdownReminderMath.notificationTitle(countdown?.title.orEmpty(), appLockOn)
+            text = CountdownReminderMath.notificationText(appLockOn)
+            notifyId = CountdownReminderMath.requestCode(countdownUuid ?: "countdown")
         } else {
             val note = noteUuid?.let { app.container.repo.getNote(it) }
             val appLocked = app.container.settings.lockEnabled() && !app.container.session.appUnlocked
@@ -121,10 +165,11 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
                 app.container.repo.displayTitle(note).take(16)
             }
             text = "点击打开这条笔记"
+            notifyId = (noteUuid ?: "daily").hashCode()
         }
         val pi = PendingIntent.getActivity(
             context,
-            (noteUuid ?: "daily").hashCode(),
+            notifyId,
             open,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
@@ -137,7 +182,7 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .build()
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.notify((noteUuid ?: "daily").hashCode(), notification)
+        nm.notify(notifyId, notification)
         return true
     }
 

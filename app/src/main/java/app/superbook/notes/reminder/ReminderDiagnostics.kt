@@ -42,6 +42,11 @@ object ReminderDiagnostics {
         val next = enabled.mapNotNull { reminder ->
             val note = reminder.noteUuid?.let { repo.getNote(it) }
             if (reminder.noteUuid != null && (note == null || note.deletedAt != null)) return@mapNotNull null
+            if (reminder.type == ReminderTypes.COUNTDOWN) {
+                val countdownId = app.superbook.notes.domain.CountdownReminderMath.countdownUuid(reminder.uuid)
+                if (countdownId == null || repo.getCountdown(countdownId) == null) return@mapNotNull null
+                return@mapNotNull reminder.eventAt.takeIf { it > now }
+            }
             when (reminder.type) {
                 ReminderTypes.DAILY_WRITE -> reminder.eventAt.takeIf { it > now } ?: reminder.eventAt
                 ReminderTypes.TEST -> reminder.eventAt.takeIf { it > now }

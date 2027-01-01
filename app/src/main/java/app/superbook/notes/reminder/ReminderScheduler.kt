@@ -11,6 +11,7 @@ import app.superbook.notes.data.db.ReminderEntity
 import app.superbook.notes.data.prefs.SettingsStore
 import app.superbook.notes.data.repo.NotesRepository
 import app.superbook.notes.data.repo.ReminderTypes
+import app.superbook.notes.domain.CountdownReminderMath
 import app.superbook.notes.domain.ReminderMath
 
 class ReminderScheduler(
@@ -26,7 +27,9 @@ class ReminderScheduler(
         repo.allReminders().forEach { reminder ->
             val note = reminder.noteUuid?.let { repo.getNote(it) }
             val trashed = reminder.noteUuid != null && (note == null || note.deletedAt != null)
-            if (reminder.enabled && !trashed) {
+            val countdownMissing = reminder.type == ReminderTypes.COUNTDOWN &&
+                CountdownReminderMath.countdownUuid(reminder.uuid)?.let { repo.getCountdown(it) } == null
+            if (reminder.enabled && !trashed && !countdownMissing) {
                 val ok = schedule(reminder)
                 if (ok) scheduled++ else failed++
             } else {
@@ -88,6 +91,31 @@ class ReminderScheduler(
         var scheduled = reminder
         val triggerAt = when (reminder.type) {
             ReminderTypes.DAILY_WRITE, ReminderTypes.TEST -> reminder.eventAt
+            ReminderTypes.COUNTDOWN -> {
+                val countdownId = CountdownReminderMath.countdownUuid(reminder.uuid)
+                val countdown = countdownId?.let { repo.getCountdown(it) }
+                if (countdown == null) {
+                    if (persist) repo.upsertReminder(reminder.copy(enabled = false, updatedAt = now))
+                    cancel(reminder.requestCode)
+                    return false
+                }
+                val next = CountdownReminderMath.nextFireAt(countdown, now)
+                if (next == null) {
+                    if (persist) repo.upsertReminder(reminder.copy(enabled = false, updatedAt = now))
+                    cancel(reminder.requestCode)
+                    settings?.recordScheduleResult("有一条倒数日提醒已过期，没有重新安排")
+                    return false
+                }
+                if (next != reminder.eventAt) {
+                    scheduled = reminder.copy(
+                        eventAt = next,
+                        repeatRule = CountdownReminderMath.repeatRule(countdown.repeatYearly),
+                        updatedAt = now,
+                    )
+                    if (persist) repo.upsertReminder(scheduled)
+                }
+                next
+            }
             else -> {
                 val nextEvent = ReminderMath.nextEventToFire(
                     reminder.eventAt,

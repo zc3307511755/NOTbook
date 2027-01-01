@@ -32,7 +32,9 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.superbook.notes.AppContainer
 import app.superbook.notes.data.prefs.AppSettings
+import app.superbook.notes.domain.LocalBackupNotice
 import app.superbook.notes.domain.model.NoteDocument
+import app.superbook.notes.ui.theme.LocalListDensity
 import app.superbook.notes.ui.account.AccountScreen
 import app.superbook.notes.ui.backup.BackupScreen
 import app.superbook.notes.ui.calendar.CalendarScreen
@@ -43,6 +45,7 @@ import app.superbook.notes.ui.home.NotebookNotesScreen
 import app.superbook.notes.ui.home.NotebooksScreen
 import app.superbook.notes.ui.home.TimelineScreen
 import app.superbook.notes.ui.components.AppWallpaperLayer
+import app.superbook.notes.ui.components.LocalBackupNoticeBanner
 import app.superbook.notes.ui.components.HomeActionRow
 import app.superbook.notes.ui.components.HomeBottomBar
 import app.superbook.notes.ui.components.LargeScreenTitle
@@ -128,7 +131,10 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
         }
     }
 
-    CompositionLocalProvider(LocalAppWallpaper provides wallpaper) {
+    CompositionLocalProvider(
+        LocalAppWallpaper provides wallpaper,
+        LocalListDensity provides settings.listDensity,
+    ) {
     Box(Modifier.fillMaxSize()) {
     AppWallpaperLayer(wallpaper)
     if (gateReady) {
@@ -140,6 +146,7 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
             HomeScaffold(
                 settings = settings,
                 requestedTab = requestedTab,
+                onDismissBackupNotice = { scope.launch { container.settings.dismissLocalBackupNotice() } },
                 onSearch = { nav.navigate("search") },
                 onSettings = { nav.navigate("settings") },
                 onCalendar = { nav.navigate("calendar") },
@@ -300,6 +307,7 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
 private fun HomeScaffold(
     settings: AppSettings,
     requestedTab: String?,
+    onDismissBackupNotice: () -> Unit,
     onSearch: () -> Unit,
     onSettings: () -> Unit,
     onCalendar: () -> Unit,
@@ -350,6 +358,9 @@ private fun HomeScaffold(
             favoritesIcon = { IconNotebook(tint = MaterialTheme.colorScheme.onBackground) },
         )
         LargeScreenTitle(title)
+        if (LocalBackupNotice.shouldShow(settings.localBackupNoticeDismissed)) {
+            LocalBackupNoticeBanner(onDismiss = onDismissBackupNotice)
+        }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (tab) {
                 "notebooks" -> notebooks(notebookCreate)
