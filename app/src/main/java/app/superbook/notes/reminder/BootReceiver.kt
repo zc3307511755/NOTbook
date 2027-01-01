@@ -6,6 +6,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.UserManager
 import app.superbook.notes.SuperbookApp
+import app.superbook.notes.backup.AutoBackupScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -22,6 +23,7 @@ class BootReceiver : BroadcastReceiver() {
             try {
                 app.container.purgeExpiredTrash()
                 app.container.scheduler.rescheduleAll()
+                AutoBackupScheduler.rearm(context)
                 app.container.refreshWidgets()
             } finally {
                 pending.finish()

@@ -42,6 +42,7 @@ fun SearchScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String, S
     var searched by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
     var snippets by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var todoProgress by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var reminders by remember { mutableStateOf(emptySet<String>()) }
     var filters by remember { mutableStateOf(SearchFilters()) }
     var tags by remember { mutableStateOf<List<TagEntity>>(emptyList()) }
@@ -53,6 +54,7 @@ fun SearchScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String, S
         if (query.isBlank() && !filters.isActive()) {
             results = emptyList()
             snippets = emptyMap()
+            todoProgress = emptyMap()
             searching = false
             return@LaunchedEffect
         }
@@ -63,6 +65,9 @@ fun SearchScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String, S
             val body = runCatching { container.repo.decodeDocument(note).plainText() }.getOrDefault("")
             note.uuid to body.replace('\n', ' ').trim().take(80)
         }
+        todoProgress = results.mapNotNull { note ->
+            app.superbook.notes.ui.home.noteTodoProgress(container, note)?.let { note.uuid to it }
+        }.toMap()
         reminders = container.repo.enabledReminders().mapNotNull { it.noteUuid }.toSet()
         searching = false
         searched = true
@@ -144,6 +149,7 @@ fun SearchScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String, S
                             snippet = snippets[note.uuid],
                             container = container,
                             hasReminder = note.uuid in reminders,
+                            todoProgress = todoProgress[note.uuid],
                         )
                     }
                 }

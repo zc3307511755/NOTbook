@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -164,9 +165,16 @@ fun NotebookNotesScreen(
 ) {
     val notes by container.repo.notesInNotebook(notebookId).collectAsState(initial = emptyList())
     var previews by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var todoProgress by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var reminders by remember { mutableStateOf(emptySet<String>()) }
+    var selecting by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf(setOf<String>()) }
+    var pendingDelete by remember { mutableStateOf<List<String>?>(null) }
+    var moving by remember { mutableStateOf(false) }
+    val snackbar = rememberNoteSnackbar()
     androidx.compose.runtime.LaunchedEffect(notes) {
         previews = notes.associate { note -> note.uuid to notePreview(container, note) }
+        todoProgress = notes.mapNotNull { note -> noteTodoProgress(container, note)?.let { note.uuid to it } }.toMap()
         reminders = container.repo.enabledReminders().mapNotNull { it.noteUuid }.toSet()
     }
     val notebooks by container.repo.notebooks().collectAsState(initial = emptyList())
@@ -237,29 +245,101 @@ fun NotebookNotesScreen(
         floating = { BlackPlusButton(onClick = onNew, contentDescription = "新建笔记") },
     ) { padding ->
         val visible = notes.filter { it.deletedAt == null }
-        if (visible.isEmpty()) {
-            EmptyStateMotion(
-                "这个笔记本还没有笔记",
-                "点右下角开始写。",
-                Modifier.padding(padding),
-            )
-        } else {
-            LazyColumn(Modifier.padding(padding), contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(visible, key = { it.uuid }) { note ->
-                    NoteCard(
-                        note = note,
-                        notebookName = notebook?.name,
-                        title = container.repo.displayTitle(note),
-                        onOpen = onOpen,
-                        snippet = previews[note.uuid],
-                        container = container,
-                        hasReminder = note.uuid in reminders,
-                        sharedTransitionScope = sharedTransitionScope,
-                        animatedVisibilityScope = animatedVisibilityScope,
+        Box(Modifier.padding(padding).fillMaxSize()) {
+            Column(Modifier.fillMaxSize()) {
+                if (selecting) {
+                    MultiSelectBar(
+                        count = selected.size,
+                        onPin = {
+                            scope.launch {
+                                val chosen = visible.filter { it.uuid in selected }
+                                val pin = chosen.any { it.pinnedAt == null }
+                                chosen.forEach { container.repo.pin(it.uuid, pin) }
+                                selecting = false
+                                selected = emptySet()
+                            }
+                        },
+                        onMove = { moving = true },
+                        onDelete = { pendingDelete = selected.toList() },
+                        onCancel = {
+                            selecting = false
+                            selected = emptySet()
+                        },
                     )
                 }
+                if (visible.isEmpty()) {
+                    EmptyStateMotion(
+                        "这个笔记本还没有笔记",
+                        "点右下角开始写。",
+                        Modifier.fillMaxSize(),
+                    )
+                } else {
+                    LazyColumn(contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(visible, key = { it.uuid }) { note ->
+                            SwipeNoteRow(
+                                note = note,
+                                selecting = selecting,
+                                onSwipeDelete = { pendingDelete = listOf(note.uuid) },
+                            ) {
+                                NoteCard(
+                                    note = note,
+                                    notebookName = notebook?.name,
+                                    title = container.repo.displayTitle(note),
+                                    onOpen = { id ->
+                                        if (selecting) {
+                                            selected = if (id in selected) selected - id else selected + id
+                                        } else {
+                                            onOpen(id)
+                                        }
+                                    },
+                                    snippet = previews[note.uuid],
+                                    container = container,
+                                    hasReminder = note.uuid in reminders,
+                                    todoProgress = todoProgress[note.uuid],
+                                    selected = note.uuid in selected,
+                                    selecting = selecting,
+                                    onLongPress = {
+                                        selecting = true
+                                        selected = selected + note.uuid
+                                    },
+                                    sharedTransitionScope = sharedTransitionScope,
+                                    animatedVisibilityScope = animatedVisibilityScope,
+                                )
+                            }
+                        }
+                    }
+                }
             }
+            NoteSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
         }
+    }
+    val deleting = pendingDelete
+    if (deleting != null) {
+        TrashConfirmDialog(
+            count = deleting.size,
+            onConfirm = {
+                pendingDelete = null
+                selecting = false
+                selected = emptySet()
+                scope.launch { trashWithUndo(container, deleting, snackbar) }
+            },
+            onDismiss = { pendingDelete = null },
+        )
+    }
+    if (moving) {
+        MoveNotebookDialog(
+            notebooks = notebooks,
+            container = container,
+            onPick = { target ->
+                moving = false
+                scope.launch {
+                    selected.forEach { container.repo.moveToNotebook(it, target) }
+                    selecting = false
+                    selected = emptySet()
+                }
+            },
+            onDismiss = { moving = false },
+        )
     }
 
     if (encryptDialog) {

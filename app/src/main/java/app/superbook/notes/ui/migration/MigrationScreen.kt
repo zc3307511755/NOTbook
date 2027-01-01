@@ -84,6 +84,7 @@ fun MigrationScreen(container: AppContainer, onBack: () -> Unit) {
         val s = MigrationServer(
             onPayload = { bytes ->
                 MigrationWork.start(context)
+                app.superbook.notes.domain.ExclusiveDataOps.beginRestoreOrMigrate()
                 try {
                     val overwrite = overwriteNow.value
                     val result = container.backup.restore(
@@ -100,6 +101,7 @@ fun MigrationScreen(container: AppContainer, onBack: () -> Unit) {
                     val extra = result.summarySuffix()
                     postStatus(if (extra.isNotBlank()) "迁移完成$extra" else "迁移完成")
                 } finally {
+                    app.superbook.notes.domain.ExclusiveDataOps.endRestoreOrMigrate()
                     MigrationWork.stop(context)
                 }
             },
@@ -180,6 +182,7 @@ fun MigrationScreen(container: AppContainer, onBack: () -> Unit) {
                 onClick = {
                     scope.launch {
                         MigrationWork.start(context)
+                        app.superbook.notes.domain.ExclusiveDataOps.beginRestoreOrMigrate()
                         runCatching {
                             val offer = parseOffer(manual.ifBlank { offerText }, json)
                             val blob = withContext(Dispatchers.IO) {
@@ -189,6 +192,7 @@ fun MigrationScreen(container: AppContainer, onBack: () -> Unit) {
                                 MigrationClient().send(offer, blob, password.toCharArray()) { postStatus(it) }
                             }
                         }.onFailure { status = it.message ?: "发送失败" }
+                        app.superbook.notes.domain.ExclusiveDataOps.endRestoreOrMigrate()
                         MigrationWork.stop(context)
                     }
                 },

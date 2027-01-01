@@ -36,6 +36,10 @@ data class AppSettings(
     val lastSuccessfulBackupAt: Long = 0L,
     val lastScheduleResult: String = "",
     val lastScheduleAt: Long = 0L,
+    val autoBackupFrequency: String = "off",
+    val autoBackupFolderUri: String? = null,
+    val autoBackupLastAt: Long = 0L,
+    val autoBackupExplained: Boolean = false,
 )
 
 class SettingsStore(private val context: Context) {
@@ -63,6 +67,10 @@ class SettingsStore(private val context: Context) {
         val lastBackupAt = longPreferencesKey("last_successful_backup_at")
         val lastScheduleResult = stringPreferencesKey("last_schedule_result")
         val lastScheduleAt = longPreferencesKey("last_schedule_at")
+        val autoBackupFrequency = stringPreferencesKey("auto_backup_frequency")
+        val autoBackupFolder = stringPreferencesKey("auto_backup_folder")
+        val autoBackupLastAt = longPreferencesKey("auto_backup_last_at")
+        val autoBackupExplained = booleanPreferencesKey("auto_backup_explained")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -88,6 +96,10 @@ class SettingsStore(private val context: Context) {
             lastSuccessfulBackupAt = p[Keys.lastBackupAt] ?: 0L,
             lastScheduleResult = p[Keys.lastScheduleResult] ?: "",
             lastScheduleAt = p[Keys.lastScheduleAt] ?: 0L,
+            autoBackupFrequency = p[Keys.autoBackupFrequency] ?: "off",
+            autoBackupFolderUri = p[Keys.autoBackupFolder],
+            autoBackupLastAt = p[Keys.autoBackupLastAt] ?: 0L,
+            autoBackupExplained = p[Keys.autoBackupExplained] ?: false,
         )
     }
 
@@ -154,6 +166,23 @@ class SettingsStore(private val context: Context) {
 
     suspend fun recordSuccessfulBackup(at: Long = System.currentTimeMillis()) = context.dataStore.edit {
         it[Keys.lastBackupAt] = at
+    }
+
+    suspend fun setAutoBackupFrequency(value: String) = context.dataStore.edit {
+        it[Keys.autoBackupFrequency] = value
+    }
+
+    suspend fun setAutoBackupFolderUri(uri: String?) = context.dataStore.edit {
+        if (uri.isNullOrBlank()) it.remove(Keys.autoBackupFolder) else it[Keys.autoBackupFolder] = uri
+    }
+
+    suspend fun recordAutoBackupSuccess(at: Long = System.currentTimeMillis()) = context.dataStore.edit {
+        it[Keys.autoBackupLastAt] = at
+        it[Keys.lastBackupAt] = at
+    }
+
+    suspend fun setAutoBackupExplained() = context.dataStore.edit {
+        it[Keys.autoBackupExplained] = true
     }
 
     suspend fun recordScheduleResult(result: String, at: Long = System.currentTimeMillis()) = context.dataStore.edit {

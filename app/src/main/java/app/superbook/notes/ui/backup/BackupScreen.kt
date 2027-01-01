@@ -31,10 +31,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import android.content.Intent
+import androidx.compose.runtime.collectAsState
 import app.superbook.notes.AppContainer
+import app.superbook.notes.backup.AutoBackupRunner
+import app.superbook.notes.backup.AutoBackupScheduler
+import app.superbook.notes.backup.AutoBackupSecretStore
 import app.superbook.notes.backup.BackupPreview
 import app.superbook.notes.backup.BackupWork
 import app.superbook.notes.backup.ConflictChoice
+import app.superbook.notes.data.prefs.AppSettings
+import app.superbook.notes.domain.AutoBackupFrequency
+import app.superbook.notes.domain.AutoBackupSchedule
+import app.superbook.notes.domain.ExclusiveDataOps
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -71,8 +80,11 @@ fun BackupScreen(container: AppContainer, onBack: () -> Unit) {
             runCatching {
                 withContext(Dispatchers.IO) {
                     container.backup.createBackup(password.toCharArray(), tmp)
+                    val blob = tmp.readBytes()
+                    val checked = container.backup.verify(password.toCharArray(), blob)
+                    require(checked.ok) { checked.message.ifBlank { "备份校验失败，没有记为成功" } }
                     context.contentResolver.openOutputStream(uri)?.use { out ->
-                        tmp.inputStream().use { it.copyTo(out) }
+                        blob.inputStream().use { it.copyTo(out) }
                     } ?: error("无法写入所选位置")
                 }
                 container.settings.recordSuccessfulBackup()
@@ -188,6 +200,7 @@ fun BackupScreen(container: AppContainer, onBack: () -> Unit) {
                 ) { Text("按每条笔记的选择恢复") }
             }
             Text(status, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            AutoBackupSection(container)
         }
     }
     val choice = confirmRestore
@@ -209,6 +222,7 @@ fun BackupScreen(container: AppContainer, onBack: () -> Unit) {
                         val done = "恢复完成：保留本地 $keep 条，覆盖 $overwrite 条，副本 $copy 条"
                         val passwords = notebookPasswords.mapValues { it.value.toCharArray() }
                         BackupWork.start(context)
+                        ExclusiveDataOps.beginRestoreOrMigrate()
                         runCatching {
                             val result = withContext(Dispatchers.IO) {
                                 container.backup.restore(
@@ -224,11 +238,163 @@ fun BackupScreen(container: AppContainer, onBack: () -> Unit) {
                             if (signature.exists()) container.settings.setSignaturePath(signature.absolutePath)
                             status = done + result.summarySuffix()
                         }.onFailure { status = it.message ?: "恢复失败" }
+                        ExclusiveDataOps.endRestoreOrMigrate()
                         BackupWork.stop(context)
                     }
                 }) { Text("开始恢复") }
             },
             dismissButton = { TextButton(onClick = { confirmRestore = null }) { Text("取消") } },
+        )
+    }
+}
+
+@Composable
+private fun AutoBackupSection(container: AppContainer) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val settings by container.settings.settings.collectAsState(initial = AppSettings())
+    val secrets = remember { AutoBackupSecretStore(context) }
+    var passphrase by remember { mutableStateOf("") }
+    var confirmPass by remember { mutableStateOf("") }
+    var explain by remember { mutableStateOf(false) }
+    var pendingFrequency by remember { mutableStateOf(AutoBackupFrequency.OFF) }
+    var autoStatus by remember { mutableStateOf("") }
+    val frequency = AutoBackupFrequency.fromStored(settings.autoBackupFrequency)
+    val shownOn = AutoBackupSchedule.canShowAsOn(
+        settings.autoBackupFolderUri,
+        secrets.hasWrappedSecret(),
+        frequency,
+    )
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        runCatching { context.contentResolver.takePersistableUriPermission(uri, flags) }
+        scope.launch {
+            container.settings.setAutoBackupFolderUri(uri.toString())
+            AutoBackupScheduler.rearm(context)
+            autoStatus = "已选择自动备份文件夹"
+        }
+    }
+    Text("自动加密备份", style = MaterialTheme.typography.titleMedium)
+    Text(
+        "默认关闭。开启前需要选择文件夹并设置恢复口令。自动备份使用与手动备份相同的加密 .sbk 格式，另一台设备可用同一恢复口令还原。口令只以系统密钥库封装后的密文保存在本机，不会写入明文偏好、日志或数据库。",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Text(
+        if (shownOn) "自动备份已开启：${frequency.label}" else "自动备份未开启",
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Text(
+        if (settings.autoBackupFolderUri.isNullOrBlank()) "还没有选择文件夹" else "已选择备份文件夹",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Button(onClick = { folderPicker.launch(null) }, modifier = Modifier.fillMaxWidth()) {
+        Text("选择自动备份文件夹")
+    }
+    OutlinedTextField(
+        value = passphrase,
+        onValueChange = { passphrase = it },
+        modifier = Modifier.fillMaxWidth(),
+        label = { Text("恢复口令") },
+        visualTransformation = PasswordVisualTransformation(),
+    )
+    OutlinedTextField(
+        value = confirmPass,
+        onValueChange = { confirmPass = it },
+        modifier = Modifier.fillMaxWidth(),
+        label = { Text("再次输入恢复口令") },
+        visualTransformation = PasswordVisualTransformation(),
+    )
+    Button(
+        onClick = {
+            if (passphrase.length < 4) {
+                autoStatus = "恢复口令至少 4 位"
+                return@Button
+            }
+            if (passphrase != confirmPass) {
+                autoStatus = "两次输入的恢复口令不一致"
+                return@Button
+            }
+            val chars = passphrase.toCharArray()
+            val ok = secrets.wrapAndStore(chars)
+            chars.fill('\u0000')
+            passphrase = ""
+            confirmPass = ""
+            autoStatus = if (ok) "恢复口令已用系统密钥库封装保存" else "无法使用系统密钥库，自动备份未开启"
+            AutoBackupScheduler.rearm(context)
+        },
+        enabled = passphrase.length >= 4,
+        modifier = Modifier.fillMaxWidth(),
+    ) { Text("保存恢复口令") }
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        AutoBackupFrequency.entries.forEach { item ->
+            FilterChip(
+                selected = frequency == item,
+                onClick = {
+                    if (item == AutoBackupFrequency.OFF) {
+                        scope.launch {
+                            container.settings.setAutoBackupFrequency(AutoBackupFrequency.OFF.stored)
+                            AutoBackupScheduler.rearm(context)
+                            autoStatus = "自动备份已关闭"
+                        }
+                    } else if (!settings.autoBackupExplained) {
+                        pendingFrequency = item
+                        explain = true
+                    } else {
+                        scope.launch {
+                            if (settings.autoBackupFolderUri.isNullOrBlank() || !secrets.hasWrappedSecret()) {
+                                autoStatus = "请先选择文件夹并保存恢复口令"
+                                return@launch
+                            }
+                            container.settings.setAutoBackupFrequency(item.stored)
+                            AutoBackupScheduler.rearm(context)
+                            autoStatus = "自动备份已设为${item.label}"
+                        }
+                    }
+                },
+                label = { Text(item.label) },
+            )
+        }
+    }
+    Button(
+        onClick = {
+            scope.launch {
+                autoStatus = "正在自动备份…"
+                val result = withContext(Dispatchers.IO) { AutoBackupRunner.run(context, force = true) }
+                autoStatus = result.message
+            }
+        },
+        enabled = !settings.autoBackupFolderUri.isNullOrBlank() && secrets.hasWrappedSecret(),
+        modifier = Modifier.fillMaxWidth(),
+    ) { Text("立即备份一次") }
+    if (autoStatus.isNotBlank()) {
+        Text(autoStatus, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    if (explain) {
+        AlertDialog(
+            onDismissRequest = { explain = false },
+            title = { Text("开启自动备份") },
+            text = {
+                Text("备份会保存到你选择的文件夹，并使用恢复口令加密。请记住恢复口令：如果丢失，这份备份将无法还原。Superbook 不会把口令存成明文。")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    explain = false
+                    scope.launch {
+                        container.settings.setAutoBackupExplained()
+                        if (settings.autoBackupFolderUri.isNullOrBlank() || !secrets.hasWrappedSecret()) {
+                            autoStatus = "请先选择文件夹并保存恢复口令"
+                            return@launch
+                        }
+                        container.settings.setAutoBackupFrequency(pendingFrequency.stored)
+                        AutoBackupScheduler.rearm(context)
+                        autoStatus = "自动备份已设为${pendingFrequency.label}"
+                    }
+                }) { Text("我已了解并开启") }
+            },
+            dismissButton = { TextButton(onClick = { explain = false }) { Text("取消") } },
         )
     }
 }

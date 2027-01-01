@@ -3,7 +3,9 @@ package app.superbook.notes.ui.home
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,10 +15,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -39,6 +43,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.superbook.notes.AppContainer
 import app.superbook.notes.data.db.NoteEntity
+import app.superbook.notes.data.db.NotebookEntity
+import app.superbook.notes.domain.TimelineChip
+import app.superbook.notes.domain.TimelineFilterMath
+import app.superbook.notes.domain.TimelineFilterNote
 import app.superbook.notes.ui.components.EmptyStateMotion
 import app.superbook.notes.ui.components.PaperCard
 import app.superbook.notes.ui.components.SkeletonNoteList
@@ -97,21 +105,33 @@ fun TimelineScreen(
 ) {
     var notes by remember { mutableStateOf<List<NoteEntity>?>(null) }
     var notebooks by remember { mutableStateOf(emptyMap<String, String>()) }
+    var notebookList by remember { mutableStateOf<List<NotebookEntity>>(emptyList()) }
     var previews by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var todoProgress by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var reminders by remember { mutableStateOf(emptySet<String>()) }
     var refreshing by remember { mutableStateOf(false) }
+    var chip by remember { mutableStateOf(TimelineChip.ALL) }
+    var selecting by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf(setOf<String>()) }
+    var pendingDelete by remember { mutableStateOf<List<String>?>(null) }
+    var moving by remember { mutableStateOf(false) }
+    val snackbar = rememberNoteSnackbar()
     val scope = rememberCoroutineScope()
 
     suspend fun reload() {
         val loaded = container.repo.observeTimeline().first()
         notes = loaded
-        notebooks = container.repo.notebooks().first().associate { it.uuid to it.name }
+        val books = container.repo.notebooks().first()
+        notebookList = books
+        notebooks = books.associate { it.uuid to it.name }
         previews = loaded.associate { note -> note.uuid to notePreview(container, note) }
+        todoProgress = loaded.mapNotNull { note -> noteTodoProgress(container, note)?.let { note.uuid to it } }.toMap()
         reminders = container.repo.enabledReminders().mapNotNull { it.noteUuid }.toSet()
     }
 
     LaunchedEffect(Unit) {
         container.repo.notebooks().collect { list ->
+            notebookList = list
             notebooks = list.associate { it.uuid to it.name }
         }
     }
@@ -119,58 +139,150 @@ fun TimelineScreen(
         container.repo.observeTimeline().collect { loaded ->
             notes = loaded
             previews = loaded.associate { note -> note.uuid to notePreview(container, note) }
+            todoProgress = loaded.mapNotNull { note -> noteTodoProgress(container, note)?.let { note.uuid to it } }.toMap()
             reminders = container.repo.enabledReminders().mapNotNull { it.noteUuid }.toSet()
         }
     }
 
     val current = notes
-    when {
-        current == null -> SkeletonNoteList(Modifier.fillMaxSize())
-        current.isEmpty() -> EmptyStateMotion("还没有笔记", "点右下角按钮开始记录。", Modifier.fillMaxSize())
-        else -> PullToRefreshBox(
-            isRefreshing = refreshing,
-            onRefresh = {
-                scope.launch {
-                    refreshing = true
-                    try {
-                        reload()
-                    } finally {
-                        refreshing = false
-                    }
-                }
-            },
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            val sections = remember(current) { groupTimelineNotes(current) }
-            LazyColumn(
-                contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+    val filtered = current?.filter { note ->
+        TimelineFilterMath.matches(
+            TimelineFilterNote(note.uuid, note.notebookUuid, notebooks[note.notebookUuid], visible = true),
+            chip,
+        )
+    }
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                sections.forEach { section ->
-                    item(key = "header-${section.label}") {
-                        Text(
-                            section.label,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp),
-                            modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 2.dp),
-                        )
-                    }
-                    items(section.notes, key = { it.uuid }) { note ->
-                        NoteCard(
-                            note = note,
-                            notebookName = notebooks[note.notebookUuid],
-                            title = container.repo.displayTitle(note),
-                            onOpen = onOpen,
-                            snippet = previews[note.uuid],
-                            container = container,
-                            hasReminder = note.uuid in reminders,
-                            sharedTransitionScope = sharedTransitionScope,
-                            animatedVisibilityScope = animatedVisibilityScope,
-                        )
+                TimelineChip.entries.forEach { item ->
+                    FilterChip(
+                        selected = chip == item,
+                        onClick = { chip = item },
+                        label = { Text(item.label) },
+                    )
+                }
+            }
+            if (selecting) {
+                MultiSelectBar(
+                    count = selected.size,
+                    onPin = {
+                        scope.launch {
+                            val chosen = filtered.orEmpty().filter { it.uuid in selected }
+                            val pin = chosen.any { it.pinnedAt == null }
+                            chosen.forEach { container.repo.pin(it.uuid, pin) }
+                            selecting = false
+                            selected = emptySet()
+                        }
+                    },
+                    onMove = { moving = true },
+                    onDelete = { pendingDelete = selected.toList() },
+                    onCancel = {
+                        selecting = false
+                        selected = emptySet()
+                    },
+                )
+            }
+            when {
+                current == null -> SkeletonNoteList(Modifier.fillMaxSize())
+                current.isEmpty() -> EmptyStateMotion("还没有笔记", "点右下角按钮开始记录。", Modifier.fillMaxSize())
+                filtered.isNullOrEmpty() -> EmptyStateMotion("没有符合筛选的笔记", "换一个分类再试试。锁定的笔记本不会出现在这里。", Modifier.fillMaxSize())
+                else -> PullToRefreshBox(
+                    isRefreshing = refreshing,
+                    onRefresh = {
+                        scope.launch {
+                            refreshing = true
+                            try {
+                                reload()
+                            } finally {
+                                refreshing = false
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    val sections = remember(filtered) { groupTimelineNotes(filtered) }
+                    LazyColumn(
+                        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        sections.forEach { section ->
+                            item(key = "header-${section.label}") {
+                                Text(
+                                    section.label,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp),
+                                    modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 2.dp),
+                                )
+                            }
+                            items(section.notes, key = { it.uuid }) { note ->
+                                SwipeNoteRow(
+                                    note = note,
+                                    selecting = selecting,
+                                    onSwipeDelete = { pendingDelete = listOf(note.uuid) },
+                                ) {
+                                    NoteCard(
+                                        note = note,
+                                        notebookName = notebooks[note.notebookUuid],
+                                        title = container.repo.displayTitle(note),
+                                        onOpen = { id ->
+                                            if (selecting) {
+                                                selected = if (id in selected) selected - id else selected + id
+                                            } else {
+                                                onOpen(id)
+                                            }
+                                        },
+                                        snippet = previews[note.uuid],
+                                        container = container,
+                                        hasReminder = note.uuid in reminders,
+                                        todoProgress = todoProgress[note.uuid],
+                                        selected = note.uuid in selected,
+                                        selecting = selecting,
+                                        onLongPress = {
+                                            selecting = true
+                                            selected = selected + note.uuid
+                                        },
+                                        sharedTransitionScope = sharedTransitionScope,
+                                        animatedVisibilityScope = animatedVisibilityScope,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
+        NoteSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
+    }
+    val deleting = pendingDelete
+    if (deleting != null) {
+        TrashConfirmDialog(
+            count = deleting.size,
+            onConfirm = {
+                pendingDelete = null
+                selecting = false
+                selected = emptySet()
+                scope.launch { trashWithUndo(container, deleting, snackbar) }
+            },
+            onDismiss = { pendingDelete = null },
+        )
+    }
+    if (moving) {
+        MoveNotebookDialog(
+            notebooks = notebookList,
+            container = container,
+            onPick = { notebookId ->
+                moving = false
+                scope.launch {
+                    selected.forEach { container.repo.moveToNotebook(it, notebookId) }
+                    selecting = false
+                    selected = emptySet()
+                }
+            },
+            onDismiss = { moving = false },
+        )
     }
 }
 
@@ -184,6 +296,10 @@ fun NoteCard(
     snippet: String? = null,
     container: AppContainer? = null,
     hasReminder: Boolean = false,
+    todoProgress: String? = null,
+    selected: Boolean = false,
+    selecting: Boolean = false,
+    onLongPress: (() -> Unit)? = null,
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
 ) {
@@ -219,8 +335,9 @@ fun NoteCard(
     val cardColor = if (dark) paper else paper
     PaperCard(
         modifier = Modifier.fillMaxWidth().then(shared),
-        color = cardColor,
+        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else cardColor,
         onClick = { onOpen(note.uuid) },
+        onLongClick = onLongPress,
     ) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
@@ -228,6 +345,13 @@ fun NoteCard(
         ) {
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (selecting) {
+                        Text(
+                            if (selected) "☑" else "☐",
+                            modifier = Modifier.padding(end = 8.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                     Text(
                         title,
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
@@ -254,6 +378,7 @@ fun NoteCard(
                         notebookName,
                         if (note.attachmentCount > 0) "${note.attachmentCount} 个附件" else null,
                         if (hasReminder) "有提醒" else null,
+                        todoProgress,
                     ).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -294,4 +419,15 @@ internal suspend fun notePreview(container: AppContainer, note: NoteEntity): Str
     val text = runCatching { container.repo.decodeDocument(note).plainText() }.getOrDefault("")
     val rest = text.lineSequence().drop(1).joinToString(" ").trim()
     return rest.ifBlank { text.lineSequence().firstOrNull().orEmpty() }.take(60)
+}
+
+internal suspend fun noteTodoProgress(container: AppContainer, note: NoteEntity): String? {
+    val unlocked = !note.encrypted || (note.notebookUuid != null && container.session.isNotebookUnlocked(note.notebookUuid))
+    val document = if (!unlocked) null else runCatching { container.repo.decodeDocument(note) }.getOrNull()
+    return app.superbook.notes.domain.TodoProgress.visibleCounts(
+        document = document,
+        encrypted = note.encrypted,
+        unlocked = unlocked,
+        cardHidden = false,
+    )?.label()
 }

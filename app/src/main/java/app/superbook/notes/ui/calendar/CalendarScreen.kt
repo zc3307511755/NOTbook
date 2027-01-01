@@ -62,6 +62,7 @@ fun CalendarScreen(
     var stamps by remember { mutableStateOf<List<CalendarNoteStamp>>(emptyList()) }
     var dayNotes by remember { mutableStateOf<List<NoteEntity>>(emptyList()) }
     var notebooks by remember { mutableStateOf(emptyMap<String, String>()) }
+    var todoProgress by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     val scope = rememberCoroutineScope()
 
     suspend fun reload() {
@@ -71,6 +72,9 @@ fun CalendarScreen(
         }
         dayNotes = container.repo.notesOnCalendarDay(year, month, selectedDay, mode)
         notebooks = container.repo.allNotebooks().associate { it.uuid to it.name }
+        todoProgress = dayNotes.mapNotNull { note ->
+            app.superbook.notes.ui.home.noteTodoProgress(container, note)?.let { note.uuid to it }
+        }.toMap()
     }
 
     LaunchedEffect(year, month, selectedDay, mode) { reload() }
@@ -186,6 +190,7 @@ fun CalendarScreen(
                             title = container.repo.displayTitle(note),
                             onOpen = onOpen,
                             container = container,
+                            todoProgress = todoProgress[note.uuid],
                         )
                     }
                 }

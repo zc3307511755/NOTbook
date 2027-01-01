@@ -49,8 +49,8 @@ android {
         applicationId = "app.superbook.notes"
         minSdk = 26
         targetSdk = 36
-        versionCode = 41
-        versionName = "1.40.0"
+        versionCode = 42
+        versionName = "1.41.0"
         buildConfigField("String", "SUPABASE_URL", "\"https://xsvfkuwlmrarneezkmmj.supabase.co\"")
         buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\"sb_publishable_gLu0wSs9EWGgczimvbb3jQ_8-4ikwkS\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -127,7 +127,7 @@ gradle.taskGraph.whenReady {
 }
 
 dependencies {
-    val composeBom = platform("androidx.compose:compose-bom:2025.01.01")
+    val composeBom = platform("androidx.compose:compose-bom:2025.12.01")
     implementation(composeBom)
     androidTestImplementation(composeBom)
 
