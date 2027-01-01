@@ -1,6 +1,7 @@
 package app.superbook.notes.ui.editor
 
 import android.Manifest
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Paint
 import android.media.MediaRecorder
@@ -74,6 +75,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextIndent
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
@@ -83,6 +85,8 @@ import app.superbook.notes.data.db.ReminderEntity
 import app.superbook.notes.data.prefs.AppSettings
 import app.superbook.notes.data.repo.RepeatRules
 import app.superbook.notes.domain.Limits
+import app.superbook.notes.domain.MarkdownLink
+import app.superbook.notes.domain.MarkdownLinks
 import app.superbook.notes.domain.model.AttachmentKind
 import app.superbook.notes.domain.model.NoteBlock
 import app.superbook.notes.ui.components.PaperSwatchRow
@@ -145,6 +149,10 @@ fun EditorScreen(
     var noteTags by remember { mutableStateOf(emptyList<String>()) }
     var pdfPreview by remember { mutableStateOf<String?>(null) }
     var speechDraft by remember { mutableStateOf<String?>(null) }
+    var linkDialog by remember { mutableStateOf(false) }
+    var linkLabel by remember { mutableStateOf("") }
+    var linkUrl by remember { mutableStateOf("https://") }
+    var pendingLink by remember { mutableStateOf<MarkdownLink?>(null) }
     val speechAvailable = remember { OnDeviceSpeech.available(context) }
 
     fun leave() {
@@ -363,7 +371,13 @@ fun EditorScreen(
         containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
-                title = { Text(state.document.titleFromFirstLine()) },
+                title = {
+                    Text(
+                        state.document.titleFromFirstLine(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 navigationIcon = {
                     app.superbook.notes.ui.components.FrostedCircleButton(
                         onClick = { leave() },
@@ -433,6 +447,7 @@ fun EditorScreen(
                 FilterChip(selected = false, onClick = { vm.toggleHeading() }, label = { Text("标题") })
                 FilterChip(selected = false, onClick = { vm.toggleBold() }, label = { Text("粗体") })
                 FilterChip(selected = false, onClick = { vm.toggleItalic() }, label = { Text("斜体") })
+                FilterChip(selected = false, onClick = { linkDialog = true }, label = { Text("链接") })
                 FilterChip(selected = false, onClick = { vm.indentFirstLine() }, label = { Text("首行缩进") })
                 if (speechAvailable) {
                     FilterChip(selected = false, onClick = { speechPermission.launch(Manifest.permission.RECORD_AUDIO) }, label = { Text("语音转文字") })
@@ -517,6 +532,7 @@ fun EditorScreen(
                         indentDefault = settings.indentFirstLine,
                         onChange = { vm.updateBlock(block.id, it) },
                         onToggle = { vm.toggleTodo(block.id) },
+                        onLinkClick = { pendingLink = it },
                         onDelete = if (canDelete) {
                             { vm.removeBlock(block.id) }
                         } else {
@@ -643,6 +659,51 @@ fun EditorScreen(
             dismissButton = { TextButton(onClick = { markdownPreview = null }) { Text("取消") } },
         )
     }
+    if (linkDialog) {
+        AlertDialog(
+            onDismissRequest = { linkDialog = false },
+            title = { Text("插入链接") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("链接会保存在正文里。点按后会先显示地址，确认后才打开。")
+                    OutlinedTextField(value = linkLabel, onValueChange = { linkLabel = it }, label = { Text("链接文字") })
+                    OutlinedTextField(value = linkUrl, onValueChange = { linkUrl = it }, label = { Text("链接地址") })
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.insertLink(linkLabel, linkUrl)
+                    linkDialog = false
+                    linkLabel = ""
+                    linkUrl = "https://"
+                }) { Text("插入") }
+            },
+            dismissButton = { TextButton(onClick = { linkDialog = false }) { Text("取消") } },
+        )
+    }
+    pendingLink?.let { link ->
+        AlertDialog(
+            onDismissRequest = { pendingLink = null },
+            title = { Text(MarkdownLinks.confirmationTitle()) },
+            text = { Text(MarkdownLinks.confirmationBody(link.url)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    val url = link.url
+                    pendingLink = null
+                    if (!MarkdownLinks.shouldOpen(confirmed = true, url = url)) {
+                        vm.showMessage(MarkdownLinks.unsafeMessage())
+                    } else {
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        }.onFailure { vm.showMessage("无法打开这个链接") }
+                    }
+                }) { Text(MarkdownLinks.confirmAction()) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingLink = null }) { Text(MarkdownLinks.cancelAction()) }
+            },
+        )
+    }
     if (speechDraft != null) {
         var edited by remember(speechDraft) { mutableStateOf(speechDraft.orEmpty()) }
         AlertDialog(
@@ -755,6 +816,7 @@ private fun BlockEditor(
     indentDefault: Boolean,
     onChange: ((NoteBlock) -> NoteBlock) -> Unit,
     onToggle: () -> Unit,
+    onLinkClick: (MarkdownLink) -> Unit,
     onDelete: (() -> Unit)?,
 ) {
     val bg = if (highlight) MaterialTheme.colorScheme.secondary.copy(alpha = 0.15f) else Color.Transparent
@@ -831,8 +893,25 @@ private fun BlockEditor(
             AttachmentPreview(container, noteId, notebookUuid, block)
         }
     }
+        MarkdownLinkButtons(text = block.plainText(), onLinkClick = onLinkClick)
         if (onDelete != null) {
             TextButton(onClick = onDelete, modifier = Modifier.align(Alignment.End)) { Text("删除这段") }
+        }
+    }
+}
+
+@Composable
+private fun MarkdownLinkButtons(
+    text: String,
+    onLinkClick: (MarkdownLink) -> Unit,
+) {
+    val links = MarkdownLinks.findAll(text)
+    if (links.isEmpty()) return
+    Column(Modifier.fillMaxWidth().padding(top = 2.dp)) {
+        links.forEach { link ->
+            TextButton(onClick = { onLinkClick(link) }) {
+                Text("链接：${link.label}")
+            }
         }
     }
 }

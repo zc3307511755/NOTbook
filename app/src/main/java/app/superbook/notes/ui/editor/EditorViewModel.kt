@@ -10,6 +10,7 @@ import app.superbook.notes.AppContainer
 import app.superbook.notes.data.db.NoteEntity
 import app.superbook.notes.data.repo.ReminderTypes
 import app.superbook.notes.domain.Limits
+import app.superbook.notes.domain.MarkdownLinks
 import app.superbook.notes.domain.ReminderMath
 import app.superbook.notes.domain.model.AttachmentKind
 import app.superbook.notes.domain.model.NoteBlock
@@ -336,6 +337,29 @@ class EditorViewModel(
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return
         insert(NoteBlock.Paragraph(text = trimmed))
+    }
+
+    fun insertLink(label: String, url: String) {
+        if (!MarkdownLinks.isSafeHttpUrl(url)) {
+            _state.value = _state.value.copy(message = MarkdownLinks.unsafeMessage())
+            return
+        }
+        val blocks = _state.value.document.blocks.toMutableList()
+        val index = blocks.indexOfLast {
+            it is NoteBlock.Paragraph || it is NoteBlock.Todo || it is NoteBlock.Bullet || it is NoteBlock.Quote
+        }
+        if (index < 0) {
+            insert(NoteBlock.Paragraph(text = MarkdownLinks.format(label, url)))
+            return
+        }
+        blocks[index] = when (val block = blocks[index]) {
+            is NoteBlock.Paragraph -> block.copy(text = MarkdownLinks.appendToText(block.text, label, url))
+            is NoteBlock.Todo -> block.copy(text = MarkdownLinks.appendToText(block.text, label, url))
+            is NoteBlock.Bullet -> block.copy(text = MarkdownLinks.appendToText(block.text, label, url))
+            is NoteBlock.Quote -> block.copy(text = MarkdownLinks.appendToText(block.text, label, url))
+            else -> block
+        }
+        commit(_state.value.document.copy(blocks = blocks))
     }
 
     suspend fun deleteAndWait() {

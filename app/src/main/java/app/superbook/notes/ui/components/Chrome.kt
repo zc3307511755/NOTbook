@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -104,6 +105,7 @@ fun LargeScreenTitle(
             lineHeight = 41.sp,
             color = MaterialTheme.colorScheme.onBackground,
         ),
+        maxLines = 2,
     )
 }
 
@@ -148,7 +150,7 @@ fun PillTabBar(
     val fill = if (dark) Color(0xE61C1C1E) else Color(0xF2FFFFFF)
     Row(
         modifier
-            .height(64.dp)
+            .heightIn(min = 64.dp)
             .shadow(6.dp, RoundedCornerShape(32.dp), ambientColor = Color.Black.copy(alpha = 0.06f), spotColor = Color.Black.copy(alpha = 0.08f))
             .clip(RoundedCornerShape(32.dp))
             .background(fill)
@@ -188,6 +190,7 @@ fun PillTabItem(
             label,
             color = tint,
             style = MaterialTheme.typography.labelSmall.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium),
+            maxLines = 2,
         )
     }
 }
