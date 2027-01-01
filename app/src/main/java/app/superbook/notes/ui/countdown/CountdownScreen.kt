@@ -42,6 +42,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import app.superbook.notes.AppContainer
 import app.superbook.notes.data.db.CountdownEntity
+import app.superbook.notes.domain.CountdownDuplicate
 import app.superbook.notes.domain.CountdownMath
 import app.superbook.notes.domain.CountdownNameSearch
 import app.superbook.notes.domain.LocalDates
@@ -66,6 +67,9 @@ fun CountdownScreen(container: AppContainer, focusId: String? = null, createSign
     var confirmDelete by remember { mutableStateOf<CountdownEntity?>(null) }
     var editorError by remember { mutableStateOf<String?>(null) }
     var reminderIds by remember { mutableStateOf(emptySet<String>()) }
+    var copiedTitle by remember { mutableStateOf<String?>(null) }
+    var copiedMessage by remember { mutableStateOf<String?>(null) }
+    var copyError by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
     val searching = query.isNotBlank()
     val visibleItems = CountdownNameSearch.filter(items, query) { it.title }
@@ -86,6 +90,13 @@ fun CountdownScreen(container: AppContainer, focusId: String? = null, createSign
         if (createSignal > 0) creating = true
     }
     Column(Modifier.fillMaxSize()) {
+        if (copyError != null) {
+            Text(
+                copyError!!,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
+            )
+        }
         if (items.isNotEmpty() || searching) {
             SearchBarField(
                 value = query,
@@ -123,6 +134,26 @@ fun CountdownScreen(container: AppContainer, focusId: String? = null, createSign
                         reminderOn = item.uuid in reminderIds,
                         onEdit = { editing = item },
                         onDelete = { confirmDelete = item },
+                        onDuplicate = {
+                            scope.launch {
+                                runCatching { container.repo.duplicateCountdown(item.uuid) }
+                                    .onSuccess { result ->
+                                        copyError = null
+                                        result.copy.let { copy ->
+                                            container.repo.countdownReminder(copy.uuid)?.let { reminder ->
+                                                container.scheduler.schedule(reminder)
+                                            }
+                                        }
+                                        copiedTitle = result.copy.title
+                                        copiedMessage = CountdownDuplicate.confirmation(
+                                            result.copy.title,
+                                            reminderCopied = result.reminderCopied,
+                                            originalHadReminder = result.originalHadReminder,
+                                        )
+                                    }
+                                    .onFailure { copyError = it.message ?: "无法复制倒数日" }
+                            }
+                        },
                         onTogglePin = {
                             scope.launch {
                                 container.repo.upsertCountdown(item.copy(pinned = !item.pinned, updatedAt = System.currentTimeMillis()))
@@ -165,6 +196,18 @@ fun CountdownScreen(container: AppContainer, focusId: String? = null, createSign
             dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("取消") } },
         )
     }
+    val shownCopy = copiedTitle
+    val shownMessage = copiedMessage
+    if (shownCopy != null && shownMessage != null) {
+        AlertDialog(
+            onDismissRequest = { copiedTitle = null; copiedMessage = null },
+            title = { Text(CountdownDuplicate.ACTION) },
+            text = { Text(shownMessage) },
+            confirmButton = {
+                TextButton(onClick = { copiedTitle = null; copiedMessage = null }) { Text("完成") }
+            },
+        )
+    }
 }
 
 @Composable
@@ -174,6 +217,7 @@ private fun CountdownCard(
     reminderOn: Boolean,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
+    onDuplicate: () -> Unit,
     onTogglePin: () -> Unit,
 ) {
     val days = CountdownMath.daysBetween(item.eventAt, System.currentTimeMillis(), item.countDown, item.repeatYearly)
@@ -215,6 +259,7 @@ private fun CountdownCard(
                 )
                 Row {
                     TextButton(onClick = onTogglePin) { Text(if (item.pinned) "取消置顶" else "置顶") }
+                    TextButton(onClick = onDuplicate) { Text(CountdownDuplicate.ACTION) }
                     TextButton(onClick = onDelete) { Text("删除") }
                 }
             }

@@ -28,7 +28,9 @@ import androidx.compose.ui.unit.dp
 import app.superbook.notes.AppContainer
 import app.superbook.notes.data.db.TagEntity
 import app.superbook.notes.domain.TagColors
+import app.superbook.notes.domain.TagNameSearch
 import app.superbook.notes.ui.components.EmptyStateMotion
+import app.superbook.notes.ui.components.SearchBarField
 import app.superbook.notes.ui.components.SecondaryScaffold
 import app.superbook.notes.ui.components.TagChip
 import app.superbook.notes.ui.components.TagColorDot
@@ -42,6 +44,10 @@ fun TagsScreen(container: AppContainer, onBack: () -> Unit, onOpenTag: (String) 
     var name by remember { mutableStateOf("") }
     var renameId by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    var query by remember { mutableStateOf("") }
+    val searching = query.isNotBlank()
+    val visibleTags = TagNameSearch.filter(tags, query) { it.name }
+    val noSearchHits = searching && visibleTags.isEmpty() && tags.isNotEmpty()
     val scope = rememberCoroutineScope()
     suspend fun reload() {
         tags = container.repo.visibleTags()
@@ -60,11 +66,30 @@ fun TagsScreen(container: AppContainer, onBack: () -> Unit, onOpenTag: (String) 
                 modifier = Modifier.padding(vertical = 8.dp),
             )
             if (error != null) Text(error!!, color = MaterialTheme.colorScheme.error)
-            if (tags.isEmpty()) {
+            if (tags.isNotEmpty() || searching) {
+                SearchBarField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = TagNameSearch.PLACEHOLDER,
+                    modifier = Modifier.padding(vertical = 4.dp),
+                )
+                if (searching) {
+                    TextButton(onClick = { query = "" }) { Text(TagNameSearch.CLEAR) }
+                }
+            }
+            if (tags.isEmpty() && !searching) {
                 EmptyStateMotion("还没有标签", "可以新建标签，再在笔记里选用。", Modifier.weight(1f))
+            } else if (noSearchHits) {
+                Column(Modifier.weight(1f).fillMaxWidth()) {
+                    EmptyStateMotion(TagNameSearch.EMPTY_TITLE, TagNameSearch.EMPTY_BODY, Modifier.weight(1f))
+                    TextButton(
+                        onClick = { query = "" },
+                        modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 16.dp),
+                    ) { Text(TagNameSearch.CLEAR) }
+                }
             } else {
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(tags, key = { it.uuid }) { tag ->
+                    items(visibleTags, key = { it.uuid }) { tag ->
                         Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                 TagChip(
