@@ -85,6 +85,7 @@ class EditorViewModel(
             }
         }
         val doc = container.repo.decodeDocument(note)
+        container.settings.rememberRecentOpen(note.uuid)
         val loaded = EditorState(
             note = note,
             document = doc,
@@ -119,6 +120,14 @@ class EditorViewModel(
     fun addBullet(indent: Boolean = false) = insert(NoteBlock.Bullet(indent = indent))
     fun addQuote() = insert(NoteBlock.Quote())
     fun addCode() = insert(NoteBlock.Code())
+    fun addTable() = insert(
+        NoteBlock.Table(
+            rows = listOf(
+                listOf("列1", "列2"),
+                listOf("", ""),
+            ),
+        ),
+    )
 
     fun removeBlock(id: String) {
         val current = _state.value

@@ -66,6 +66,9 @@ object PdfExportPlan {
                 is NoteBlock.Code -> if (block.text.isNotBlank()) {
                     items += PdfExportItem(kind = PdfExportKind.TEXT, text = block.text)
                 }
+                is NoteBlock.Table -> if (block.plainText().isNotBlank()) {
+                    items += PdfExportItem(kind = PdfExportKind.TEXT, text = MarkdownTable.export(block.rows))
+                }
                 is NoteBlock.Attachment -> when (block.kind) {
                     AttachmentKind.IMAGE -> items += PdfExportItem(
                         PdfExportKind.IMAGE,

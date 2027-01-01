@@ -32,6 +32,7 @@ object MarkdownCodec {
                     lines += "```"
                 }
                 is NoteBlock.Attachment -> lines += attachmentPlaceholder(block)
+                is NoteBlock.Table -> lines += MarkdownTable.export(block.rows)
             }
             lines += ""
         }
@@ -79,6 +80,16 @@ object MarkdownCodec {
             val trimmed = line.trimEnd()
             if (trimmed.isBlank()) {
                 i++
+                continue
+            }
+            if (MarkdownTable.isRow(trimmed) && i + 1 < lines.size && MarkdownTable.isSeparator(lines[i + 1])) {
+                val rows = mutableListOf(MarkdownTable.splitRow(trimmed))
+                i += 2
+                while (i < lines.size && MarkdownTable.isRow(lines[i]) && !MarkdownTable.isSeparator(lines[i])) {
+                    rows += MarkdownTable.splitRow(lines[i])
+                    i++
+                }
+                blocks += NoteBlock.Table(rows = MarkdownTable.normalize(rows))
                 continue
             }
             when {

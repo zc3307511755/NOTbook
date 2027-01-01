@@ -44,6 +44,7 @@ import app.superbook.notes.ui.favorites.FavoritesScreen
 import app.superbook.notes.ui.home.NotebookNotesScreen
 import app.superbook.notes.ui.home.NotebooksScreen
 import app.superbook.notes.ui.home.TimelineScreen
+import app.superbook.notes.ui.recent.RecentOpenScreen
 import app.superbook.notes.ui.components.AppWallpaperLayer
 import app.superbook.notes.ui.components.LocalBackupNoticeBanner
 import app.superbook.notes.ui.components.HomeActionRow
@@ -54,6 +55,7 @@ import app.superbook.notes.ui.components.PillTabItem
 import app.superbook.notes.ui.components.appScreenBackground
 import app.superbook.notes.ui.icons.IconCountdown
 import app.superbook.notes.ui.icons.IconNotebook
+import app.superbook.notes.ui.icons.IconRecent
 import app.superbook.notes.ui.icons.IconSearch
 import app.superbook.notes.ui.icons.IconSettings
 import app.superbook.notes.ui.icons.IconTimeline
@@ -151,6 +153,7 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
                 onSettings = { nav.navigate("settings") },
                 onCalendar = { nav.navigate("calendar") },
                 onFavorites = { nav.navigate("favorites") },
+                onRecent = { nav.navigate("recent") },
                 onNew = {
                     scope.launch {
                         val note = container.repo.createNote()
@@ -186,6 +189,9 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
         }
         composable("favorites") {
             FavoritesScreen(container, onBack = { nav.popBackStack() }, onOpen = { nav.navigate("editor/$it") })
+        }
+        composable("recent") {
+            RecentOpenScreen(container, onBack = { nav.popBackStack() }, onOpen = { nav.navigate("editor/$it") })
         }
         composable("tags") { TagsScreen(container, onBack = { nav.popBackStack() }) }
         composable("templates") {
@@ -312,6 +318,7 @@ private fun HomeScaffold(
     onSettings: () -> Unit,
     onCalendar: () -> Unit,
     onFavorites: () -> Unit,
+    onRecent: () -> Unit,
     onNew: () -> Unit,
     timeline: @Composable () -> Unit,
     notebooks: @Composable (Int) -> Unit,
@@ -354,8 +361,10 @@ private fun HomeScaffold(
             settingsIcon = { IconSettings(tint = MaterialTheme.colorScheme.onBackground) },
             onCalendar = onCalendar,
             onFavorites = onFavorites,
+            onRecent = onRecent,
             calendarIcon = { IconCountdown(tint = MaterialTheme.colorScheme.onBackground) },
             favoritesIcon = { IconNotebook(tint = MaterialTheme.colorScheme.onBackground) },
+            recentIcon = { IconRecent(tint = MaterialTheme.colorScheme.onBackground) },
         )
         LargeScreenTitle(title)
         if (LocalBackupNotice.shouldShow(settings.localBackupNoticeDismissed)) {

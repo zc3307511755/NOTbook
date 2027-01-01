@@ -95,6 +95,7 @@ import app.superbook.notes.domain.PdfExportDecision
 import app.superbook.notes.export.MarkdownExporter
 import app.superbook.notes.export.PdfExporter
 import app.superbook.notes.domain.MarkdownCodec
+import app.superbook.notes.domain.MarkdownTable
 import app.superbook.notes.speech.OnDeviceSpeech
 import app.superbook.notes.ui.share.ShareNote
 import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
@@ -444,6 +445,7 @@ fun EditorScreen(
                 FilterChip(selected = false, onClick = { vm.addBullet() }, label = { Text("列表") })
                 FilterChip(selected = false, onClick = { vm.addQuote() }, label = { Text("引用") })
                 FilterChip(selected = false, onClick = { vm.addCode() }, label = { Text("代码") })
+                FilterChip(selected = false, onClick = { vm.addTable() }, label = { Text("表格") })
                 FilterChip(selected = false, onClick = { vm.toggleHeading() }, label = { Text("标题") })
                 FilterChip(selected = false, onClick = { vm.toggleBold() }, label = { Text("粗体") })
                 FilterChip(selected = false, onClick = { vm.toggleItalic() }, label = { Text("斜体") })
@@ -891,6 +893,38 @@ private fun BlockEditor(
         )
         is NoteBlock.Attachment -> Box(Modifier.fillMaxWidth().background(bg)) {
             AttachmentPreview(container, noteId, notebookUuid, block)
+        }
+        is NoteBlock.Table -> Column(Modifier.fillMaxWidth().background(bg).padding(vertical = 4.dp)) {
+            Text(
+                MarkdownTable.EDIT_NOTICE,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 6.dp),
+            )
+            block.rows.forEachIndexed { rowIndex, row ->
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    row.forEachIndexed { columnIndex, cell ->
+                        OutlinedTextField(
+                            value = cell,
+                            onValueChange = { text ->
+                                onChange { current ->
+                                    (current as? NoteBlock.Table)?.withCell(rowIndex, columnIndex, text) ?: current
+                                }
+                            },
+                            modifier = Modifier.width(140.dp),
+                            colors = fieldColors,
+                            textStyle = TextStyle(
+                                fontWeight = if (rowIndex == 0) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Normal,
+                                fontSize = 15.sp,
+                            ),
+                            singleLine = true,
+                        )
+                    }
+                }
+            }
         }
     }
         MarkdownLinkButtons(text = block.plainText(), onLinkClick = onLinkClick)
