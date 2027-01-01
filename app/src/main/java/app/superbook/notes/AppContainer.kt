@@ -7,6 +7,7 @@ import app.superbook.notes.backup.BackupService
 import app.superbook.notes.data.crypto.UnlockSession
 import app.superbook.notes.data.db.AppDatabase
 import app.superbook.notes.data.files.AttachmentStore
+import app.superbook.notes.data.integrity.DataIntegrityChecker
 import app.superbook.notes.data.prefs.SettingsStore
 import app.superbook.notes.data.repo.NotesRepository
 import app.superbook.notes.reminder.ReminderScheduler
@@ -20,7 +21,8 @@ class AppContainer(context: Context) {
     val session = UnlockSession()
     val account = AccountRepository(EncryptedAccountStore(context))
     val repo = NotesRepository(db, files, settings, session)
-    val scheduler = ReminderScheduler(context, repo)
+    val scheduler = ReminderScheduler(context, repo, settings)
+    val integrity = DataIntegrityChecker(repo, files)
     val backup = BackupService(
         repo = repo,
         files = files,
@@ -43,6 +45,22 @@ class AppContainer(context: Context) {
 
     suspend fun restoreNote(uuid: String) {
         repo.restore(uuid)?.let { scheduler.schedule(it) }
+    }
+
+    suspend fun restoreNoteToNotebook(uuid: String, notebookUuid: String?) {
+        repo.restoreNoteToNotebook(uuid, notebookUuid)?.let { scheduler.schedule(it) }
+    }
+
+    suspend fun restoreNotebook(uuid: String) {
+        repo.restoreNotebook(uuid).forEach { scheduler.schedule(it) }
+    }
+
+    suspend fun permanentlyDeleteNotebook(uuid: String) {
+        repo.permanentlyDeleteNotebook(uuid).forEach { scheduler.cancel(it) }
+    }
+
+    suspend fun emptyTrash() {
+        repo.emptyTrash().forEach { scheduler.cancel(it) }
     }
 
     suspend fun deleteNotebook(uuid: String) {

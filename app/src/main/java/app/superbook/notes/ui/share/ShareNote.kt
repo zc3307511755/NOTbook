@@ -51,7 +51,10 @@ object ShareNote {
                 }
             }
         }
-        if (settings.useCustomSignature) blocks += ShareBlock.Text("—— 签名", title = false)
+        if (settings.useCustomSignature) {
+            val signature = loadSignature(container, settings.signaturePath)
+            if (signature != null) blocks += ShareBlock.Image(signature) else blocks += ShareBlock.Text("—— 签名", title = false)
+        }
         var height = 180
         blocks.forEach { block ->
             height += when (block) {
@@ -87,6 +90,23 @@ object ShareNote {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         context.startActivity(Intent.createChooser(intent, "分享笔记长图"))
+    }
+
+    private fun loadSignature(container: AppContainer, signaturePath: String?): Bitmap? {
+        val file = listOfNotNull(
+            signaturePath?.let { File(it) },
+            File(container.files.signatures, "custom.png"),
+        ).firstOrNull { it.isFile && it.length() > 0L } ?: return null
+        val decoded = BitmapFactory.decodeFile(file.absolutePath) ?: return null
+        val maxWidth = 420
+        val maxHeight = 180
+        val widthScale = if (decoded.width > maxWidth) maxWidth.toFloat() / decoded.width else 1f
+        val heightScale = if (decoded.height * widthScale > maxHeight) maxHeight.toFloat() / decoded.height else widthScale
+        val scale = minOf(widthScale, heightScale)
+        if (scale >= 0.999f) return decoded
+        val width = (decoded.width * scale).toInt().coerceAtLeast(1)
+        val height = (decoded.height * scale).toInt().coerceAtLeast(1)
+        return Bitmap.createScaledBitmap(decoded, width, height, true)
     }
 
     private suspend fun loadImage(

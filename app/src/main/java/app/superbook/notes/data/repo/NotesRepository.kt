@@ -49,6 +49,13 @@ class NotesRepository(
         }
 
     fun notebooks(): Flow<List<NotebookEntity>> = db.notebooks().observeAll()
+    fun trashNotebooks(): Flow<List<NotebookEntity>> =
+        combine(db.notebooks().observeTrash(), session.revision) { notebooks, _ ->
+            notebooks.filter { notebook ->
+                !notebook.encrypted || session.isNotebookUnlocked(notebook.uuid)
+            }
+        }
+
     fun trash(): Flow<List<NoteEntity>> =
         combine(db.notes().observeTrash(), db.notebooks().observeEvery(), session.revision) { notes, notebooks, _ ->
             val encryptedIds = notebooks.filter { it.encrypted }.map { it.uuid }.toSet()
@@ -256,15 +263,61 @@ class NotesRepository(
         val note = db.notes().get(uuid) ?: return null
         val now = System.currentTimeMillis()
         val notebookId = note.notebookUuid
-        if (notebookId != null) {
-            val notebook = db.notebooks().get(notebookId)
-            if (notebook?.deletedAt != null) {
-                db.notebooks().upsert(notebook.copy(deletedAt = null, updatedAt = now, dirty = true))
+        val notebook = notebookId?.let { db.notebooks().get(it) }
+        when (
+            app.superbook.notes.domain.TrashRestore.noteAction(
+                notebookUuid = notebookId,
+                notebookExists = notebook != null,
+                notebookDeleted = notebook?.deletedAt != null,
+            )
+        ) {
+            app.superbook.notes.domain.TrashRestore.NoteRestoreAction.NOTEBOOK_MISSING ->
+                error("原笔记本已不存在，请先恢复笔记本，或把笔记恢复到其他笔记本")
+            app.superbook.notes.domain.TrashRestore.NoteRestoreAction.RESTORE_NOTE_AND_NOTEBOOK -> {
+                db.notebooks().upsert(notebook!!.copy(deletedAt = null, updatedAt = now, dirty = true))
             }
+            app.superbook.notes.domain.TrashRestore.NoteRestoreAction.RESTORE_NOTE -> Unit
         }
         db.notes().upsert(note.copy(deletedAt = null, updatedAt = now, dirty = true))
         changed()
         return db.reminders().forNote(uuid)?.takeIf { it.enabled }
+    }
+
+    suspend fun restoreNoteToNotebook(uuid: String, notebookUuid: String?): ReminderEntity? {
+        val note = db.notes().get(uuid) ?: return null
+        if (notebookUuid != null) {
+            val notebook = db.notebooks().get(notebookUuid) ?: error("目标笔记本不存在")
+            require(notebook.deletedAt == null) { "目标笔记本还在回收站里" }
+            if (notebook.encrypted && !session.isNotebookUnlocked(notebook.uuid)) error("请先解锁笔记本")
+        }
+        val now = System.currentTimeMillis()
+        db.notes().upsert(note.copy(notebookUuid = notebookUuid, deletedAt = null, updatedAt = now, dirty = true))
+        changed()
+        return db.reminders().forNote(uuid)?.takeIf { it.enabled }
+    }
+
+    suspend fun restoreNotebook(uuid: String): List<ReminderEntity> {
+        val notebook = db.notebooks().get(uuid) ?: return emptyList()
+        if (notebook.encrypted && !session.isNotebookUnlocked(uuid)) {
+            error("请先解锁笔记本")
+        }
+        val now = System.currentTimeMillis()
+        db.notebooks().upsert(notebook.copy(deletedAt = null, updatedAt = now, dirty = true))
+        val reminders = mutableListOf<ReminderEntity>()
+        db.notes().allInNotebook(uuid).filter { it.deletedAt != null }.forEach { note ->
+            db.notes().upsert(note.copy(deletedAt = null, updatedAt = now, dirty = true))
+            db.reminders().forNote(note.uuid)?.takeIf { it.enabled }?.let { reminders += it }
+        }
+        changed()
+        return reminders
+    }
+
+    suspend fun permanentlyDeleteNotebook(uuid: String): List<Int> {
+        val notes = db.notes().allInNotebook(uuid)
+        val codes = notes.mapNotNull { permanentlyDelete(it.uuid) }
+        db.notebooks().hardDelete(uuid)
+        changed()
+        return codes
     }
 
     suspend fun permanentlyDelete(uuid: String): Int? {
@@ -351,6 +404,17 @@ class NotesRepository(
     suspend fun purgeExpiredTrash(now: Long = System.currentTimeMillis()) {
         val cutoff = now - Limits.TRASH_RETENTION_DAYS * 24L * 60L * 60L * 1000L
         db.notes().expiredTrash(cutoff).forEach { permanentlyDelete(it.uuid) }
+        db.notebooks().all().filter { notebook ->
+            val deletedAt = notebook.deletedAt ?: return@filter false
+            deletedAt < cutoff && db.notes().allInNotebook(notebook.uuid).none { it.deletedAt != null }
+        }.forEach { db.notebooks().hardDelete(it.uuid) }
+    }
+
+    suspend fun emptyTrash(): List<Int> {
+        val codes = db.notes().all().filter { it.deletedAt != null }.mapNotNull { permanentlyDelete(it.uuid) }
+        db.notebooks().all().filter { it.deletedAt != null }.forEach { db.notebooks().hardDelete(it.uuid) }
+        changed()
+        return codes
     }
 
     suspend fun expiredTrashRequestCodes(now: Long = System.currentTimeMillis()): List<Int> {
@@ -761,6 +825,7 @@ internal fun escapeLike(raw: String): String {
 object ReminderTypes {
     const val NOTE = "NOTE"
     const val DAILY_WRITE = "DAILY_WRITE"
+    const val TEST = "TEST"
 }
 
 object RepeatRules {

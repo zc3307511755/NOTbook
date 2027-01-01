@@ -75,6 +75,7 @@ fun BackupScreen(container: AppContainer, onBack: () -> Unit) {
                         tmp.inputStream().use { it.copyTo(out) }
                     } ?: error("无法写入所选位置")
                 }
+                container.settings.recordSuccessfulBackup()
                 status = "备份已保存到你选择的位置"
             }.onFailure { status = it.message ?: "备份失败" }
             tmp.delete()
@@ -89,6 +90,10 @@ fun BackupScreen(container: AppContainer, onBack: () -> Unit) {
                     container.files.readUriCapped(uri, app.superbook.notes.domain.Limits.MAX_BACKUP_BYTES)
                 }
                 pendingBlob = blob
+                val checked = withContext(Dispatchers.IO) {
+                    container.backup.verify(password.toCharArray(), blob)
+                }
+                require(checked.ok) { checked.message }
                 val next = withContext(Dispatchers.IO) {
                     container.backup.preview(password.toCharArray(), blob, container.repo.allNotes())
                 }
@@ -121,6 +126,11 @@ fun BackupScreen(container: AppContainer, onBack: () -> Unit) {
                 enabled = password.length >= 4,
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("创建加密备份") }
+            Text(
+                "恢复前会检查备份头、附件数量、校验值和加密认证。密码错误或文件损坏时，不会改动本机笔记。默认冲突策略是保留本地。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Text(
                 "会打开系统文件选择器，把备份保存到你指定的位置。",
                 style = MaterialTheme.typography.bodySmall,

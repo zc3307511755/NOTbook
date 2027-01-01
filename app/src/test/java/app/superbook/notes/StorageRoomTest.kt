@@ -193,6 +193,35 @@ class StorageRoomTest {
     }
 
     @Test
+    fun restoringNotebookRestoresItsNotesTogether() = runBlocking {
+        val notebook = repo.createNotebook("旧本")
+        val first = repo.createNote(notebookUuid = notebook.uuid, document = NoteDocument(listOf(NoteBlock.Paragraph(text = "一"))))
+        val second = repo.createNote(notebookUuid = notebook.uuid, document = NoteDocument(listOf(NoteBlock.Paragraph(text = "二"))))
+        repo.deleteNotebook(notebook.uuid)
+        assertTrue(repo.trashNotebooks().first().any { it.uuid == notebook.uuid })
+        repo.restoreNotebook(notebook.uuid)
+        assertTrue(repo.notebooks().first().any { it.uuid == notebook.uuid })
+        assertEquals(null, repo.getNote(first.uuid)!!.deletedAt)
+        assertEquals(null, repo.getNote(second.uuid)!!.deletedAt)
+    }
+
+    @Test
+    fun wrongPasswordRestoreDoesNotChangeLocalNotes() = runBlocking {
+        val note = repo.createNote(document = NoteDocument(listOf(NoteBlock.Paragraph(text = "本地"))))
+        val backup = BackupService(repo, files, {}, { null })
+        val dest = File(files.backupDir, "wrong-pass.sbk")
+        backup.createBackup("backup-pass".toCharArray(), dest)
+        repo.saveNote(note.uuid, NoteDocument(listOf(NoteBlock.Paragraph(text = "后来改的"))), null, "sand")
+        try {
+            backup.restore("wrong-pass".toCharArray(), dest.readBytes(), mapOf(note.uuid to ConflictChoice.OVERWRITE))
+            fail("wrong password should stop restore")
+        } catch (e: IllegalArgumentException) {
+            assertTrue(e.message!!.contains("密码") || e.message!!.contains("损坏"))
+        }
+        assertEquals("后来改的", repo.decodeDocument(repo.getNote(note.uuid)!!).plainText())
+    }
+
+    @Test
     fun restoringNoteAlsoRestoresDeletedNotebook() = runBlocking {
         val notebook = repo.createNotebook("旧本")
         val note = repo.createNote(notebookUuid = notebook.uuid, document = NoteDocument(listOf(NoteBlock.Paragraph(text = "回来"))))

@@ -16,7 +16,7 @@
         android:gravity="center"
         android:maxLines="1"
         android:text="倒数日"
-        android:textColor="#FF1B2430"
+        android:textColor="@color/widget_title"
         android:textSize="13sp" />
 
     <TextView
@@ -25,7 +25,7 @@
         android:layout_height="wrap_content"
         android:gravity="center"
         android:text="—"
-        android:textColor="#FFC46B3A"
+        android:textColor="@color/widget_accent"
         android:textSize="28sp"
         android:textStyle="bold" />
 
@@ -35,6 +35,6 @@
         android:layout_height="wrap_content"
         android:gravity="center"
         android:text="打开应用添加"
-        android:textColor="#FF4A5562"
+        android:textColor="@color/widget_body"
         android:textSize="12sp" />
 </LinearLayout>

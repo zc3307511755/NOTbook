@@ -67,6 +67,7 @@ data class BackupAttachment(
     val createdAt: Long,
     val encrypted: Boolean,
     val zipEntry: String,
+    val sha256B64: String? = null,
 )
 
 @Serializable

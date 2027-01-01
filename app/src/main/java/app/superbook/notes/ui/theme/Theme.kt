@@ -29,6 +29,12 @@ private val LightColors = lightColorScheme(
     onSurfaceVariant = SecondaryLabel,
     outline = Separator,
     outlineVariant = Color(0xFFE5E5EA),
+    primaryContainer = Color(0xFFE5E5EA),
+    onPrimaryContainer = Ink,
+    secondaryContainer = Color(0xFFE5E5EA),
+    onSecondaryContainer = Ink,
+    tertiaryContainer = Color(0xFFE5E5EA),
+    onTertiaryContainer = Ink,
 )
 
 private val DarkColors = darkColorScheme(
@@ -44,6 +50,12 @@ private val DarkColors = darkColorScheme(
     onSurfaceVariant = Color(0xFFAEAEB2),
     outline = Color(0xFF38383A),
     outlineVariant = Color(0xFF2C2C2E),
+    primaryContainer = Color(0xFF2C2C2E),
+    onPrimaryContainer = Color.White,
+    secondaryContainer = Color(0xFF2C2C2E),
+    onSecondaryContainer = Color.White,
+    tertiaryContainer = Color(0xFF2C2C2E),
+    onTertiaryContainer = Color.White,
 )
 
 @Composable

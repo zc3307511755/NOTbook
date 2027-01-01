@@ -55,9 +55,14 @@ import app.superbook.notes.data.db.ReminderEntity
 import app.superbook.notes.data.prefs.AppSettings
 import app.superbook.notes.data.repo.ReminderTypes
 import app.superbook.notes.data.repo.RepeatRules
+import app.superbook.notes.domain.AppLockPolicy
+import app.superbook.notes.domain.BackupReminder
 import app.superbook.notes.domain.Limits
 import app.superbook.notes.domain.ReminderMath
 import app.superbook.notes.domain.WallpaperImages
+import app.superbook.notes.reminder.ReminderDiagnostics
+import app.superbook.notes.ui.lock.BiometricUnlock
+import androidx.fragment.app.FragmentActivity
 import app.superbook.notes.ui.components.PaperSwatchRow
 import app.superbook.notes.ui.components.SettingsGroup
 import app.superbook.notes.ui.components.SettingsRowDivider
@@ -89,7 +94,11 @@ fun SettingsScreen(
     var currentPin by remember { mutableStateOf("") }
     var lockError by remember { mutableStateOf<String?>(null) }
     var lockEnabledNow by remember { mutableStateOf(false) }
+    var disableLock by remember { mutableStateOf(false) }
     var timeoutChoice by remember { mutableIntStateOf(1) }
+    var integrityText by remember { mutableStateOf<String?>(null) }
+    var reminderDiag by remember { mutableStateOf<String?>(null) }
+    var testReminderStatus by remember { mutableStateOf<String?>(null) }
     var tabError by remember { mutableStateOf<String?>(null) }
     var showDailyTime by remember { mutableStateOf(false) }
     var resumeTick by remember { mutableIntStateOf(0) }
@@ -132,6 +141,7 @@ fun SettingsScreen(
         lockError = null
         currentPin = ""
         pin = ""
+        disableLock = false
     }
     app.superbook.notes.ui.components.SecondaryScaffold(title = "设置", onBack = onBack) { padding ->
         Column(
@@ -304,6 +314,70 @@ fun SettingsScreen(
                             container.scheduler.exactAlarmSettingsIntent()?.let { context.startActivity(it) }
                         }, modifier = Modifier.fillMaxWidth()) { Text("允许精确提醒") }
                     }
+                    SettingsRowDivider()
+                    Text(
+                        "提醒状态检查",
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                    Text(
+                        reminderDiag ?: "点下面的按钮查看通知权限、提醒渠道、精确闹钟和下一条提醒时间。提醒安排成功也不保证一定送达。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
+                    TextButton(onClick = {
+                        scope.launch {
+                            val snap = ReminderDiagnostics.snapshot(
+                                context,
+                                container.repo,
+                                container.scheduler,
+                                settings.lastScheduleResult,
+                                settings.lastScheduleAt.takeIf { it > 0L },
+                            )
+                            reminderDiag = buildString {
+                                append(if (snap.notificationsAllowed) "通知权限：已允许" else "通知权限：未允许")
+                                append('\n')
+                                append(if (snap.channelEnabled) "提醒渠道：已启用" else "提醒渠道：已关闭")
+                                append('\n')
+                                append(if (snap.exactAlarmsAllowed) "精确闹钟：已允许" else "精确闹钟：未允许")
+                                append('\n')
+                                append("下一条提醒：${snap.nextReminderLabel()}")
+                                append('\n')
+                                append(if (snap.pendingReschedule) "有提醒需要重新安排" else "没有待重新登记的提醒")
+                                append('\n')
+                                append("最近安排结果：${snap.lastScheduleResult}")
+                            }
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("检查提醒状态") }
+                    TextButton(onClick = {
+                        val intent = android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                            putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+                        }
+                        context.startActivity(intent)
+                    }, modifier = Modifier.fillMaxWidth()) { Text("打开系统通知设置") }
+                    TextButton(onClick = {
+                        container.scheduler.exactAlarmSettingsIntent()?.let { context.startActivity(it) }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("打开精确闹钟设置") }
+                    TextButton(onClick = {
+                        scope.launch {
+                            testReminderStatus = container.scheduler.scheduleTestReminder()
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("发送 1 分钟测试提醒") }
+                    if (testReminderStatus != null) {
+                        Text(
+                            testReminderStatus!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
+                    }
+                    TextButton(onClick = {
+                        scope.launch {
+                            container.scheduler.rescheduleAll()
+                            testReminderStatus = container.settings.current().lastScheduleResult
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("重新安排全部提醒") }
                 }
             }
 
@@ -312,10 +386,50 @@ fun SettingsScreen(
                     SettingsNavRow("回收站", onTrash)
                     SettingsRowDivider()
                     SettingsNavRow("本地备份与恢复", onBackup)
+                    BackupReminder.message(settings.lastSuccessfulBackupAt.takeIf { it > 0L })?.let { reminder ->
+                        Text(
+                            reminder,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                    }
+                    Text(
+                        "本版本不提供自动备份。请手动创建加密备份。自动备份不会默认开启。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
                     SettingsRowDivider()
                     SettingsNavRow("局域网迁移", onMigrate)
                     SettingsRowDivider()
+                    TextButton(onClick = {
+                        scope.launch {
+                            val report = container.integrity.scan()
+                            integrityText = report.chineseSummary()
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("检查数据完整性") }
+                    if (integrityText != null) {
+                        Text(
+                            integrityText!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                    }
+                    SettingsRowDivider()
                     SettingsNavRow("应用密码锁") { lockDialog = true }
+                    if (settings.lockEnabled) {
+                        SettingSwitch("指纹或面容解锁", settings.biometricUnlock) { enabled ->
+                            scope.launch { container.settings.setBiometricUnlock(enabled) }
+                        }
+                        Text(
+                            "生物识别只用于方便解锁，密码仍然可用。应用不会读取指纹或面容数据。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
+                    }
                 }
             }
 
@@ -335,6 +449,7 @@ fun SettingsScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("离开应用后，超过所选时间需要重新输入密码。")
+                    Text(AppLockPolicy.FORGET_WARNING, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(0 to "立即", 1 to "1 分钟", 5 to "5 分钟").forEach { (minutes, label) ->
                             FilterChip(selected = timeoutChoice == minutes, onClick = { timeoutChoice = minutes }, label = { Text(label) })
@@ -348,12 +463,17 @@ fun SettingsScreen(
                             visualTransformation = PasswordVisualTransformation(),
                         )
                     }
-                    OutlinedTextField(
-                        pin,
-                        { pin = it; lockError = null },
-                        label = { Text(if (lockEnabledNow) "新密码，留空则关闭" else "密码至少 4 位") },
-                        visualTransformation = PasswordVisualTransformation(),
-                    )
+                    if (lockEnabledNow) {
+                        SettingSwitch("关闭应用锁", disableLock) { disableLock = it }
+                    }
+                    if (!disableLock) {
+                        OutlinedTextField(
+                            pin,
+                            { pin = it; lockError = null },
+                            label = { Text(if (lockEnabledNow) "新密码至少 6 位" else "密码至少 6 位") },
+                            visualTransformation = PasswordVisualTransformation(),
+                        )
+                    }
                     if (lockError != null) Text(lockError!!, color = MaterialTheme.colorScheme.error)
                 }
             },
@@ -370,18 +490,26 @@ fun SettingsScreen(
                                 lockError = "当前密码不正确"
                                 return@launch
                             }
-                            if (pin.isBlank()) {
+                            if (disableLock) {
+                                if (!AppLockPolicy.canDisable(true, true)) {
+                                    lockError = "当前密码不正确"
+                                    return@launch
+                                }
                                 container.settings.clearLock()
-                            } else if (pin.length < 4) {
-                                lockError = "新密码至少 4 位"
-                                return@launch
                             } else {
+                                val error = AppLockPolicy.newPasswordError(pin)
+                                if (error != null) {
+                                    lockError = error
+                                    return@launch
+                                }
                                 saveAppLock(container, pin)
                             }
-                        } else if (pin.length < 4) {
-                            lockError = "密码至少 4 位"
-                            return@launch
                         } else {
+                            val error = AppLockPolicy.newPasswordError(pin)
+                            if (error != null) {
+                                lockError = "密码至少 6 位"
+                                return@launch
+                            }
                             saveAppLock(container, pin)
                         }
                         container.settings.setLockTimeout(timeoutChoice)

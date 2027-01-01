@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
@@ -27,10 +28,14 @@ data class AppSettings(
     val dailyReminderMinute: Int = 0,
     val lockTimeoutMinutes: Int = 1,
     val lockEnabled: Boolean = false,
+    val biometricUnlock: Boolean = false,
     val defaultPaper: String = "sand",
     val appBackgroundPath: String? = null,
     val deviceId: String = "",
     val seeded: Boolean = false,
+    val lastSuccessfulBackupAt: Long = 0L,
+    val lastScheduleResult: String = "",
+    val lastScheduleAt: Long = 0L,
 )
 
 class SettingsStore(private val context: Context) {
@@ -54,6 +59,10 @@ class SettingsStore(private val context: Context) {
         val lockSalt = stringPreferencesKey("lock_salt")
         val lockHash = stringPreferencesKey("lock_hash")
         val lockEnabled = booleanPreferencesKey("lock_enabled")
+        val biometricUnlock = booleanPreferencesKey("biometric_unlock")
+        val lastBackupAt = longPreferencesKey("last_successful_backup_at")
+        val lastScheduleResult = stringPreferencesKey("last_schedule_result")
+        val lastScheduleAt = longPreferencesKey("last_schedule_at")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -71,10 +80,14 @@ class SettingsStore(private val context: Context) {
             dailyReminderMinute = p[Keys.dailyMinute] ?: 0,
             lockTimeoutMinutes = p[Keys.lockTimeout] ?: 1,
             lockEnabled = p[Keys.lockEnabled] ?: false,
+            biometricUnlock = p[Keys.biometricUnlock] ?: false,
             defaultPaper = p[Keys.paper] ?: "sand",
             appBackgroundPath = p[Keys.appBackground],
             deviceId = p[Keys.deviceId] ?: "",
             seeded = p[Keys.seeded] ?: false,
+            lastSuccessfulBackupAt = p[Keys.lastBackupAt] ?: 0L,
+            lastScheduleResult = p[Keys.lastScheduleResult] ?: "",
+            lastScheduleAt = p[Keys.lastScheduleAt] ?: 0L,
         )
     }
 
@@ -132,6 +145,20 @@ class SettingsStore(private val context: Context) {
         it.remove(Keys.lockSalt)
         it.remove(Keys.lockHash)
         it[Keys.lockEnabled] = false
+        it[Keys.biometricUnlock] = false
+    }
+
+    suspend fun setBiometricUnlock(enabled: Boolean) = context.dataStore.edit {
+        it[Keys.biometricUnlock] = enabled
+    }
+
+    suspend fun recordSuccessfulBackup(at: Long = System.currentTimeMillis()) = context.dataStore.edit {
+        it[Keys.lastBackupAt] = at
+    }
+
+    suspend fun recordScheduleResult(result: String, at: Long = System.currentTimeMillis()) = context.dataStore.edit {
+        it[Keys.lastScheduleResult] = result
+        it[Keys.lastScheduleAt] = at
     }
 
     suspend fun lockMaterial(): Pair<String, String>? {

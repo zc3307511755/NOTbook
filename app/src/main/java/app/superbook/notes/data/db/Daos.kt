@@ -44,6 +44,9 @@ interface NoteDao {
     @Query("SELECT * FROM notes WHERE deletedAt IS NOT NULL ORDER BY deletedAt DESC")
     fun observeTrash(): Flow<List<NoteEntity>>
 
+    @Query("SELECT * FROM notes WHERE notebookUuid = :notebookUuid")
+    suspend fun allInNotebook(notebookUuid: String): List<NoteEntity>
+
     @Query("SELECT * FROM notes WHERE uuid = :uuid LIMIT 1")
     suspend fun get(uuid: String): NoteEntity?
 
@@ -101,6 +104,9 @@ interface NoteDao {
 interface NotebookDao {
     @Query("SELECT * FROM notebooks WHERE deletedAt IS NULL ORDER BY sortOrder ASC, createdAt ASC")
     fun observeAll(): Flow<List<NotebookEntity>>
+
+    @Query("SELECT * FROM notebooks WHERE deletedAt IS NOT NULL ORDER BY deletedAt DESC")
+    fun observeTrash(): Flow<List<NotebookEntity>>
 
     @Query("SELECT * FROM notebooks")
     fun observeEvery(): Flow<List<NotebookEntity>>
