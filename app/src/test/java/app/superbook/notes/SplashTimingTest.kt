@@ -6,7 +6,7 @@ import org.junit.Test
 
 class SplashTimingTest {
     @Test
-    fun defaultSplashLastsAboutTwoSeconds() {
-        assertEquals(2000L, SPLASH_MS)
+    fun defaultSplashLastsAboutHalfASecond() {
+        assertEquals(500L, SPLASH_MS)
     }
 }

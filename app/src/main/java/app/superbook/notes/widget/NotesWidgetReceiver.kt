@@ -16,6 +16,8 @@ class NotesWidgetReceiver : AppWidgetProvider() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val app = context.applicationContext as SuperbookApp
+                val settings = app.container.settings.current()
+                val dark = WidgetTheme.isDark(context, settings.darkMode)
                 val appLocked = app.container.settings.lockEnabled() && !app.container.session.appUnlocked
                 val notebooks = app.container.repo.allNotebooks().associateBy { it.uuid }
                 val notes = app.container.repo.allNotes()
@@ -30,6 +32,7 @@ class NotesWidgetReceiver : AppWidgetProvider() {
                 val visible = WidgetNotes.pick(notes)
                 appWidgetIds.forEach { id ->
                     val views = RemoteViews(context.packageName, R.layout.widget_notes)
+                    WidgetTheme.applyNotes(views, dark)
                     val lines = listOf(R.id.widget_notes_line1, R.id.widget_notes_line2, R.id.widget_notes_line3)
                     views.setOnClickPendingIntent(R.id.widget_notes_root, openApp(context, id))
                     if (appLocked) {

@@ -238,6 +238,7 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
                 .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {},
         ) {
             LockScreen(
+                biometricEnabled = settings.biometricUnlock,
                 onUnlock = { pin ->
                     val material = container.settings.lockMaterial() ?: return@LockScreen false
                     val salt = android.util.Base64.decode(material.first, android.util.Base64.NO_WRAP)
@@ -248,6 +249,10 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
                         container.refreshWidgets()
                     }
                     ok
+                },
+                onBiometricUnlock = {
+                    container.session.unlockApp()
+                    container.refreshWidgets()
                 },
             )
         }

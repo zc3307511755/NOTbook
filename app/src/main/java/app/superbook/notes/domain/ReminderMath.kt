@@ -68,6 +68,8 @@ object ReminderMath {
         (noteUuid.hashCode() and 0x7fffffff) % 1_000_000 + 200_000
 
     const val DAILY_REQUEST_CODE = 100_001
+    const val TEST_REQUEST_CODE = 100_002
+    const val TEST_REMINDER_ID = "superbook-test-reminder"
 }
 
 object CountdownMath {
@@ -77,6 +79,15 @@ object CountdownMath {
         val end = startOfDay(target)
         val diff = ((end - start) / 86_400_000L).toInt()
         return if (countDown) diff else -diff
+    }
+
+    fun wording(days: Int, countDown: Boolean): String {
+        val suffix = when {
+            countDown && days < 0 -> " 天前"
+            countDown -> " 天后"
+            else -> " 天了"
+        }
+        return kotlin.math.abs(days).toString() + suffix
     }
 
     fun nextYearly(eventAt: Long, now: Long, countDown: Boolean): Long {

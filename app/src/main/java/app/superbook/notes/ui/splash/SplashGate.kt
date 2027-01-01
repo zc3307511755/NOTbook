@@ -26,7 +26,7 @@ import androidx.compose.ui.unit.dp
 import app.superbook.notes.ui.icons.SuperbookMark
 import kotlinx.coroutines.delay
 
-internal const val SPLASH_MS = 2000L
+internal const val SPLASH_MS = 500L
 
 @Composable
 fun SplashGate(content: @Composable () -> Unit) {

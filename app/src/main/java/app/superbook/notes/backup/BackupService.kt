@@ -45,6 +45,7 @@ class BackupService(
                 createdAt = att.createdAt,
                 encrypted = att.encrypted,
                 zipEntry = entry,
+                sha256B64 = BackupIntegrity.sha256B64(bytes),
             )
         }
         val backupCountdowns = countdowns.map { item ->
@@ -88,8 +89,13 @@ class BackupService(
         return dest
     }
 
+    fun verify(password: CharArray, blob: ByteArray): BackupCheckResult = BackupIntegrity.verify(password, blob)
+
     fun preview(password: CharArray, blob: ByteArray, localNotes: List<NoteEntity>): BackupPreview {
-        val (payload, filesMap) = BackupCodec.decode(password, blob)
+        val checked = BackupIntegrity.verify(password, blob)
+        require(checked.ok) { checked.message }
+        val payload = checked.payload ?: error("备份缺少数据")
+        val filesMap = checked.files
         val localById = localNotes.associateBy { it.uuid }
         val notebookNames = payload.notebooks.associate { it.uuid to it.name }
         val conflicts = payload.notes.mapNotNull { remote ->
@@ -128,9 +134,33 @@ class BackupService(
     ): RestoreResult {
         val existing = dbRestoreGet(restoreId)
         if (existing?.state == "COMMITTED") return RestoreResult()
-        val (payload, fileMap) = BackupCodec.decode(password, blob)
+        val checked = BackupIntegrity.verify(password, blob)
+        require(checked.ok) { checked.message }
+        val payload = checked.payload ?: error("备份缺少数据")
+        val fileMap = checked.files
         preflight(payload, fileMap)
+        val snapshot = snapshotLocalFiles()
         val preferBackup = defaultChoice == ConflictChoice.OVERWRITE
+        return try {
+            restoreVerified(payload, fileMap, choices, restoreId, notebookPasswords, defaultChoice, preserveExistingAuxiliary, preferBackup)
+        } catch (t: Throwable) {
+            restoreSnapshot(snapshot)
+            throw t
+        } finally {
+            snapshot.deleteRecursively()
+        }
+    }
+
+    private suspend fun restoreVerified(
+        payload: BackupPayload,
+        fileMap: Map<String, ByteArray>,
+        choices: Map<String, ConflictChoice>,
+        restoreId: String,
+        notebookPasswords: Map<String, CharArray>,
+        defaultChoice: ConflictChoice,
+        preserveExistingAuxiliary: Boolean,
+        preferBackup: Boolean,
+    ): RestoreResult {
         return inTransaction {
             payload.notebooks.forEach { remote ->
                 val local = repo.getNotebook(remote.uuid)
@@ -248,6 +278,34 @@ class BackupService(
             repo.notifyDataChanged()
             RestoreResult(skippedEncrypted, skippedTrashedBackup)
         }
+    }
+
+    private fun snapshotLocalFiles(): File {
+        val dir = File(files.backupDir, "restore-rollback-${UUID.randomUUID()}")
+        dir.mkdirs()
+        copyDir(files.root, File(dir, "attachments"))
+        copyDir(files.noteBackgrounds, File(dir, "note-backgrounds"))
+        copyDir(files.countdownBg, File(dir, "countdown"))
+        copyDir(files.signatures, File(dir, "signatures"))
+        return dir
+    }
+
+    private fun restoreSnapshot(snapshot: File) {
+        replaceDir(File(snapshot, "attachments"), files.root)
+        replaceDir(File(snapshot, "note-backgrounds"), files.noteBackgrounds)
+        replaceDir(File(snapshot, "countdown"), files.countdownBg)
+        replaceDir(File(snapshot, "signatures"), files.signatures)
+    }
+
+    private fun copyDir(from: File, to: File) {
+        to.mkdirs()
+        if (from.exists()) from.copyRecursively(to, overwrite = true)
+    }
+
+    private fun replaceDir(from: File, to: File) {
+        to.deleteRecursively()
+        to.mkdirs()
+        if (from.exists()) from.copyRecursively(to, overwrite = true)
     }
 
     private fun choiceFor(

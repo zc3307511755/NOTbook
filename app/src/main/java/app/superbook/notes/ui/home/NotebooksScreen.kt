@@ -243,15 +243,26 @@ fun NotebookNotesScreen(
             title = { Text(if (notebook?.encrypted == true) "解除加密" else "加密笔记本") },
             text = {
                 Column {
-                    Text("加密后，未解锁时这些笔记不会出现在时间线和搜索中。密码至少 4 位。")
+                    Text(
+                        if (notebook?.encrypted == true) {
+                            "解除加密后，这些笔记会恢复为普通本地笔记。请输入当前笔记本密码。如果忘记密码，无法找回，也无法解除加密。"
+                        } else {
+                            "加密后，未解锁时这些笔记不会出现在时间线和搜索中。新密码至少 6 位。如果忘记笔记本密码，无法找回。"
+                        },
+                    )
                     OutlinedTextField(value = password, onValueChange = { password = it; encryptError = null }, label = { Text("密码") }, visualTransformation = PasswordVisualTransformation())
                     if (encryptError != null) Text(encryptError!!, color = MaterialTheme.colorScheme.error)
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
-                    if (password.length < 4) {
-                        encryptError = "密码至少 4 位"
+                    val removing = notebook?.encrypted == true
+                    if (removing && password.length < 4) {
+                        encryptError = "请输入当前笔记本密码"
+                        return@TextButton
+                    }
+                    if (!removing && password.length < 6) {
+                        encryptError = "新密码至少 6 位"
                         return@TextButton
                     }
                     scope.launch {
@@ -273,7 +284,7 @@ fun NotebookNotesScreen(
                             encryptError = "密码不正确"
                         }
                     }
-                }) { Text("确定") }
+                }) { Text(if (notebook?.encrypted == true) "解除加密" else "加密") }
             },
             dismissButton = { TextButton(onClick = { encryptDialog = false }) { Text("取消") } },
         )

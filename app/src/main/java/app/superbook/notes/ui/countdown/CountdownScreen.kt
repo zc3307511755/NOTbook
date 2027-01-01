@@ -54,7 +54,6 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
-import kotlin.math.abs
 
 @Composable
 fun CountdownScreen(container: AppContainer, focusId: String? = null, createSignal: Int = 0) {
@@ -88,6 +87,11 @@ fun CountdownScreen(container: AppContainer, focusId: String? = null, createSign
                         focused = item.uuid == focusId,
                         onEdit = { editing = item },
                         onDelete = { confirmDelete = item },
+                        onTogglePin = {
+                            scope.launch {
+                                container.repo.upsertCountdown(item.copy(pinned = !item.pinned, updatedAt = System.currentTimeMillis()))
+                            }
+                        },
                     )
                 }
             }
@@ -129,6 +133,7 @@ private fun CountdownCard(
     focused: Boolean,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
+    onTogglePin: () -> Unit,
 ) {
     val days = CountdownMath.daysBetween(item.eventAt, System.currentTimeMillis(), item.countDown, item.repeatYearly)
     GlassSurface(
@@ -155,16 +160,21 @@ private fun CountdownCard(
             Column(Modifier.padding(16.dp)) {
                 Text(item.title, style = MaterialTheme.typography.titleMedium)
                 Text(
-                    abs(days).toString() + when {
-                        item.countDown && days < 0 -> " 天前"
-                        item.countDown -> " 天后"
-                        else -> " 天了"
-                    },
+                    CountdownMath.wording(days, item.countDown),
                     style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.secondary,
                 )
-                Text(if (item.repeatYearly) "每年重复" else "不重复", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton(onClick = onDelete) { Text("删除") }
+                Text(
+                    listOf(
+                        if (item.pinned) "已置顶" else null,
+                        if (item.repeatYearly) "每年重复" else "不重复",
+                    ).filterNotNull().joinToString(" · "),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row {
+                    TextButton(onClick = onTogglePin) { Text(if (item.pinned) "取消置顶" else "置顶") }
+                    TextButton(onClick = onDelete) { Text("删除") }
+                }
             }
         }
     }
@@ -182,6 +192,7 @@ private fun CountdownEditor(
     var title by remember { mutableStateOf(existing?.title.orEmpty()) }
     var countDown by remember { mutableStateOf(existing?.countDown ?: true) }
     var yearly by remember { mutableStateOf(existing?.repeatYearly ?: false) }
+    var pinned by remember { mutableStateOf(existing?.pinned ?: false) }
     var bg by remember { mutableStateOf(existing?.backgroundPath) }
     var pendingBg by remember { mutableStateOf<ByteArray?>(null) }
     var eventAt by remember {
@@ -229,6 +240,10 @@ private fun CountdownEditor(
                     Text("每年重复", modifier = Modifier.weight(1f))
                     Switch(yearly, { yearly = it })
                 }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("置顶", modifier = Modifier.weight(1f))
+                    Switch(pinned, { pinned = it })
+                }
                 FilterChip(
                     selected = pendingBg != null || bg != null,
                     onClick = { picker.launch("image/*") },
@@ -255,7 +270,7 @@ private fun CountdownEditor(
                             backgroundPath = storedBg,
                             createdAt = existing?.createdAt ?: System.currentTimeMillis(),
                             updatedAt = System.currentTimeMillis(),
-                            pinned = existing?.pinned ?: false,
+                            pinned = pinned,
                         )
                     )
                     onDismiss()

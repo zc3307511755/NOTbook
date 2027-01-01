@@ -11,6 +11,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,16 +21,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.fragment.app.FragmentActivity
 
 @Composable
-fun LockScreen(onUnlock: suspend (String) -> Boolean) {
+fun LockScreen(
+    biometricEnabled: Boolean,
+    onUnlock: suspend (String) -> Boolean,
+    onBiometricUnlock: () -> Unit,
+) {
     var pin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    val activity = LocalContext.current as? FragmentActivity
+    val biometricAvailable = activity != null && biometricEnabled && BiometricUnlock.available(activity)
     Column(
         modifier = Modifier.fillMaxSize().padding(32.dp),
         verticalArrangement = Arrangement.Center,
@@ -55,12 +64,36 @@ fun LockScreen(onUnlock: suspend (String) -> Boolean) {
         }
         Spacer(Modifier.height(16.dp))
         Button(
-            onClick = {
-                busy = true
-            },
+            onClick = { busy = true },
             enabled = pin.isNotBlank() && !busy,
             modifier = Modifier.fillMaxWidth(),
         ) { Text("解锁") }
+        if (biometricAvailable) {
+            Spacer(Modifier.height(12.dp))
+            OutlinedButton(
+                onClick = {
+                    BiometricUnlock.prompt(
+                        activity = activity!!,
+                        onSuccess = onBiometricUnlock,
+                        onError = { error = it },
+                    )
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("使用指纹或面容解锁") }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "生物识别由系统管理，应用不会读取指纹或面容数据。失败时仍可用密码解锁。",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        } else if (biometricEnabled) {
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "当前设备无法使用生物识别，请输入密码。",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
         androidx.compose.runtime.LaunchedEffect(busy) {
             if (!busy) return@LaunchedEffect
             val ok = onUnlock(pin)

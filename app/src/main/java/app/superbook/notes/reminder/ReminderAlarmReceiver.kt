@@ -28,6 +28,10 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val reminderId = intent.getStringExtra(ReminderScheduler.EXTRA_REMINDER_ID) ?: return@launch
+                if (reminderId == ReminderMath.TEST_REMINDER_ID) {
+                    showTest(context)
+                    return@launch
+                }
                 val reminder = app.container.repo.allReminders().firstOrNull { it.uuid == reminderId } ?: return@launch
                 if (!reminder.enabled) return@launch
                 if (reminder.type == ReminderTypes.DAILY_WRITE && !app.container.settings.current().dailyReminderEnabled) {
@@ -63,6 +67,31 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
                 pending.finish()
             }
         }
+    }
+
+    private fun showTest(context: Context): Boolean {
+        if (!notificationsAllowed(context)) return false
+        ensureChannel(context)
+        val open = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pi = PendingIntent.getActivity(
+            context,
+            ReminderMath.TEST_REQUEST_CODE,
+            open,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notification = NotificationCompat.Builder(context, CHANNEL)
+            .setSmallIcon(R.drawable.ic_shortcut_todo)
+            .setContentTitle("测试提醒")
+            .setContentText("这是一条测试提醒。系统优化可能影响送达。")
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .build()
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.notify(ReminderMath.TEST_REQUEST_CODE, notification)
+        return true
     }
 
     private suspend fun show(context: Context, app: SuperbookApp, noteUuid: String?, type: String): Boolean {

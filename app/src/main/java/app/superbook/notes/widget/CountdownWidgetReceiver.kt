@@ -18,6 +18,8 @@ class CountdownWidgetReceiver : AppWidgetProvider() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val app = context.applicationContext as SuperbookApp
+                val settings = app.container.settings.current()
+                val dark = WidgetTheme.isDark(context, settings.darkMode)
                 val appLocked = app.container.settings.lockEnabled() && !app.container.session.appUnlocked
                 val now = System.currentTimeMillis()
                 val all = app.container.repo.allCountdowns()
@@ -29,10 +31,14 @@ class CountdownWidgetReceiver : AppWidgetProvider() {
                     }
                 }
                 val today = CountdownMath.startOfDay(now)
-                val item = all.filter { nextAt(it) >= today }.minByOrNull { nextAt(it) }
+                val pinned = all.filter { it.pinned }
+                val item = pinned.filter { nextAt(it) >= today }.minByOrNull { nextAt(it) }
+                    ?: pinned.maxByOrNull { nextAt(it) }
+                    ?: all.filter { nextAt(it) >= today }.minByOrNull { nextAt(it) }
                     ?: all.maxByOrNull { nextAt(it) }
                 appWidgetIds.forEach { id ->
                     val views = RemoteViews(context.packageName, R.layout.widget_countdown)
+                    WidgetTheme.applyCountdown(views, dark)
                     if (appLocked) {
                         views.setTextViewText(R.id.widget_countdown_title, "已锁定")
                         views.setTextViewText(R.id.widget_countdown_days, "—")

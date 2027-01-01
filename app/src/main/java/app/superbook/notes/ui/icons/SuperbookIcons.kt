@@ -84,9 +84,19 @@ fun IconCountdown(modifier: Modifier = Modifier, tint: Color) {
     Canvas(modifier.size(24.dp)) {
         val s = size.minDimension
         val stroke = s * 0.08f
-        drawCircle(tint, s * 0.46f, center = Offset(s * 0.5f, s * 0.52f), style = Stroke(width = stroke))
-        drawLine(tint, Offset(s * 0.5f, s * 0.52f), Offset(s * 0.5f, s * 0.32f), strokeWidth = stroke, cap = StrokeCap.Round)
-        drawLine(tint, Offset(s * 0.5f, s * 0.52f), Offset(s * 0.64f, s * 0.58f), strokeWidth = stroke, cap = StrokeCap.Round)
+        drawRoundRect(
+            tint,
+            topLeft = Offset(s * 0.16f, s * 0.22f),
+            size = Size(s * 0.68f, s * 0.62f),
+            cornerRadius = CornerRadius(s * 0.08f),
+            style = Stroke(width = stroke),
+        )
+        drawLine(tint, Offset(s * 0.16f, s * 0.40f), Offset(s * 0.84f, s * 0.40f), strokeWidth = stroke)
+        drawLine(tint, Offset(s * 0.34f, s * 0.14f), Offset(s * 0.34f, s * 0.30f), strokeWidth = stroke, cap = StrokeCap.Round)
+        drawLine(tint, Offset(s * 0.66f, s * 0.14f), Offset(s * 0.66f, s * 0.30f), strokeWidth = stroke, cap = StrokeCap.Round)
+        drawCircle(tint, s * 0.05f, center = Offset(s * 0.38f, s * 0.56f))
+        drawCircle(tint, s * 0.05f, center = Offset(s * 0.54f, s * 0.56f))
+        drawCircle(tint, s * 0.05f, center = Offset(s * 0.70f, s * 0.56f))
     }
 }
 
@@ -105,12 +115,20 @@ fun IconSettings(modifier: Modifier = Modifier, tint: Color) {
     Canvas(modifier.size(24.dp)) {
         val s = size.minDimension
         val stroke = s * 0.08f
-        drawCircle(tint, s * 0.22f, center = Offset(s * 0.5f, s * 0.5f), style = Stroke(width = stroke))
-        repeat(6) { i ->
-            val angle = Math.toRadians((i * 60).toDouble())
-            val cx = s * 0.5f + (kotlin.math.cos(angle) * s * 0.32f).toFloat()
-            val cy = s * 0.5f + (kotlin.math.sin(angle) * s * 0.32f).toFloat()
-            drawCircle(tint, s * 0.06f, center = Offset(cx, cy))
+        val cx = s * 0.5f
+        val cy = s * 0.5f
+        drawCircle(tint, s * 0.16f, center = Offset(cx, cy), style = Stroke(width = stroke))
+        repeat(8) { i ->
+            val angle = Math.toRadians((i * 45).toDouble())
+            val inner = s * 0.26f
+            val outer = s * 0.42f
+            drawLine(
+                tint,
+                Offset(cx + (kotlin.math.cos(angle) * inner).toFloat(), cy + (kotlin.math.sin(angle) * inner).toFloat()),
+                Offset(cx + (kotlin.math.cos(angle) * outer).toFloat(), cy + (kotlin.math.sin(angle) * outer).toFloat()),
+                strokeWidth = stroke * 1.4f,
+                cap = StrokeCap.Round,
+            )
         }
     }
 }

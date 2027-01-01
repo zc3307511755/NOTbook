@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import app.superbook.notes.data.db.ReminderEntity
+import app.superbook.notes.data.prefs.SettingsStore
 import app.superbook.notes.data.repo.NotesRepository
 import app.superbook.notes.data.repo.ReminderTypes
 import app.superbook.notes.domain.ReminderMath
@@ -15,15 +16,52 @@ import app.superbook.notes.domain.ReminderMath
 class ReminderScheduler(
     private val context: Context,
     private val repo: NotesRepository,
+    private val settings: SettingsStore? = null,
 ) {
     private val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
 
     suspend fun rescheduleAll() {
+        var scheduled = 0
+        var failed = 0
         repo.allReminders().forEach { reminder ->
             val note = reminder.noteUuid?.let { repo.getNote(it) }
             val trashed = reminder.noteUuid != null && (note == null || note.deletedAt != null)
-            if (reminder.enabled && !trashed) schedule(reminder) else cancel(reminder.requestCode)
+            if (reminder.enabled && !trashed) {
+                val ok = schedule(reminder)
+                if (ok) scheduled++ else failed++
+            } else {
+                cancel(reminder.requestCode)
+            }
         }
+        val result = if (failed == 0) {
+            "已重新安排 $scheduled 条提醒。系统省电策略可能影响送达。"
+        } else {
+            "已安排 $scheduled 条提醒，$failed 条未能登记。系统省电策略可能影响送达。"
+        }
+        settings?.recordScheduleResult(result)
+    }
+
+    suspend fun scheduleTestReminder(delayMs: Long = 60_000L): String {
+        val triggerAt = System.currentTimeMillis() + delayMs
+        val reminder = ReminderEntity(
+            uuid = ReminderMath.TEST_REMINDER_ID,
+            noteUuid = null,
+            type = ReminderTypes.TEST,
+            eventAt = triggerAt,
+            leadTimeMinutes = 0,
+            repeatRule = "NONE",
+            enabled = true,
+            requestCode = ReminderMath.TEST_REQUEST_CODE,
+            updatedAt = System.currentTimeMillis(),
+        )
+        val ok = schedule(reminder, persist = false)
+        val result = if (ok) {
+            "测试提醒已安排，大约 1 分钟后尝试送达。这不保证一定会出现。"
+        } else {
+            "测试提醒未能登记。请检查通知和精确闹钟权限。"
+        }
+        settings?.recordScheduleResult(result)
+        return result
     }
 
     fun exactAlarmsAllowed(): Boolean {
@@ -41,15 +79,15 @@ class ReminderScheduler(
         }
     }
 
-    suspend fun schedule(reminder: ReminderEntity) {
+    suspend fun schedule(reminder: ReminderEntity, persist: Boolean = true): Boolean {
         if (!reminder.enabled) {
             cancel(reminder.requestCode)
-            return
+            return true
         }
         val now = System.currentTimeMillis()
         var scheduled = reminder
         val triggerAt = when (reminder.type) {
-            ReminderTypes.DAILY_WRITE -> reminder.eventAt
+            ReminderTypes.DAILY_WRITE, ReminderTypes.TEST -> reminder.eventAt
             else -> {
                 val nextEvent = ReminderMath.nextEventToFire(
                     reminder.eventAt,
@@ -58,13 +96,14 @@ class ReminderScheduler(
                     now,
                 )
                 if (nextEvent == null) {
-                    repo.upsertReminder(reminder.copy(enabled = false, updatedAt = now))
+                    if (persist) repo.upsertReminder(reminder.copy(enabled = false, updatedAt = now))
                     cancel(reminder.requestCode)
-                    return
+                    settings?.recordScheduleResult("有一条提醒已过期，没有重新安排")
+                    return false
                 }
                 if (nextEvent != reminder.eventAt) {
                     scheduled = reminder.copy(eventAt = nextEvent, updatedAt = now)
-                    repo.upsertReminder(scheduled)
+                    if (persist) repo.upsertReminder(scheduled)
                 }
                 ReminderMath.fireAt(nextEvent, reminder.leadTimeMinutes)
             }
@@ -82,14 +121,21 @@ class ReminderScheduler(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val whenAt = triggerAt.coerceAtLeast(System.currentTimeMillis() + 1_000L)
-        try {
+        return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, whenAt, pi)
             } else {
                 alarmManager.setExact(AlarmManager.RTC_WAKEUP, whenAt, pi)
             }
+            if (persist) settings?.recordScheduleResult("提醒已安排。系统省电策略可能影响送达。")
+            true
         } catch (_: SecurityException) {
             alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, whenAt, pi)
+            if (persist) settings?.recordScheduleResult("精确闹钟不可用，已改用非精确安排。提醒可能被推迟。")
+            true
+        } catch (t: Exception) {
+            settings?.recordScheduleResult("提醒登记失败：${t.message ?: "未知错误"}")
+            false
         }
     }
 

@@ -59,6 +59,7 @@ object BackupCodec {
         require(blob.size >= 8 + headerLen) { "备份文件损坏" }
         val headerJson = blob.copyOfRange(8, 8 + headerLen).decodeToString()
         val header = json.decodeFromString<BackupHeader>(headerJson)
+        require(header.version <= BackupIntegrity.SUPPORTED_VERSION) { "备份格式版本不受支持" }
         val salt = Base64.getDecoder().decode(header.saltB64)
         val key = CryptoEngine.deriveKey(password, salt, header.iterations)
         val zipBytes = try {
