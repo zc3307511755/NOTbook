@@ -61,6 +61,7 @@ import app.superbook.notes.domain.Limits
 import app.superbook.notes.domain.CountdownWidgetMath
 import app.superbook.notes.domain.EditorLineSpacing
 import app.superbook.notes.domain.EditorTextSize
+import app.superbook.notes.domain.DefaultNewNoteNotebook
 import app.superbook.notes.domain.KeepScreenOn
 import app.superbook.notes.domain.ListDensity
 import app.superbook.notes.domain.ListTextSize
@@ -479,6 +480,35 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                     )
+                    SettingsRowDivider()
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(DefaultNewNoteNotebook.TITLE, style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            DefaultNewNoteNotebook.HINT,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        val selectedDefault = DefaultNewNoteNotebook.selectedChoice(
+                            settings.defaultNewNoteNotebook,
+                            notebooks,
+                        )
+                        FilterChip(
+                            selected = selectedDefault.isEmpty(),
+                            onClick = {
+                                scope.launch { container.settings.setDefaultNewNoteNotebook(null) }
+                            },
+                            label = { Text(DefaultNewNoteNotebook.UNCATEGORIZED_LABEL) },
+                        )
+                        notebooks.forEach { item ->
+                            FilterChip(
+                                selected = selectedDefault == item.uuid,
+                                onClick = {
+                                    scope.launch { container.settings.setDefaultNewNoteNotebook(item.uuid) }
+                                },
+                                label = { Text(DefaultNewNoteNotebook.pickerLabel(item)) },
+                            )
+                        }
+                    }
                     SettingsRowDivider()
                     SettingSwitch("使用自定义签名", settings.useCustomSignature) { scope.launch { container.settings.setUseSignature(it) } }
                     SettingsRowDivider()

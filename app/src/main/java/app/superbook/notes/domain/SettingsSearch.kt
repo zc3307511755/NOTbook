@@ -36,6 +36,7 @@ object SettingsSearch {
         SettingsSearchItem("editor-text-size", "编辑器文字大小", "正文可选小、标准或大。选择只留在这台手机。", listOf("文字大小", "字号", "编辑器", "小", "标准", "大", "正文"), SettingsSearchTarget.EDITOR),
         SettingsSearchItem("editor-line-spacing", "编辑器行距", "正文可选紧凑、标准或宽松。选择只留在这台手机。", listOf("行距", "行间距", "紧凑", "宽松", "编辑器", "正文"), SettingsSearchTarget.EDITOR),
         SettingsSearchItem("keep-screen-on", "写笔记时保持屏幕常亮", "打开后编辑器保持屏幕常亮。默认关闭。离开编辑器后恢复原来的熄屏时间。", listOf("常亮", "屏幕", "写笔记", "熄屏", "编辑器"), SettingsSearchTarget.EDITOR),
+        SettingsSearchItem("default-new-note-notebook", "新建笔记默认笔记本", "从主页新建笔记时放入未分类或指定笔记本。选择只留在这台手机。", listOf("新建笔记默认笔记本", "默认笔记本", "新建笔记", "未分类", "笔记本"), SettingsSearchTarget.EDITOR),
         SettingsSearchItem("archive", "已归档", "查看归档笔记，或取消归档回到原来的笔记本。", listOf("归档", "已归档", "取消归档"), SettingsSearchTarget.ARCHIVE),
         SettingsSearchItem("unfinished-todos", "未完成待办", "查看还有未勾选待办的笔记。锁定笔记本未解锁时不显示标题和待办。", listOf("待办", "未完成", "未完成待办", "勾选"), SettingsSearchTarget.UNFINISHED_TODOS),
         SettingsSearchItem("export-all-markdown", "导出全部笔记为 Markdown", "把未归档、未删除的笔记导出为 Markdown 压缩包。这不是加密备份。", listOf("导出", "Markdown", "全部笔记", "压缩包", "zip"), SettingsSearchTarget.EXPORT_ALL_MARKDOWN),

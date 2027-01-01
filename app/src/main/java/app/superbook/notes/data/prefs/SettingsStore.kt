@@ -69,6 +69,8 @@ data class AppSettings(
     val editorLineSpacing: String = EditorLineSpacing.STANDARD,
     val keepScreenOnWhileWriting: Boolean = false,
     val reminderSnoozes: List<ReminderSnoozeRecord> = emptyList(),
+    val defaultNewNoteNotebook: String = "",
+    val lastMainTab: String = "",
 )
 
 class SettingsStore(private val context: Context) {
@@ -114,6 +116,8 @@ class SettingsStore(private val context: Context) {
         val editorLineSpacing = stringPreferencesKey("editor_line_spacing")
         val keepScreenOnWhileWriting = booleanPreferencesKey("keep_screen_on_while_writing")
         val reminderSnoozes = stringPreferencesKey("reminder_snoozes")
+        val defaultNewNoteNotebook = stringPreferencesKey("default_new_note_notebook")
+        val lastMainTab = stringPreferencesKey("last_main_tab")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -157,6 +161,8 @@ class SettingsStore(private val context: Context) {
             editorLineSpacing = EditorLineSpacing.normalize(p[Keys.editorLineSpacing]),
             keepScreenOnWhileWriting = p[Keys.keepScreenOnWhileWriting] ?: false,
             reminderSnoozes = decodeSnoozes(p[Keys.reminderSnoozes]),
+            defaultNewNoteNotebook = app.superbook.notes.domain.DefaultNewNoteNotebook.normalize(p[Keys.defaultNewNoteNotebook]),
+            lastMainTab = app.superbook.notes.domain.LastMainTab.normalize(p[Keys.lastMainTab]).orEmpty(),
         )
     }
 
@@ -260,6 +266,18 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setKeepScreenOnWhileWriting(value: Boolean) = context.dataStore.edit {
         it[Keys.keepScreenOnWhileWriting] = value
+    }
+
+    suspend fun setDefaultNewNoteNotebook(uuid: String?) = context.dataStore.edit { prefs ->
+        val choice = app.superbook.notes.domain.DefaultNewNoteNotebook.normalize(uuid)
+        if (choice.isEmpty()) prefs.remove(Keys.defaultNewNoteNotebook)
+        else prefs[Keys.defaultNewNoteNotebook] = choice
+    }
+
+    suspend fun setLastMainTab(tab: String) = context.dataStore.edit { prefs ->
+        val remembered = app.superbook.notes.domain.LastMainTab.normalize(tab)
+        if (remembered == null) prefs.remove(Keys.lastMainTab)
+        else prefs[Keys.lastMainTab] = remembered
     }
 
     suspend fun reminderSnoozes(): List<ReminderSnoozeRecord> = current().reminderSnoozes
