@@ -84,6 +84,7 @@ import app.superbook.notes.AppContainer
 import app.superbook.notes.data.db.ReminderEntity
 import app.superbook.notes.data.prefs.AppSettings
 import app.superbook.notes.data.repo.RepeatRules
+import app.superbook.notes.domain.EditorLineSpacing
 import app.superbook.notes.domain.EditorTextSize
 import app.superbook.notes.domain.Limits
 import app.superbook.notes.domain.MarkdownLink
@@ -414,6 +415,20 @@ fun EditorScreen(
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(text = { Text(if (state.note?.pinnedAt != null) "取消置顶" else "置顶") }, onClick = { vm.pin(state.note?.pinnedAt == null); menu = false })
                         DropdownMenuItem(text = { Text(if (state.note?.favoritedAt != null) "取消收藏" else "收藏") }, onClick = { vm.favorite(state.note?.favoritedAt == null); menu = false })
+                        DropdownMenuItem(
+                            text = { Text(if (state.note?.archivedAt != null) "取消归档" else "归档") },
+                            onClick = {
+                                menu = false
+                                scope.launch {
+                                    val wasArchived = state.note?.archivedAt != null
+                                    val result = runCatching {
+                                        if (wasArchived) vm.unarchiveAndReload() else vm.archiveAndWait()
+                                    }
+                                    result.onFailure { vm.showMessage(it.message ?: "无法更新归档") }
+                                    if (result.isSuccess && !wasArchived) leave()
+                                }
+                            },
+                        )
                         DropdownMenuItem(text = { Text("复制笔记") }, onClick = {
                             menu = false
                             scope.launch {
@@ -556,6 +571,14 @@ fun EditorScreen(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 )
             }
+            if (state.note?.archivedAt != null) {
+                Text(
+                    "这条笔记已归档，不会出现在时间线、笔记本列表、收藏、最近打开、日历或普通搜索里。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
             if (state.message != null) {
                 Text(state.message!!, color = MaterialTheme.colorScheme.secondary, modifier = Modifier.padding(horizontal = 16.dp))
             }
@@ -577,6 +600,7 @@ fun EditorScreen(
                         highlight = highlight,
                         indentDefault = settings.indentFirstLine,
                         editorTextSize = settings.editorTextSize,
+                        editorLineSpacing = settings.editorLineSpacing,
                         onChange = { vm.updateBlock(block.id, it) },
                         onToggle = { vm.toggleTodo(block.id) },
                         onLinkClick = { pendingLink = it },
@@ -876,6 +900,7 @@ private fun BlockEditor(
     highlight: Boolean,
     indentDefault: Boolean,
     editorTextSize: String,
+    editorLineSpacing: String,
     onChange: ((NoteBlock) -> NoteBlock) -> Unit,
     onToggle: () -> Unit,
     onLinkClick: (MarkdownLink) -> Unit,
@@ -885,6 +910,12 @@ private fun BlockEditor(
     val bodySp = EditorTextSize.bodySp(editorTextSize).sp
     val headingSp = EditorTextSize.headingSp(editorTextSize).sp
     val compactSp = EditorTextSize.compactSp(editorTextSize).sp
+    val bodyLineHeight = EditorLineSpacing.lineHeightSp(EditorTextSize.bodySp(editorTextSize), editorLineSpacing)?.sp
+        ?: androidx.compose.ui.unit.TextUnit.Unspecified
+    val headingLineHeight = EditorLineSpacing.lineHeightSp(EditorTextSize.headingSp(editorTextSize), editorLineSpacing)?.sp
+        ?: androidx.compose.ui.unit.TextUnit.Unspecified
+    val compactLineHeight = EditorLineSpacing.lineHeightSp(EditorTextSize.compactSp(editorTextSize), editorLineSpacing)?.sp
+        ?: androidx.compose.ui.unit.TextUnit.Unspecified
     val fieldColors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
         focusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
         unfocusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.62f),
@@ -898,6 +929,7 @@ private fun BlockEditor(
             colors = fieldColors,
             textStyle = TextStyle(
                 fontSize = if (block.heading) headingSp else bodySp,
+                lineHeight = if (block.heading) headingLineHeight else bodyLineHeight,
                 fontWeight = if (block.heading || block.bold) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Normal,
                 fontStyle = if (block.italic) androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal,
                 textDecoration = blockDecorations(block.underline, block.strikethrough),
@@ -914,6 +946,7 @@ private fun BlockEditor(
                 colors = fieldColors,
                 textStyle = TextStyle(
                     fontSize = bodySp,
+                    lineHeight = bodyLineHeight,
                     textDecoration = blockDecorations(block.underline, block.strikethrough || block.checked),
                     fontWeight = if (block.bold) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Normal,
                     fontStyle = if (block.italic) androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal,
@@ -930,6 +963,7 @@ private fun BlockEditor(
                 colors = fieldColors,
                 textStyle = TextStyle(
                     fontSize = bodySp,
+                    lineHeight = bodyLineHeight,
                     fontWeight = if (block.bold) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Normal,
                     fontStyle = if (block.italic) androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal,
                     textDecoration = blockDecorations(block.underline, block.strikethrough),
@@ -945,6 +979,7 @@ private fun BlockEditor(
                 colors = fieldColors,
                 textStyle = TextStyle(
                     fontSize = bodySp,
+                    lineHeight = bodyLineHeight,
                     fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
                     fontWeight = if (block.bold) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Normal,
                     textDecoration = blockDecorations(block.underline, block.strikethrough),
@@ -957,7 +992,7 @@ private fun BlockEditor(
             onValueChange = { text -> onChange { block -> (block as? NoteBlock.Code)?.copy(text = text) ?: block } },
             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).background(bg),
             colors = fieldColors,
-            textStyle = TextStyle(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = compactSp),
+            textStyle = TextStyle(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = compactSp, lineHeight = compactLineHeight),
             placeholder = { Text("代码") },
         )
         is NoteBlock.Attachment -> Box(Modifier.fillMaxWidth().background(bg)) {

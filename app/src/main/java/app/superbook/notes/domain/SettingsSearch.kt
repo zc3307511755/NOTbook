@@ -13,6 +13,7 @@ enum class SettingsSearchTarget {
     UPDATE,
     WIDGETS,
     EDITOR,
+    ARCHIVE,
 }
 
 data class SettingsSearchItem(
@@ -28,11 +29,13 @@ object SettingsSearch {
         SettingsSearchItem("account", "账号", "登录、退出和修改密码。登录不会同步笔记。", listOf("账号", "登录", "注册", "邮箱"), SettingsSearchTarget.ACCOUNT),
         SettingsSearchItem("theme", "主题", "显示模式、列表密度、默认纸张和自定义背景。", listOf("主题", "外观", "深色", "浅色", "纸张", "背景", "密度", "舒适", "紧凑"), SettingsSearchTarget.THEME),
         SettingsSearchItem("editor-text-size", "编辑器文字大小", "正文可选小、标准或大。选择只留在这台手机。", listOf("文字大小", "字号", "编辑器", "小", "标准", "大", "正文"), SettingsSearchTarget.EDITOR),
+        SettingsSearchItem("editor-line-spacing", "编辑器行距", "正文可选紧凑、标准或宽松。选择只留在这台手机。", listOf("行距", "行间距", "紧凑", "宽松", "编辑器", "正文"), SettingsSearchTarget.EDITOR),
+        SettingsSearchItem("archive", "已归档", "查看归档笔记，或取消归档回到原来的笔记本。", listOf("归档", "已归档", "取消归档"), SettingsSearchTarget.ARCHIVE),
         SettingsSearchItem("reminders", "提醒", "每日写作提醒、通知、精确闹钟和稍后提醒。", listOf("提醒", "通知", "闹钟", "每日", "稍后", "推迟", "10分钟", "1小时"), SettingsSearchTarget.REMINDERS),
         SettingsSearchItem("backup", "备份", "本地加密备份与恢复。", listOf("备份", "恢复", "sbk", "自动备份"), SettingsSearchTarget.BACKUP),
         SettingsSearchItem("password", "密码", "应用密码锁。笔记本密码在对应笔记本里设置。", listOf("密码", "应用锁", "锁屏", "指纹", "面容"), SettingsSearchTarget.PASSWORD),
         SettingsSearchItem("account-password", "修改账号密码", "已登录时可修改账号密码。登录不会同步笔记。", listOf("密码", "账号", "修改密码"), SettingsSearchTarget.ACCOUNT),
-        SettingsSearchItem("trash", "回收站", "恢复或彻底删除笔记。", listOf("回收站", "删除"), SettingsSearchTarget.TRASH),
+        SettingsSearchItem("trash", "回收站", "恢复或彻底删除笔记。也可在回收站里搜索标题和正文。", listOf("回收站", "删除", "搜索回收站"), SettingsSearchTarget.TRASH),
         SettingsSearchItem("migrate", "局域网迁移", "在同一网络里迁移加密备份。", listOf("迁移", "局域网", "二维码"), SettingsSearchTarget.MIGRATE),
         SettingsSearchItem("tags", "标签", "管理笔记标签。", listOf("标签"), SettingsSearchTarget.TAGS),
         SettingsSearchItem("templates", "笔记模板", "使用或编辑模板。", listOf("模板"), SettingsSearchTarget.TEMPLATES),

@@ -542,7 +542,7 @@ internal fun rewriteAttachmentIds(body: String, idMap: Map<String, String>): Str
     return out
 }
 
-private fun NoteEntity.toBackup() = BackupNote(uuid, title, bodyJson, notebookUuid, createdAt, updatedAt, pinnedAt, deletedAt, paperId, charCount, attachmentCount, encrypted, revision, deviceId, backgroundPath, favoritedAt)
+private fun NoteEntity.toBackup() = BackupNote(uuid, title, bodyJson, notebookUuid, createdAt, updatedAt, pinnedAt, deletedAt, paperId, charCount, attachmentCount, encrypted, revision, deviceId, backgroundPath, favoritedAt, archivedAt)
 private fun NotebookEntity.toBackup() = BackupNotebook(
     uuid, name, sortOrder, createdAt, updatedAt, deletedAt, encrypted,
     kdfSalt?.let { Base64.getEncoder().encodeToString(it) },
@@ -554,7 +554,7 @@ private fun NotebookEntity.toBackup() = BackupNotebook(
 )
 private fun ReminderEntity.toBackup() = BackupReminder(uuid, noteUuid, type, eventAt, leadTimeMinutes, repeatRule, enabled, requestCode, updatedAt)
 private fun CountdownEntity.toBackup() = BackupCountdown(uuid, title, eventAt, countDown, repeatYearly, backgroundPath, createdAt, updatedAt, pinned)
-private fun BackupNote.toEntity() = NoteEntity(uuid, title, bodyJson, notebookUuid, createdAt, updatedAt, pinnedAt, deletedAt, paperId, charCount, attachmentCount, encrypted, revision, deviceId, dirty = true, backgroundPath = backgroundPath, favoritedAt = favoritedAt)
+private fun BackupNote.toEntity() = NoteEntity(uuid, title, bodyJson, notebookUuid, createdAt, updatedAt, pinnedAt, deletedAt, paperId, charCount, attachmentCount, encrypted, revision, deviceId, dirty = true, backgroundPath = backgroundPath, favoritedAt = favoritedAt, archivedAt = archivedAt)
 private fun TagEntity.toBackup() = BackupTag(uuid, name, nameKey, createdAt, updatedAt)
 private fun BackupTag.toEntity() = TagEntity(uuid, name, nameKey, createdAt, updatedAt)
 private fun TemplateEntity.toBackup() = BackupTemplate(uuid, name, bodyJson, builtIn, sortOrder, createdAt, updatedAt)

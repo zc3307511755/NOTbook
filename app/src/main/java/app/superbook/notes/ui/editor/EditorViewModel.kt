@@ -85,7 +85,9 @@ class EditorViewModel(
             }
         }
         val doc = container.repo.decodeDocument(note)
-        container.settings.rememberRecentOpen(note.uuid)
+        if (note.archivedAt == null) {
+            container.settings.rememberRecentOpen(note.uuid)
+        }
         val loaded = EditorState(
             note = note,
             document = doc,
@@ -376,6 +378,19 @@ class EditorViewModel(
     suspend fun deleteAndWait() {
         flush()
         container.trashNote(noteId)
+    }
+
+    suspend fun archiveAndWait() {
+        flush()
+        container.repo.archive(noteId)
+        val note = container.repo.getNote(noteId)
+        _state.value = _state.value.copy(note = note, message = "已归档。可在设置的已归档里找回。")
+    }
+
+    suspend fun unarchiveAndReload() {
+        container.repo.unarchive(noteId)
+        load()
+        _state.value = _state.value.copy(message = "已取消归档，笔记回到原来的笔记本。")
     }
 
     suspend fun discardIfEmpty() {

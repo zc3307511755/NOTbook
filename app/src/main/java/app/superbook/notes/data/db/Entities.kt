@@ -13,6 +13,7 @@ import androidx.room.PrimaryKey
         Index(value = ["pinnedAt"]),
         Index(value = ["favoritedAt"]),
         Index(value = ["createdAt"]),
+        Index(value = ["archivedAt"]),
     ],
 )
 data class NoteEntity(
@@ -33,6 +34,7 @@ data class NoteEntity(
     val dirty: Boolean,
     val backgroundPath: String? = null,
     val favoritedAt: Long? = null,
+    val archivedAt: Long? = null,
 )
 
 @Entity(tableName = "notebooks")

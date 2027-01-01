@@ -63,7 +63,7 @@ fun NotebooksScreen(
     val scope = rememberCoroutineScope()
     androidx.compose.runtime.LaunchedEffect(notebooks) {
         counts = container.repo.allNotes()
-            .filter { it.deletedAt == null && it.notebookUuid != null }
+            .filter { it.deletedAt == null && it.archivedAt == null && it.notebookUuid != null }
             .groupingBy { it.notebookUuid!! }
             .eachCount()
     }
@@ -222,7 +222,7 @@ fun NotebookNotesScreen(
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             runCatching {
-                val ids = notes.filter { it.deletedAt == null }.map { it.uuid }
+                val ids = notes.filter { it.deletedAt == null && it.archivedAt == null }.map { it.uuid }
                 val tmp = File(container.files.exportDir, "notebook-$notebookId.pdf")
                 PdfExporter.writeNotes(container, ids, tmp)
                 context.contentResolver.openOutputStream(uri)?.use { out -> tmp.inputStream().use { it.copyTo(out) } }
@@ -294,7 +294,7 @@ fun NotebookNotesScreen(
             TextButton(onClick = { encryptError = null; encryptDialog = true }) { Text(if (notebook?.encrypted == true) "加密设置" else "加密") }
             TextButton(onClick = {
                 scope.launch {
-                    val ids = notes.filter { it.deletedAt == null }.map { it.uuid }
+                    val ids = notes.filter { it.deletedAt == null && it.archivedAt == null }.map { it.uuid }
                     pdfPreview = PdfExporter.previewText(container, ids)
                 }
             }) { Text("导出 PDF") }
@@ -307,7 +307,7 @@ fun NotebookNotesScreen(
         },
         floating = { BlackPlusButton(onClick = onNew, contentDescription = "新建笔记") },
     ) { padding ->
-        val visible = notes.filter { it.deletedAt == null }
+        val visible = notes.filter { it.deletedAt == null && it.archivedAt == null }
         Box(Modifier.padding(padding).fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
                 if (selecting) {

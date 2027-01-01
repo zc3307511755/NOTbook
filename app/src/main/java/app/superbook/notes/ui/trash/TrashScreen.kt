@@ -16,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,8 +32,10 @@ import java.util.Locale
 import app.superbook.notes.AppContainer
 import app.superbook.notes.domain.Limits
 import app.superbook.notes.domain.TrashRestore
+import app.superbook.notes.domain.TrashSearch
 import app.superbook.notes.ui.components.EmptyStateMotion
 import app.superbook.notes.ui.components.GlassSurface
+import app.superbook.notes.ui.components.SearchBarField
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -50,8 +53,19 @@ fun TrashScreen(container: AppContainer, onBack: () -> Unit) {
     var confirmEmptyAgain by remember { mutableStateOf(false) }
     var missingNotebookNote by remember { mutableStateOf<String?>(null) }
     var status by remember { mutableStateOf<String?>(null) }
+    var query by remember { mutableStateOf("") }
+    var searchedNotes by remember { mutableStateOf(notes) }
+    val sessionRev by container.session.revision.collectAsState()
     val now = System.currentTimeMillis()
+    val visibleNotebooks = if (query.isBlank()) notebooks else notebooks.filter { it.name.contains(query.trim(), ignoreCase = true) }
+    val visibleNotes = if (query.isBlank()) notes else searchedNotes
     val selecting = selectedNotes.isNotEmpty() || selectedNotebooks.isNotEmpty()
+    val searching = query.isNotBlank()
+    val noSearchHits = searching && visibleNotes.isEmpty() && visibleNotebooks.isEmpty()
+
+    LaunchedEffect(query, notes, sessionRev) {
+        searchedNotes = if (query.isBlank()) notes else container.repo.searchTrash(query)
+    }
 
     app.superbook.notes.ui.components.SecondaryScaffold(title = "回收站", onBack = onBack) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
@@ -60,6 +74,17 @@ fun TrashScreen(container: AppContainer, onBack: () -> Unit) {
                 modifier = Modifier.padding(16.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            SearchBarField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = TrashSearch.PLACEHOLDER,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+            if (searching) {
+                TextButton(onClick = { query = "" }, modifier = Modifier.padding(horizontal = 8.dp)) {
+                    Text(TrashSearch.CLEAR)
+                }
+            }
             if (notes.isNotEmpty() || notebooks.isNotEmpty()) {
                 Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = {
@@ -67,8 +92,8 @@ fun TrashScreen(container: AppContainer, onBack: () -> Unit) {
                             selectedNotes = emptySet()
                             selectedNotebooks = emptySet()
                         } else {
-                            selectedNotes = notes.map { it.uuid }.toSet()
-                            selectedNotebooks = notebooks.map { it.uuid }.toSet()
+                            selectedNotes = visibleNotes.map { it.uuid }.toSet()
+                            selectedNotebooks = visibleNotebooks.map { it.uuid }.toSet()
                         }
                     }) { Text(if (selecting) "取消选择" else "全选") }
                     if (selecting) {
@@ -93,12 +118,14 @@ fun TrashScreen(container: AppContainer, onBack: () -> Unit) {
             }
             if (notes.isEmpty() && notebooks.isEmpty()) {
                 EmptyStateMotion("回收站是空的", "删除的笔记和笔记本会在这里保留一段时间。", Modifier.weight(1f))
+            } else if (noSearchHits) {
+                EmptyStateMotion(TrashSearch.EMPTY_TITLE, TrashSearch.EMPTY_BODY, Modifier.weight(1f))
             } else LazyColumn(
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                items(notebooks, key = { "nb-${it.uuid}" }) { notebook ->
+                items(visibleNotebooks, key = { "nb-${it.uuid}" }) { notebook ->
                     val deletedAt = notebook.deletedAt ?: now
                     GlassSurface(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp)) {
@@ -127,7 +154,7 @@ fun TrashScreen(container: AppContainer, onBack: () -> Unit) {
                         }
                     }
                 }
-                items(notes, key = { it.uuid }) { note ->
+                items(visibleNotes, key = { it.uuid }) { note ->
                     val deletedAt = note.deletedAt ?: now
                     GlassSurface(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp)) {
