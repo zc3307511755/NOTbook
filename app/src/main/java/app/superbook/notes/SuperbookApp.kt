@@ -1,6 +1,7 @@
 package app.superbook.notes
 
 import android.app.Application
+import app.superbook.notes.backup.AutoBackupScheduler
 import app.superbook.notes.reminder.ReminderAlarmReceiver
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,6 +31,7 @@ class SuperbookApp : Application() {
             container.repo.seedIfNeeded()
             container.purgeExpiredTrash()
             container.scheduler.rescheduleAll()
+            AutoBackupScheduler.rearm(this@SuperbookApp)
             container.refreshWidgets()
         }
     }

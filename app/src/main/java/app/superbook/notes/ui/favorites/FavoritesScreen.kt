@@ -28,8 +28,12 @@ fun FavoritesScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String
     val notebooks by container.repo.notebooks().collectAsState(initial = emptyList())
     val names = notebooks.associate { it.uuid to it.name }
     var previews by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var todoProgress by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     LaunchedEffect(notes) {
         previews = notes.associate { it.uuid to notePreview(container, it) }
+        todoProgress = notes.mapNotNull { note ->
+            app.superbook.notes.ui.home.noteTodoProgress(container, note)?.let { note.uuid to it }
+        }.toMap()
     }
     SecondaryScaffold(title = "收藏", onBack = onBack) { padding ->
         if (notes.isEmpty()) {
@@ -48,6 +52,7 @@ fun FavoritesScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String
                         onOpen = onOpen,
                         snippet = previews[note.uuid],
                         container = container,
+                        todoProgress = todoProgress[note.uuid],
                     )
                 }
             }

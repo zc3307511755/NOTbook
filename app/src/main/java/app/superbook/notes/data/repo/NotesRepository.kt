@@ -301,6 +301,17 @@ class NotesRepository(
         changed()
     }
 
+    suspend fun moveToNotebook(uuid: String, notebookUuid: String?) {
+        val note = requireOpenNote(uuid)
+        if (notebookUuid != null) {
+            val notebook = db.notebooks().get(notebookUuid) ?: error("目标笔记本不存在")
+            require(notebook.deletedAt == null) { "目标笔记本还在回收站里" }
+            if (notebook.encrypted && !session.isNotebookUnlocked(notebook.uuid)) error("请先解锁笔记本")
+        }
+        val document = decodeDocument(note)
+        saveNote(uuid, document, notebookUuid, note.paperId)
+    }
+
     suspend fun favorite(uuid: String, favorited: Boolean) {
         val note = requireOpenNote(uuid)
         db.notes().upsert(

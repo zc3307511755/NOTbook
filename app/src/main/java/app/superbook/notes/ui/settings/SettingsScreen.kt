@@ -401,7 +401,7 @@ fun SettingsScreen(
                         )
                     }
                     Text(
-                        "本版本不提供自动备份。请手动创建加密备份。自动备份不会默认开启。",
+                        "自动备份默认关闭。可在本地备份页选择文件夹和恢复口令后开启每天或每周备份。丢失恢复口令将无法还原自动备份。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),

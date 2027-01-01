@@ -1,0 +1,162 @@
+package app.superbook.notes.ui.home
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import app.superbook.notes.AppContainer
+import app.superbook.notes.data.db.NoteEntity
+import app.superbook.notes.data.db.NotebookEntity
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SwipeNoteRow(
+    note: NoteEntity,
+    selecting: Boolean,
+    onSwipeDelete: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val dismissState = rememberSwipeToDismissBoxState()
+    val scope = rememberCoroutineScope()
+    SwipeToDismissBox(
+        state = dismissState,
+        enableDismissFromStartToEnd = false,
+        enableDismissFromEndToStart = !selecting,
+        gesturesEnabled = !selecting,
+        backgroundContent = {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color(0xFFB3261E), RoundedCornerShape(22.dp))
+                    .padding(horizontal = 20.dp),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                Text("删除", color = Color.White)
+            }
+        },
+        onDismiss = { direction ->
+            if (direction == SwipeToDismissBoxValue.EndToStart) {
+                onSwipeDelete()
+                scope.launch { dismissState.reset() }
+            }
+        },
+    ) {
+        content()
+    }
+}
+
+@Composable
+fun MultiSelectBar(
+    count: Int,
+    onPin: () -> Unit,
+    onMove: () -> Unit,
+    onDelete: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text("已选 $count 条", style = MaterialTheme.typography.titleSmall)
+        Row {
+            TextButton(onClick = onPin, enabled = count > 0) { Text("置顶") }
+            TextButton(onClick = onMove, enabled = count > 0) { Text("移动") }
+            TextButton(onClick = onDelete, enabled = count > 0) { Text("删除") }
+            TextButton(onClick = onCancel) { Text("取消") }
+        }
+    }
+}
+
+@Composable
+fun TrashConfirmDialog(
+    count: Int,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (count > 1) "删除 $count 条笔记" else "删除笔记") },
+        text = { Text("笔记会移到回收站，提醒会先停掉。") },
+        confirmButton = { TextButton(onClick = onConfirm) { Text("删除") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+    )
+}
+
+@Composable
+fun MoveNotebookDialog(
+    notebooks: List<NotebookEntity>,
+    container: AppContainer,
+    onPick: (String?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("移动到笔记本") },
+        text = {
+            androidx.compose.foundation.layout.Column {
+                TextButton(onClick = { onPick(null) }) { Text("未分类") }
+                notebooks.filter { it.deletedAt == null }.forEach { notebook ->
+                    val locked = notebook.encrypted && !container.session.isNotebookUnlocked(notebook.uuid)
+                    TextButton(
+                        onClick = { if (!locked) onPick(notebook.uuid) },
+                        enabled = !locked,
+                    ) {
+                        Text(if (locked) "${notebook.name}（未解锁）" else notebook.name)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+    )
+}
+
+suspend fun trashWithUndo(
+    container: AppContainer,
+    ids: List<String>,
+    snackbar: SnackbarHostState,
+) {
+    ids.forEach { container.trashNote(it) }
+    val result = snackbar.showSnackbar(
+        message = if (ids.size > 1) "已将 ${ids.size} 条笔记移到回收站" else "已移到回收站",
+        actionLabel = "撤销",
+        withDismissAction = true,
+    )
+    if (result == SnackbarResult.ActionPerformed) {
+        ids.forEach { container.restoreNote(it) }
+    }
+}
+
+@Composable
+fun rememberNoteSnackbar(): SnackbarHostState = remember { SnackbarHostState() }
+
+@Composable
+fun NoteSnackbarHost(state: SnackbarHostState, modifier: Modifier = Modifier) {
+    SnackbarHost(hostState = state, modifier = modifier)
+}
