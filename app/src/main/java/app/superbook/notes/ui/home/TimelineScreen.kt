@@ -151,6 +151,8 @@ fun TimelineScreen(
     var selected by remember { mutableStateOf(setOf<String>()) }
     var pendingDelete by remember { mutableStateOf<List<String>?>(null) }
     var pendingArchive by remember { mutableStateOf<List<String>?>(null) }
+    var tagging by remember { mutableStateOf(false) }
+    var existingTags by remember { mutableStateOf<List<String>>(emptyList()) }
     var moving by remember { mutableStateOf(false) }
     val snackbar = rememberNoteSnackbar()
     val scope = rememberCoroutineScope()
@@ -253,6 +255,19 @@ fun TimelineScreen(
                             chosen.forEach { container.repo.pin(it.uuid, pin) }
                             selecting = false
                             selected = emptySet()
+                        }
+                    },
+                    onFavorite = {
+                        scope.launch {
+                            favoriteSelected(container, selected.toList(), snackbar)
+                            selecting = false
+                            selected = emptySet()
+                        }
+                    },
+                    onTag = {
+                        scope.launch {
+                            existingTags = container.repo.visibleTags().map { it.name }
+                            tagging = true
                         }
                     },
                     onMove = { moving = true },
@@ -394,6 +409,20 @@ fun TimelineScreen(
                 }
             },
             onDismiss = { moving = false },
+        )
+    }
+    if (tagging) {
+        BatchTagDialog(
+            existingTags = existingTags,
+            onPick = { name ->
+                tagging = false
+                scope.launch {
+                    tagSelected(container, selected.toList(), name, snackbar)
+                    selecting = false
+                    selected = emptySet()
+                }
+            },
+            onDismiss = { tagging = false },
         )
     }
 }

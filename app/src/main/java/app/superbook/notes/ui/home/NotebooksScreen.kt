@@ -40,6 +40,7 @@ import app.superbook.notes.ui.components.EmptyStateMotion
 import app.superbook.notes.ui.components.GlassSurface
 import app.superbook.notes.domain.MarkdownCodec
 import app.superbook.notes.domain.NotebookOrder
+import app.superbook.notes.domain.NotebookPin
 import app.superbook.notes.domain.RecoveryKeys
 import app.superbook.notes.export.MarkdownExporter
 import app.superbook.notes.export.PdfExporter
@@ -84,7 +85,9 @@ fun NotebooksScreen(
             EmptyStateMotion("还没有笔记本", "点右下角按钮新建一个。", Modifier.weight(1f))
         } else LazyColumn(contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.weight(1f)) {
             items(notebooks, key = { it.uuid }) { nb ->
-                val ids = notebooks.map { it.uuid }
+                val pinnedIds = notebooks.filter { it.pinnedAt != null }.map { it.uuid }
+                val unpinnedIds = notebooks.filter { it.pinnedAt == null }.map { it.uuid }
+                val ids = NotebookOrder.groupFor(nb.uuid, pinnedIds, unpinnedIds)
                 GlassSurface(
                     modifier = Modifier.fillMaxWidth(),
                     onClick = {
@@ -101,7 +104,8 @@ fun NotebooksScreen(
                         Column(Modifier.weight(1f)) {
                             Text(nb.name, style = MaterialTheme.typography.titleMedium)
                             Text(
-                                listOf(
+                                listOfNotNull(
+                                    if (nb.pinnedAt != null) NotebookPin.MARK else null,
                                     if (nb.encrypted) "已加密" else "本地笔记本",
                                     if (nb.encrypted && !container.session.isNotebookUnlocked(nb.uuid)) {
                                         "解锁后可见"
@@ -114,6 +118,9 @@ fun NotebooksScreen(
                         }
                         if (nb.encrypted) Icon(Icons.Filled.Lock, contentDescription = "加密")
                         Column {
+                            TextButton(
+                                onClick = { scope.launch { container.repo.pinNotebook(nb.uuid, nb.pinnedAt == null) } },
+                            ) { Text(NotebookPin.label(nb.pinnedAt != null)) }
                             TextButton(
                                 onClick = { scope.launch { container.repo.moveNotebook(nb.uuid, -1) } },
                                 enabled = NotebookOrder.canMoveUp(ids, nb.uuid),
@@ -204,6 +211,8 @@ fun NotebookNotesScreen(
     var selected by remember { mutableStateOf(setOf<String>()) }
     var pendingDelete by remember { mutableStateOf<List<String>?>(null) }
     var pendingArchive by remember { mutableStateOf<List<String>?>(null) }
+    var tagging by remember { mutableStateOf(false) }
+    var existingTags by remember { mutableStateOf<List<String>>(emptyList()) }
     var moving by remember { mutableStateOf(false) }
     val snackbar = rememberNoteSnackbar()
     androidx.compose.runtime.LaunchedEffect(notes) {
@@ -335,6 +344,19 @@ fun NotebookNotesScreen(
                                 selected = emptySet()
                             }
                         },
+                        onFavorite = {
+                            scope.launch {
+                                favoriteSelected(container, selected.toList(), snackbar)
+                                selecting = false
+                                selected = emptySet()
+                            }
+                        },
+                        onTag = {
+                            scope.launch {
+                                existingTags = container.repo.visibleTags().map { it.name }
+                                tagging = true
+                            }
+                        },
                         onMove = { moving = true },
                         onArchive = { pendingArchive = selected.toList() },
                         onMerge = {
@@ -448,6 +470,20 @@ fun NotebookNotesScreen(
                 }
             },
             onDismiss = { moving = false },
+        )
+    }
+    if (tagging) {
+        BatchTagDialog(
+            existingTags = existingTags,
+            onPick = { name ->
+                tagging = false
+                scope.launch {
+                    tagSelected(container, selected.toList(), name, snackbar)
+                    selecting = false
+                    selected = emptySet()
+                }
+            },
+            onDismiss = { tagging = false },
         )
     }
 

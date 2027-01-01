@@ -73,6 +73,7 @@ data class BackupNotebook(
     val recoverySaltB64: String? = null,
     val recoveryWrappedDekB64: String? = null,
     val recoveryKdfIterations: Int = 0,
+    val pinnedAt: Long? = null,
 )
 
 @Serializable

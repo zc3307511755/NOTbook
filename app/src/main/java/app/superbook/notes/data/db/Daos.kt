@@ -116,7 +116,7 @@ interface NoteDao {
 
 @Dao
 interface NotebookDao {
-    @Query("SELECT * FROM notebooks WHERE deletedAt IS NULL ORDER BY sortOrder ASC, createdAt ASC")
+    @Query("SELECT * FROM notebooks WHERE deletedAt IS NULL ORDER BY CASE WHEN pinnedAt IS NULL THEN 1 ELSE 0 END, sortOrder ASC, createdAt ASC")
     fun observeAll(): Flow<List<NotebookEntity>>
 
     @Query("SELECT * FROM notebooks WHERE deletedAt IS NOT NULL ORDER BY deletedAt DESC")
@@ -125,7 +125,7 @@ interface NotebookDao {
     @Query("SELECT * FROM notebooks")
     fun observeEvery(): Flow<List<NotebookEntity>>
 
-    @Query("SELECT * FROM notebooks WHERE deletedAt IS NULL ORDER BY sortOrder ASC, createdAt ASC")
+    @Query("SELECT * FROM notebooks WHERE deletedAt IS NULL ORDER BY CASE WHEN pinnedAt IS NULL THEN 1 ELSE 0 END, sortOrder ASC, createdAt ASC")
     suspend fun allActive(): List<NotebookEntity>
 
     @Query("SELECT * FROM notebooks")

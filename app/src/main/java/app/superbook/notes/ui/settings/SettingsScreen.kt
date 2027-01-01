@@ -67,7 +67,9 @@ import app.superbook.notes.domain.ReminderSnooze
 import app.superbook.notes.domain.LocalBackupNotice
 import app.superbook.notes.domain.ReminderMath
 import app.superbook.notes.domain.AllNotesMarkdownExport
+import app.superbook.notes.domain.AllNotesMarkdownImport
 import app.superbook.notes.domain.MarkdownCodec
+import app.superbook.notes.export.MarkdownZipImporter
 import app.superbook.notes.domain.SettingsSearch
 import app.superbook.notes.domain.UnfinishedTodos
 import app.superbook.notes.domain.SettingsSearchTarget
@@ -129,6 +131,7 @@ fun SettingsScreen(
     var themeDialog by remember { mutableStateOf(false) }
     var reminderDialog by remember { mutableStateOf(false) }
     var markdownImportError by remember { mutableStateOf<String?>(null) }
+    var zipImportStatus by remember { mutableStateOf<String?>(null) }
     var exportAllConfirm by remember { mutableStateOf(false) }
     var exportAllPreview by remember { mutableStateOf("") }
     var exportAllStatus by remember { mutableStateOf<String?>(null) }
@@ -147,6 +150,32 @@ fun SettingsScreen(
                 exportAllStatus = AllNotesMarkdownExport.resultMessage(result.exported, result.skippedLocked)
             }.onFailure {
                 exportAllStatus = it.message ?: "无法导出全部笔记"
+            }
+        }
+    }
+    val zipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                AllNotesMarkdownImport.refuseIfAppLocked(
+                    container.settings.lockEnabled(),
+                    container.session.appUnlocked,
+                )?.let { error(it) }
+                val length = container.files.lengthOf(uri)
+                if (length > Limits.MAX_MARKDOWN_ZIP_BYTES) error(AllNotesMarkdownImport.TOO_LARGE_ZIP)
+                val tmp = java.io.File(container.files.exportDir, "superbook-import-notes.zip")
+                withContext(Dispatchers.IO) {
+                    val bytes = container.files.readUriCapped(uri, Limits.MAX_MARKDOWN_ZIP_BYTES)
+                    tmp.parentFile?.mkdirs()
+                    tmp.writeBytes(bytes)
+                    MarkdownZipImporter.importZip(container, tmp)
+                }
+            }.onSuccess { result ->
+                markdownImportError = null
+                zipImportStatus = AllNotesMarkdownImport.resultMessage(result)
+            }.onFailure {
+                zipImportStatus = null
+                markdownImportError = it.message ?: AllNotesMarkdownImport.UNREADABLE_ZIP
             }
         }
     }
@@ -251,6 +280,7 @@ fun SettingsScreen(
                                         SettingsSearchTarget.ARCHIVE -> onArchive()
                                         SettingsSearchTarget.UNFINISHED_TODOS -> onUnfinishedTodos()
                                         SettingsSearchTarget.EXPORT_ALL_MARKDOWN -> settingsQuery = ""
+                                        SettingsSearchTarget.IMPORT_MARKDOWN_ZIP -> settingsQuery = ""
                                         SettingsSearchTarget.MIGRATE -> onMigrate()
                                         SettingsSearchTarget.TAGS -> onTags()
                                         SettingsSearchTarget.TEMPLATES -> onTemplates()
@@ -646,6 +676,24 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     )
+                    SettingsRowDivider()
+                    SettingsNavRow(AllNotesMarkdownImport.ACTION) {
+                        zipPicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
+                    }
+                    Text(
+                        AllNotesMarkdownImport.NOTICE,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                    if (zipImportStatus != null) {
+                        Text(
+                            zipImportStatus!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
+                    }
                     SettingsRowDivider()
                     SettingsNavRow(AllNotesMarkdownExport.ACTION) {
                         scope.launch {

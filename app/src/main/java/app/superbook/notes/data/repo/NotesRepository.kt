@@ -23,6 +23,9 @@ import app.superbook.notes.domain.TagNames
 import app.superbook.notes.data.files.AttachmentStore
 import app.superbook.notes.data.prefs.SettingsStore
 import app.superbook.notes.domain.BatchArchiveResult
+import app.superbook.notes.domain.BatchFavorite
+import app.superbook.notes.domain.BatchFavoriteResult
+import app.superbook.notes.domain.BatchTagResult
 import app.superbook.notes.domain.Limits
 import app.superbook.notes.domain.ArchiveSearch
 import app.superbook.notes.domain.NoteDuplicate
@@ -614,6 +617,44 @@ class NotesRepository(
         return BatchArchiveResult(archivedIds = archived, skippedLocked = skippedLocked)
     }
 
+    suspend fun favoriteMany(ids: List<String>): BatchFavoriteResult {
+        val unlocked = mutableListOf<NoteEntity>()
+        var skippedLocked = 0
+        ids.distinct().forEach { id ->
+            val note = db.notes().get(id) ?: return@forEach
+            if (note.deletedAt != null || note.archivedAt != null) return@forEach
+            if (isNoteLocked(note)) {
+                skippedLocked++
+                return@forEach
+            }
+            unlocked += note
+        }
+        val favorited = BatchFavorite.shouldFavorite(unlocked.map { it.favoritedAt != null })
+        val changed = mutableListOf<String>()
+        unlocked.forEach { note ->
+            favorite(note.uuid, favorited)
+            changed += note.uuid
+        }
+        return BatchFavoriteResult(changedIds = changed, skippedLocked = skippedLocked, favorited = favorited)
+    }
+
+    suspend fun tagMany(ids: List<String>, raw: String): BatchTagResult {
+        val tag = createTag(raw)
+        val tagged = mutableListOf<String>()
+        var skippedLocked = 0
+        ids.distinct().forEach { id ->
+            val note = db.notes().get(id) ?: return@forEach
+            if (note.deletedAt != null || note.archivedAt != null) return@forEach
+            if (isNoteLocked(note)) {
+                skippedLocked++
+                return@forEach
+            }
+            addTagToNote(id, tag.name)
+            tagged += id
+        }
+        return BatchTagResult(taggedIds = tagged, skippedLocked = skippedLocked, tagName = tag.name)
+    }
+
     suspend fun unarchiveMany(ids: List<String>) {
         ids.distinct().forEach { id ->
             runCatching { unarchive(id) }
@@ -992,8 +1033,41 @@ class NotesRepository(
         val item = db.notebooks().get(uuid) ?: return
         if (item.deletedAt != null) return
         val active = db.notebooks().allActive()
-        val ordered = NotebookOrder.move(active.map { it.uuid }, uuid, delta)
-        if (ordered == active.map { it.uuid }) return
+        val pinnedIds = active.filter { it.pinnedAt != null }.map { it.uuid }
+        val unpinnedIds = active.filter { it.pinnedAt == null }.map { it.uuid }
+        val group = NotebookOrder.groupFor(uuid, pinnedIds, unpinnedIds)
+        val movedGroup = NotebookOrder.move(group, uuid, delta)
+        if (movedGroup == group) return
+        val ordered = if (uuid in pinnedIds) {
+            NotebookOrder.groupedIds(movedGroup, unpinnedIds)
+        } else {
+            NotebookOrder.groupedIds(pinnedIds, movedGroup)
+        }
+        rewriteNotebookOrder(active, ordered)
+    }
+
+    suspend fun pinNotebook(uuid: String, pinned: Boolean) {
+        val item = db.notebooks().get(uuid) ?: return
+        if (item.deletedAt != null) return
+        val now = System.currentTimeMillis()
+        db.notebooks().upsert(
+            item.copy(
+                pinnedAt = if (pinned) now else null,
+                updatedAt = now,
+                revision = item.revision + 1,
+                dirty = true,
+            ),
+        )
+        val active = db.notebooks().allActive()
+        val pinnedIds = active.filter { it.pinnedAt != null }.map { it.uuid }
+        val unpinnedIds = active.filter { it.pinnedAt == null }.map { it.uuid }
+        rewriteNotebookOrder(active, NotebookOrder.groupedIds(pinnedIds, unpinnedIds))
+    }
+
+    private suspend fun rewriteNotebookOrder(
+        active: List<NotebookEntity>,
+        ordered: List<String>,
+    ) {
         val byId = active.associateBy { it.uuid }
         val now = System.currentTimeMillis()
         ordered.forEachIndexed { index, id ->

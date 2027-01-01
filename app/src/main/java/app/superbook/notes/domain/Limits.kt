@@ -9,4 +9,6 @@ object Limits {
     const val AUTOSAVE_DELAY_MS = 500L
     const val TITLE_MAX = 80
     const val MAX_BACKUP_BYTES = 200L * 1024L * 1024L
+    const val MAX_MARKDOWN_ZIP_BYTES = 50L * 1024L * 1024L
+    const val MAX_MARKDOWN_ZIP_UNCOMPRESSED_BYTES = 80L * 1024L * 1024L
 }
