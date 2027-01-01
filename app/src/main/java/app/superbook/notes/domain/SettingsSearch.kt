@@ -41,6 +41,7 @@ object SettingsSearch {
         SettingsSearchItem("templates", "笔记模板", "使用或编辑模板。", listOf("模板"), SettingsSearchTarget.TEMPLATES),
         SettingsSearchItem("update", "软件更新", "检查并安装新版本。", listOf("更新", "版本"), SettingsSearchTarget.UPDATE),
         SettingsSearchItem("widgets", "倒数日小部件", "选择小部件显示的倒数日。不选时优先置顶，再选最近即将到来的日子。", listOf("小部件", "小组件", "倒数日", "桌面"), SettingsSearchTarget.WIDGETS),
+        SettingsSearchItem("notes-widget", "笔记小部件", "选择小部件显示的一个笔记本。不选时先显示置顶笔记，再显示最近更新的笔记。", listOf("小部件", "小组件", "笔记", "笔记本", "桌面"), SettingsSearchTarget.WIDGETS),
     )
 
     fun search(query: String): List<SettingsSearchItem> {

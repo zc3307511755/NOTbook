@@ -93,9 +93,11 @@ import app.superbook.notes.domain.model.AttachmentKind
 import app.superbook.notes.domain.model.NoteBlock
 import app.superbook.notes.ui.components.PaperSwatchRow
 import app.superbook.notes.ui.components.SearchBarField
+import app.superbook.notes.domain.NotePrintPlan
 import app.superbook.notes.domain.PdfExportDecision
 import app.superbook.notes.export.AttachmentExporter
 import app.superbook.notes.export.MarkdownExporter
+import app.superbook.notes.export.NotePrinter
 import app.superbook.notes.export.PdfExporter
 import app.superbook.notes.domain.MarkdownCodec
 import app.superbook.notes.domain.MarkdownTable
@@ -154,6 +156,7 @@ fun EditorScreen(
     var tagDraft by remember { mutableStateOf("") }
     var noteTags by remember { mutableStateOf(emptyList<String>()) }
     var pdfPreview by remember { mutableStateOf<String?>(null) }
+    var printPreview by remember { mutableStateOf(false) }
     var attachmentPreview by remember { mutableStateOf<String?>(null) }
     var speechDraft by remember { mutableStateOf<String?>(null) }
     var linkDialog by remember { mutableStateOf(false) }
@@ -446,6 +449,18 @@ fun EditorScreen(
                                 pdfPreview = PdfExporter.previewText(container, listOf(noteId))
                             }
                         })
+                        DropdownMenuItem(text = { Text(NotePrintPlan.MENU) }, onClick = {
+                            menu = false
+                            scope.launch {
+                                vm.flush()
+                                val locked = runCatching { container.repo.requireOpenNote(noteId) }.isFailure
+                                if (locked) {
+                                    vm.showMessage(NotePrintPlan.LOCKED)
+                                } else {
+                                    printPreview = true
+                                }
+                            }
+                        })
                         DropdownMenuItem(text = { Text("导出 Markdown") }, onClick = {
                             menu = false
                             scope.launch {
@@ -714,6 +729,25 @@ fun EditorScreen(
                 }) { Text("选择保存位置") }
             },
             dismissButton = { TextButton(onClick = { pdfPreview = null }) { Text("取消") } },
+        )
+    }
+    if (printPreview) {
+        AlertDialog(
+            onDismissRequest = { printPreview = false },
+            title = { Text(NotePrintPlan.MENU) },
+            text = { Text(NotePrintPlan.PRIVACY_NOTICE + "\n\n" + NotePrintPlan.CONFIRM_HINT) },
+            confirmButton = {
+                TextButton(onClick = {
+                    printPreview = false
+                    scope.launch {
+                        runCatching {
+                            vm.flush()
+                            NotePrinter.printNote(context, container, noteId)
+                        }.onFailure { vm.showMessage(it.message ?: NotePrintPlan.FAILED) }
+                    }
+                }) { Text("打开打印") }
+            },
+            dismissButton = { TextButton(onClick = { printPreview = false }) { Text("取消") } },
         )
     }
     if (attachmentPreview != null) {
