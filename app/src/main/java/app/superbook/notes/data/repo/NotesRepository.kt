@@ -299,6 +299,17 @@ class NotesRepository(
             .sortedByDescending { it.updatedAt }
     }
 
+    suspend fun searchUnfinishedTodos(query: String): List<UnfinishedTodoItem> = withContext(Dispatchers.IO) {
+        app.superbook.notes.domain.UnfinishedTodoSearch.filter(unfinishedTodos(), query)
+    }
+
+    suspend fun searchUpcomingReminders(
+        query: String,
+        now: Long = System.currentTimeMillis(),
+    ): List<app.superbook.notes.domain.UpcomingReminderItem> = withContext(Dispatchers.IO) {
+        app.superbook.notes.domain.UpcomingReminderSearch.filter(upcomingReminders(now), query)
+    }
+
     suspend fun searchRecentOpens(query: String): List<NoteEntity> = withContext(Dispatchers.IO) {
         val q = query.trim()
         if (q.isBlank()) return@withContext emptyList()
@@ -559,7 +570,8 @@ class NotesRepository(
             .mapNotNull { note ->
                 val locked = isNoteLocked(note)
                 if (locked) return@mapNotNull null
-                val unchecked = UnfinishedTodos.uncheckedCount(decodeDocument(note))
+                val document = decodeDocument(note)
+                val unchecked = UnfinishedTodos.uncheckedCount(document)
                 if (!UnfinishedTodos.shouldList(note.deletedAt, note.archivedAt, locked = false, unchecked = unchecked)) {
                     return@mapNotNull null
                 }
@@ -569,6 +581,7 @@ class NotesRepository(
                     notebookName = note.notebookUuid?.let { notebooks[it]?.name } ?: "未分类",
                     unchecked = unchecked,
                     locked = false,
+                    todoText = app.superbook.notes.domain.UnfinishedTodoSearch.unfinishedText(document),
                 )
             }
     }

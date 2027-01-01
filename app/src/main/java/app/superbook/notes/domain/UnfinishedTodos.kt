@@ -9,6 +9,7 @@ data class UnfinishedTodoItem(
     val notebookName: String,
     val unchecked: Int,
     val locked: Boolean,
+    val todoText: String = "",
 )
 
 object UnfinishedTodos {

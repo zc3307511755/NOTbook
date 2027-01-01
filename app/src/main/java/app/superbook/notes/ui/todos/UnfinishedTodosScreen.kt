@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -18,6 +19,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -25,9 +27,11 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.superbook.notes.AppContainer
 import app.superbook.notes.domain.UnfinishedTodoItem
+import app.superbook.notes.domain.UnfinishedTodoSearch
 import app.superbook.notes.domain.UnfinishedTodos
 import app.superbook.notes.ui.components.EmptyStateMotion
 import app.superbook.notes.ui.components.GlassSurface
+import app.superbook.notes.ui.components.SearchBarField
 import app.superbook.notes.ui.components.SecondaryScaffold
 import androidx.compose.runtime.DisposableEffect
 
@@ -37,7 +41,11 @@ fun UnfinishedTodosScreen(container: AppContainer, onBack: () -> Unit, onOpen: (
     var items by remember { mutableStateOf<List<UnfinishedTodoItem>>(emptyList()) }
     var lockedLive by remember { mutableIntStateOf(0) }
     var resumeTick by remember { mutableIntStateOf(0) }
+    var query by remember { mutableStateOf("") }
     val lifecycleOwner = LocalLifecycleOwner.current
+    val searching = query.isNotBlank()
+    val visibleItems = UnfinishedTodoSearch.filter(items, query)
+    val noSearchHits = searching && visibleItems.isEmpty() && items.isNotEmpty()
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -66,15 +74,36 @@ fun UnfinishedTodosScreen(container: AppContainer, onBack: () -> Unit, onOpen: (
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (items.isEmpty()) {
+            if (items.isNotEmpty() || searching) {
+                SearchBarField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = UnfinishedTodoSearch.PLACEHOLDER,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+                if (searching) {
+                    TextButton(onClick = { query = "" }, modifier = Modifier.padding(horizontal = 8.dp)) {
+                        Text(UnfinishedTodoSearch.CLEAR)
+                    }
+                }
+            }
+            if (items.isEmpty() && !searching) {
                 EmptyStateMotion(UnfinishedTodos.EMPTY_TITLE, UnfinishedTodos.EMPTY_BODY, Modifier.weight(1f))
+            } else if (noSearchHits) {
+                Column(Modifier.weight(1f).fillMaxWidth()) {
+                    EmptyStateMotion(UnfinishedTodoSearch.EMPTY_TITLE, UnfinishedTodoSearch.EMPTY_BODY, Modifier.weight(1f))
+                    TextButton(
+                        onClick = { query = "" },
+                        modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 16.dp),
+                    ) { Text(UnfinishedTodoSearch.CLEAR) }
+                }
             } else {
                 LazyColumn(
                     modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(items, key = { it.uuid }) { item ->
+                    items(visibleItems, key = { it.uuid }) { item ->
                         GlassSurface(
                             modifier = Modifier.fillMaxWidth(),
                             onClick = { onOpen(item.uuid) },
