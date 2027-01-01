@@ -17,6 +17,7 @@ enum class SettingsSearchTarget {
     UNFINISHED_TODOS,
     EXPORT_ALL_MARKDOWN,
     IMPORT_MARKDOWN_ZIP,
+    UPCOMING_REMINDERS,
 }
 
 data class SettingsSearchItem(
@@ -39,12 +40,13 @@ object SettingsSearch {
         SettingsSearchItem("export-all-markdown", "导出全部笔记为 Markdown", "把未归档、未删除的笔记导出为 Markdown 压缩包。这不是加密备份。", listOf("导出", "Markdown", "全部笔记", "压缩包", "zip"), SettingsSearchTarget.EXPORT_ALL_MARKDOWN),
         SettingsSearchItem("import-markdown-zip", "导入 Markdown 压缩包", "从 Markdown 压缩包新建笔记，不会覆盖已有笔记。导入只留在本机。", listOf("导入", "Markdown", "压缩包", "zip", "笔记本"), SettingsSearchTarget.IMPORT_MARKDOWN_ZIP),
         SettingsSearchItem("reminders", "提醒", "每日写作提醒、通知、精确闹钟和稍后提醒。", listOf("提醒", "通知", "闹钟", "每日", "稍后", "推迟", "10分钟", "1小时"), SettingsSearchTarget.REMINDERS),
+        SettingsSearchItem("upcoming-reminders", "即将到来的提醒", "查看本机即将到来的笔记提醒和倒数日提醒。安排成功不等于保证送达。", listOf("即将到来", "提醒列表", "倒数日提醒", "笔记提醒", "即将到来的提醒"), SettingsSearchTarget.UPCOMING_REMINDERS),
         SettingsSearchItem("backup", "备份", "本地加密备份与恢复。", listOf("备份", "恢复", "sbk", "自动备份"), SettingsSearchTarget.BACKUP),
         SettingsSearchItem("password", "密码", "应用密码锁。笔记本密码在对应笔记本里设置。", listOf("密码", "应用锁", "锁屏", "指纹", "面容"), SettingsSearchTarget.PASSWORD),
         SettingsSearchItem("account-password", "修改账号密码", "已登录时可修改账号密码。登录不会同步笔记。", listOf("密码", "账号", "修改密码"), SettingsSearchTarget.ACCOUNT),
         SettingsSearchItem("trash", "回收站", "恢复或彻底删除笔记。也可在回收站里搜索标题和正文。", listOf("回收站", "删除", "搜索回收站"), SettingsSearchTarget.TRASH),
         SettingsSearchItem("migrate", "局域网迁移", "在同一网络里迁移加密备份。", listOf("迁移", "局域网", "二维码"), SettingsSearchTarget.MIGRATE),
-        SettingsSearchItem("tags", "标签", "管理笔记标签。", listOf("标签"), SettingsSearchTarget.TAGS),
+        SettingsSearchItem("tags", "标签", "管理笔记标签，并可选择标签颜色。", listOf("标签", "颜色", "标签颜色"), SettingsSearchTarget.TAGS),
         SettingsSearchItem("templates", "笔记模板", "使用或编辑模板。", listOf("模板"), SettingsSearchTarget.TEMPLATES),
         SettingsSearchItem("update", "软件更新", "检查并安装新版本。", listOf("更新", "版本"), SettingsSearchTarget.UPDATE),
         SettingsSearchItem("widgets", "倒数日小部件", "选择小部件显示的倒数日。不选时优先置顶，再选最近即将到来的日子。", listOf("小部件", "小组件", "倒数日", "桌面"), SettingsSearchTarget.WIDGETS),

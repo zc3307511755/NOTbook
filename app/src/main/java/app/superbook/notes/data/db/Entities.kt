@@ -126,6 +126,7 @@ data class TagEntity(
     val nameKey: String,
     val createdAt: Long,
     val updatedAt: Long,
+    val color: String? = null,
 )
 
 @Entity(

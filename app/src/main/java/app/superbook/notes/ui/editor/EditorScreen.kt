@@ -97,6 +97,10 @@ import app.superbook.notes.domain.NoteHistory
 import app.superbook.notes.domain.EditorLineSpacing
 import app.superbook.notes.domain.EditorTextSize
 import app.superbook.notes.domain.KeepScreenOn
+import app.superbook.notes.domain.ReadingMode
+import app.superbook.notes.ui.components.TagChip
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import app.superbook.notes.domain.Limits
 import app.superbook.notes.domain.MarkdownLink
 import app.superbook.notes.domain.MarkdownLinks
@@ -129,7 +133,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun EditorScreen(
     container: AppContainer,
@@ -166,7 +170,8 @@ fun EditorScreen(
     var markdownPreview by remember { mutableStateOf<String?>(null) }
     var tagDialog by remember { mutableStateOf(false) }
     var tagDraft by remember { mutableStateOf("") }
-    var noteTags by remember { mutableStateOf(emptyList<String>()) }
+    var noteTags by remember { mutableStateOf(emptyList<app.superbook.notes.data.db.TagEntity>()) }
+    var readingMode by remember { mutableStateOf(false) }
     var pdfPreview by remember { mutableStateOf<String?>(null) }
     var printPreview by remember { mutableStateOf(false) }
     var attachmentPreview by remember { mutableStateOf<String?>(null) }
@@ -314,7 +319,7 @@ fun EditorScreen(
         if (granted) speechLauncher.launch(OnDeviceSpeech.intent()) else vm.showMessage("需要麦克风权限才能语音转文字")
     }
     LaunchedEffect(noteId, state.note?.updatedAt) {
-        noteTags = container.repo.tagsForNote(noteId).map { it.name }
+        noteTags = container.repo.tagsForNote(noteId)
     }
 
     LaunchedEffect(startQuery, state.note?.uuid, state.locked, state.missing) {
@@ -451,10 +456,32 @@ fun EditorScreen(
                     containerColor = Color.Transparent,
                 ),
                 actions = {
-                    IconButton(onClick = { vm.undo() }, enabled = state.canUndo) { Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = "撤销") }
-                    IconButton(onClick = { vm.redo() }, enabled = state.canRedo) { Icon(Icons.AutoMirrored.Outlined.Redo, contentDescription = "重做") }
+                    if (!readingMode) {
+                        IconButton(onClick = { vm.undo() }, enabled = state.canUndo) { Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = "撤销") }
+                        IconButton(onClick = { vm.redo() }, enabled = state.canRedo) { Icon(Icons.AutoMirrored.Outlined.Redo, contentDescription = "重做") }
+                    } else {
+                        TextButton(onClick = { readingMode = false }) { Text(ReadingMode.EXIT) }
+                    }
                     IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = "更多") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(
+                            text = { Text(if (readingMode) ReadingMode.EXIT else ReadingMode.MENU) },
+                            onClick = {
+                                menu = false
+                                scope.launch {
+                                    vm.flush()
+                                    val locked = state.locked || state.missing ||
+                                        runCatching { container.repo.requireOpenNote(noteId) }.isFailure
+                                    val refuse = ReadingMode.refuseIfLocked(locked, state.missing)
+                                    if (refuse != null && !readingMode) {
+                                        vm.showMessage(refuse)
+                                    } else {
+                                        readingMode = !readingMode
+                                    }
+                                }
+                            },
+                        )
+                        if (!readingMode) {
                         DropdownMenuItem(text = { Text(if (state.note?.pinnedAt != null) "取消置顶" else "置顶") }, onClick = { vm.pin(state.note?.pinnedAt == null); menu = false })
                         DropdownMenuItem(text = { Text(if (state.note?.favoritedAt != null) "取消收藏" else "收藏") }, onClick = { vm.favorite(state.note?.favoritedAt == null); menu = false })
                         DropdownMenuItem(
@@ -563,11 +590,13 @@ fun EditorScreen(
                             menu = false
                             confirmDelete = true
                         })
+                        }
                     }
                 },
             )
         },
         bottomBar = {
+            if (!readingMode) {
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -606,12 +635,13 @@ fun EditorScreen(
                 FilterChip(selected = false, onClick = { showSign = true }, label = { Text("签名") })
                 FilterChip(selected = false, onClick = { ocrPicker.launch("image/*") }, label = { Text("扫描文字") })
             }
+            }
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (state.saving) "正在保存…" else if (state.savedAt != null) "已自动保存" else "编辑中",
+                    if (readingMode) ReadingMode.STATUS else if (state.saving) "正在保存…" else if (state.savedAt != null) "已自动保存" else "编辑中",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -624,6 +654,7 @@ fun EditorScreen(
                     )
                 }
                 Spacer(Modifier.weight(1f))
+                if (!readingMode) {
                 var nbMenu by remember { mutableStateOf(false) }
                 TextButton(onClick = { nbMenu = true }) {
                     Text(notebooks.firstOrNull { it.uuid == state.notebookUuid }?.name ?: "未分类")
@@ -634,14 +665,32 @@ fun EditorScreen(
                         DropdownMenuItem(text = { Text(nb.name) }, onClick = { vm.setNotebook(nb.uuid); nbMenu = false })
                     }
                 }
+                } else {
+                    Text(
+                        notebooks.firstOrNull { it.uuid == state.notebookUuid }?.name ?: "未分类",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            if (readingMode) {
+                Text(
+                    ReadingMode.LOCAL_ONLY,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                )
             }
             if (noteTags.isNotEmpty()) {
-                Text(
-                    noteTags.joinToString(" · ") { "#$it" },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
+                FlowRow(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    noteTags.forEach { tag ->
+                        TagChip(name = tag.name, colorId = tag.color)
+                    }
+                }
             }
             reminderLabel?.let { label ->
                 Text(
@@ -651,7 +700,7 @@ fun EditorScreen(
                     modifier = Modifier.padding(horizontal = 16.dp),
                 )
             }
-            if (showSearch) {
+            if (showSearch && !readingMode) {
                 SearchBarField(
                     value = state.query,
                     onValueChange = vm::setQuery,
@@ -728,12 +777,13 @@ fun EditorScreen(
                         editorLineSpacing = settings.editorLineSpacing,
                         canMoveUp = BlockOrder.canMoveUp(state.document.blocks, block.id),
                         canMoveDown = BlockOrder.canMoveDown(state.document.blocks, block.id),
-                        onMoveUp = { vm.moveBlock(block.id, -1) },
-                        onMoveDown = { vm.moveBlock(block.id, 1) },
-                        onChange = { vm.updateBlock(block.id, it) },
-                        onToggle = { vm.toggleTodo(block.id) },
+                        onMoveUp = { if (!readingMode) vm.moveBlock(block.id, -1) },
+                        onMoveDown = { if (!readingMode) vm.moveBlock(block.id, 1) },
+                        onChange = { if (!readingMode) vm.updateBlock(block.id, it) },
+                        onToggle = { if (!readingMode) vm.toggleTodo(block.id) },
                         onLinkClick = { pendingLink = it },
-                        onDelete = if (canDelete) {
+                        readOnly = readingMode,
+                        onDelete = if (canDelete && !readingMode) {
                             { vm.removeBlock(block.id) }
                         } else {
                             null
@@ -855,7 +905,13 @@ fun EditorScreen(
             title = { Text("标签") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(if (noteTags.isEmpty()) "还没有标签" else noteTags.joinToString("、"))
+                    if (noteTags.isEmpty()) {
+                        Text("还没有标签")
+                    } else {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            noteTags.forEach { tag -> TagChip(name = tag.name, colorId = tag.color) }
+                        }
+                    }
                     OutlinedTextField(value = tagDraft, onValueChange = { tagDraft = it }, label = { Text("新标签") })
                 }
             },
@@ -866,7 +922,7 @@ fun EditorScreen(
                             runCatching { container.repo.addTagToNote(noteId, tagDraft) }
                                 .onFailure { vm.showMessage(it.message ?: "无法添加标签") }
                             tagDraft = ""
-                            noteTags = container.repo.tagsForNote(noteId).map { it.name }
+                            noteTags = container.repo.tagsForNote(noteId)
                         }
                     }
                 }) { Text("添加") }
@@ -1100,6 +1156,7 @@ private fun BlockEditor(
     onToggle: () -> Unit,
     onLinkClick: (MarkdownLink) -> Unit,
     onDelete: (() -> Unit)?,
+    readOnly: Boolean = false,
 ) {
     val bg = if (highlight) MaterialTheme.colorScheme.secondary.copy(alpha = 0.15f) else Color.Transparent
     val bodySp = EditorTextSize.bodySp(editorTextSize).sp
@@ -1119,8 +1176,9 @@ private fun BlockEditor(
     when (block) {
         is NoteBlock.Paragraph -> OutlinedTextField(
             value = block.text,
-            onValueChange = { text -> onChange { block -> (block as? NoteBlock.Paragraph)?.copy(text = text) ?: block } },
+            onValueChange = { text -> if (!readOnly) onChange { block -> (block as? NoteBlock.Paragraph)?.copy(text = text) ?: block } },
             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).background(bg),
+            readOnly = readOnly,
             colors = fieldColors,
             textStyle = TextStyle(
                 fontSize = if (block.heading) headingSp else bodySp,
@@ -1133,11 +1191,12 @@ private fun BlockEditor(
             placeholder = { Text(if (block.heading) "标题" else "写点什么…") },
         )
         is NoteBlock.Todo -> Row(Modifier.fillMaxWidth().background(bg), verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = block.checked, onCheckedChange = { onToggle() })
+            Checkbox(checked = block.checked, onCheckedChange = { if (!readOnly) onToggle() }, enabled = !readOnly)
             OutlinedTextField(
                 value = block.text,
-                onValueChange = { text -> onChange { block -> (block as? NoteBlock.Todo)?.copy(text = text) ?: block } },
+                onValueChange = { text -> if (!readOnly) onChange { block -> (block as? NoteBlock.Todo)?.copy(text = text) ?: block } },
                 modifier = Modifier.weight(1f),
+                readOnly = readOnly,
                 colors = fieldColors,
                 textStyle = TextStyle(
                     fontSize = bodySp,
@@ -1153,8 +1212,9 @@ private fun BlockEditor(
             Text("•  ", style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(
                 value = block.text,
-                onValueChange = { text -> onChange { block -> (block as? NoteBlock.Bullet)?.copy(text = text) ?: block } },
+                onValueChange = { text -> if (!readOnly) onChange { block -> (block as? NoteBlock.Bullet)?.copy(text = text) ?: block } },
                 modifier = Modifier.weight(1f),
+                readOnly = readOnly,
                 colors = fieldColors,
                 textStyle = TextStyle(
                     fontSize = bodySp,
@@ -1169,8 +1229,9 @@ private fun BlockEditor(
             Text("▍ ", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedTextField(
                 value = block.text,
-                onValueChange = { text -> onChange { block -> (block as? NoteBlock.Quote)?.copy(text = text) ?: block } },
+                onValueChange = { text -> if (!readOnly) onChange { block -> (block as? NoteBlock.Quote)?.copy(text = text) ?: block } },
                 modifier = Modifier.weight(1f),
+                readOnly = readOnly,
                 colors = fieldColors,
                 textStyle = TextStyle(
                     fontSize = bodySp,
@@ -1184,8 +1245,9 @@ private fun BlockEditor(
         }
         is NoteBlock.Code -> OutlinedTextField(
             value = block.text,
-            onValueChange = { text -> onChange { block -> (block as? NoteBlock.Code)?.copy(text = text) ?: block } },
+            onValueChange = { text -> if (!readOnly) onChange { block -> (block as? NoteBlock.Code)?.copy(text = text) ?: block } },
             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).background(bg),
+            readOnly = readOnly,
             colors = fieldColors,
             textStyle = TextStyle(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = compactSp, lineHeight = compactLineHeight),
             placeholder = { Text("代码") },
@@ -1201,12 +1263,14 @@ private fun BlockEditor(
                 .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)),
         )
         is NoteBlock.Table -> Column(Modifier.fillMaxWidth().background(bg).padding(vertical = 4.dp)) {
+            if (!readOnly) {
             Text(
                 MarkdownTable.EDIT_NOTICE,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(bottom = 6.dp),
             )
+            }
             block.rows.forEachIndexed { rowIndex, row ->
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -1217,11 +1281,14 @@ private fun BlockEditor(
                         OutlinedTextField(
                             value = cell,
                             onValueChange = { text ->
-                                onChange { current ->
-                                    (current as? NoteBlock.Table)?.withCell(rowIndex, columnIndex, text) ?: current
+                                if (!readOnly) {
+                                    onChange { current ->
+                                        (current as? NoteBlock.Table)?.withCell(rowIndex, columnIndex, text) ?: current
+                                    }
                                 }
                             },
                             modifier = Modifier.width(140.dp),
+                            readOnly = readOnly,
                             colors = fieldColors,
                             textStyle = TextStyle(
                                 fontWeight = if (rowIndex == 0) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Normal,
@@ -1230,7 +1297,7 @@ private fun BlockEditor(
                             singleLine = true,
                         )
                     }
-                    if (block.rows.size > 1) {
+                    if (!readOnly && block.rows.size > 1) {
                         TextButton(onClick = {
                             onChange { current ->
                                 (current as? NoteBlock.Table)?.removeRow(rowIndex) ?: current
@@ -1239,7 +1306,7 @@ private fun BlockEditor(
                     }
                 }
             }
-            if (block.rows.firstOrNull()?.size ?: 0 > 1) {
+            if (!readOnly && (block.rows.firstOrNull()?.size ?: 0) > 1) {
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1253,6 +1320,7 @@ private fun BlockEditor(
                     }
                 }
             }
+            if (!readOnly) {
             Row(
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1264,9 +1332,11 @@ private fun BlockEditor(
                     onChange { current -> (current as? NoteBlock.Table)?.addColumn() ?: current }
                 }) { Text("添加一列") }
             }
+            }
         }
     }
         MarkdownLinkButtons(text = block.plainText(), onLinkClick = onLinkClick)
+        if (!readOnly) {
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.End,
@@ -1277,6 +1347,7 @@ private fun BlockEditor(
             if (onDelete != null) {
                 TextButton(onClick = onDelete) { Text("删除这段") }
             }
+        }
         }
     }
 }
