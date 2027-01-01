@@ -90,6 +90,7 @@ object ShareNote {
                         }
                     }
                 }
+                is NoteBlock.Divider -> blocks += ShareBlock.Rule
                 is NoteBlock.Attachment -> {
                     val image = if (block.kind == AttachmentKind.IMAGE || block.kind == AttachmentKind.SIGNATURE) {
                         loadImage(container, noteId, note.notebookUuid, block.attachmentId)
@@ -114,6 +115,7 @@ object ShareNote {
             height += when (block) {
                 is ShareBlock.Text -> if (block.title) 80 else 64
                 is ShareBlock.Image -> block.bitmap.height + 32
+                ShareBlock.Rule -> 36
             }
         }
         height = height.coerceAtLeast(800)
@@ -136,6 +138,11 @@ object ShareNote {
                 is ShareBlock.Image -> {
                     canvas.drawBitmap(block.bitmap, 64f, y - 36f, null)
                     y += block.bitmap.height + 32f
+                }
+                ShareBlock.Rule -> {
+                    val line = Paint(paint).apply { strokeWidth = 3f }
+                    canvas.drawLine(64f, y - 18f, width - 64f, y - 18f, line)
+                    y += 36f
                 }
             }
         }
@@ -233,5 +240,6 @@ object ShareNote {
             val strikethrough: Boolean = false,
         ) : ShareBlock()
         data class Image(val bitmap: Bitmap) : ShareBlock()
+        data object Rule : ShareBlock()
     }
 }

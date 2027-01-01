@@ -18,8 +18,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TagEntity::class,
         NoteTagEntity::class,
         TemplateEntity::class,
+        NoteHistoryEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -32,6 +33,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun tags(): TagDao
     abstract fun noteTags(): NoteTagDao
     abstract fun templates(): TemplateDao
+    abstract fun noteHistory(): NoteHistoryDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -99,9 +101,28 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS note_history (
+                        uuid TEXT NOT NULL PRIMARY KEY,
+                        noteUuid TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        bodyJson TEXT NOT NULL,
+                        savedAt INTEGER NOT NULL,
+                        encrypted INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_note_history_noteUuid ON note_history(noteUuid)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_note_history_savedAt ON note_history(savedAt)")
+            }
+        }
+
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "superbook.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .build()
 
         fun inMemory(context: Context): AppDatabase =

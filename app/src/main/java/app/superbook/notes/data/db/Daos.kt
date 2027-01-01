@@ -265,6 +265,27 @@ interface NoteTagDao {
 }
 
 @Dao
+interface NoteHistoryDao {
+    @Query("SELECT * FROM note_history WHERE noteUuid = :noteUuid ORDER BY savedAt DESC")
+    suspend fun forNote(noteUuid: String): List<NoteHistoryEntity>
+
+    @Query("SELECT * FROM note_history WHERE uuid = :uuid LIMIT 1")
+    suspend fun get(uuid: String): NoteHistoryEntity?
+
+    @Query("SELECT * FROM note_history")
+    suspend fun all(): List<NoteHistoryEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(item: NoteHistoryEntity)
+
+    @Query("DELETE FROM note_history WHERE uuid = :uuid")
+    suspend fun delete(uuid: String)
+
+    @Query("DELETE FROM note_history WHERE noteUuid = :noteUuid")
+    suspend fun deleteForNote(noteUuid: String)
+}
+
+@Dao
 interface TemplateDao {
     @Query("SELECT * FROM templates ORDER BY builtIn DESC, sortOrder ASC, createdAt ASC")
     fun observeAll(): Flow<List<TemplateEntity>>

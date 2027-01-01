@@ -12,6 +12,8 @@ import app.superbook.notes.data.repo.ReminderTypes
 import app.superbook.notes.domain.BlockOrder
 import app.superbook.notes.domain.Limits
 import app.superbook.notes.domain.MarkdownLinks
+import app.superbook.notes.domain.NoteFindReplace
+import app.superbook.notes.domain.NoteHistory
 import app.superbook.notes.domain.ReminderMath
 import app.superbook.notes.domain.model.AttachmentKind
 import app.superbook.notes.domain.model.NoteBlock
@@ -43,6 +45,8 @@ data class EditorState(
     val savedAt: Long? = null,
     val message: String? = null,
     val query: String = "",
+    val replaceWith: String = "",
+    val matchIndex: Int = 0,
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
     val locked: Boolean = false,
@@ -101,7 +105,91 @@ class EditorViewModel(
     }
 
     fun setQuery(q: String) {
-        _state.value = _state.value.copy(query = q)
+        _state.value = _state.value.copy(query = q, matchIndex = 0)
+    }
+
+    fun setReplaceWith(value: String) {
+        _state.value = _state.value.copy(replaceWith = value)
+    }
+
+    fun matchCount(): Int = NoteFindReplace.matches(_state.value.document, _state.value.query).size
+
+    fun currentMatchBlockId(): String? {
+        val found = NoteFindReplace.matches(_state.value.document, _state.value.query)
+        if (found.isEmpty()) return null
+        return found[_state.value.matchIndex.coerceIn(0, found.lastIndex)].blockId
+    }
+
+    fun nextMatch() {
+        val count = matchCount()
+        if (count <= 0) return
+        _state.value = _state.value.copy(matchIndex = (_state.value.matchIndex + 1) % count)
+    }
+
+    fun previousMatch() {
+        val count = matchCount()
+        if (count <= 0) return
+        _state.value = _state.value.copy(matchIndex = (_state.value.matchIndex - 1 + count) % count)
+    }
+
+    fun replaceCurrentMatch() {
+        val current = _state.value
+        if (current.locked || current.missing) {
+            _state.value = current.copy(message = NoteFindReplace.LOCKED)
+            return
+        }
+        val result = NoteFindReplace.replaceCurrent(
+            document = current.document,
+            query = current.query,
+            replacement = current.replaceWith,
+            currentIndex = current.matchIndex,
+        )
+        if (result.replaced > 0) {
+            commit(result.document)
+            val remaining = NoteFindReplace.matches(result.document, current.query).size
+            _state.value = _state.value.copy(
+                message = result.message,
+                matchIndex = if (remaining == 0) 0 else current.matchIndex.coerceAtMost(remaining - 1),
+            )
+        } else {
+            _state.value = current.copy(message = result.message)
+        }
+    }
+
+    fun replaceAllMatches() {
+        val current = _state.value
+        if (current.locked || current.missing) {
+            _state.value = current.copy(message = NoteFindReplace.LOCKED)
+            return
+        }
+        val result = NoteFindReplace.replaceAll(
+            document = current.document,
+            query = current.query,
+            replacement = current.replaceWith,
+        )
+        if (result.replaced > 0) {
+            commit(result.document)
+            _state.value = _state.value.copy(message = result.message, matchIndex = 0)
+        } else {
+            _state.value = current.copy(message = result.message)
+        }
+    }
+
+    suspend fun restoreHistoryVersion(historyUuid: String) {
+        val current = _state.value
+        if (current.locked || current.missing) {
+            _state.value = current.copy(message = NoteHistory.LOCKED)
+            return
+        }
+        flush()
+        runCatching { container.repo.restoreHistory(noteId, historyUuid) }
+            .onSuccess {
+                val doc = container.repo.decodeDocument(it)
+                commit(doc)
+                savedFingerprint = fingerprint(_state.value)
+                _state.value = _state.value.copy(note = it, message = NoteHistory.RESTORED)
+            }
+            .onFailure { _state.value = _state.value.copy(message = it.message ?: "无法恢复这个版本") }
     }
 
     fun showMessage(message: String) {
@@ -123,6 +211,7 @@ class EditorViewModel(
     fun addBullet(indent: Boolean = false) = insert(NoteBlock.Bullet(indent = indent))
     fun addQuote() = insert(NoteBlock.Quote())
     fun addCode() = insert(NoteBlock.Code())
+    fun addDivider() = insert(NoteBlock.Divider())
     fun addTable() = insert(
         NoteBlock.Table(
             rows = listOf(
@@ -413,7 +502,7 @@ class EditorViewModel(
         val current = _state.value
         if (current.locked || current.missing || current.note == null) return
         val note = container.repo.getNote(noteId) ?: return
-        if (current.document.charCount() > 0 || current.document.attachmentCount() > 0) return
+        if (current.document.charCount() > 0 || current.document.attachmentCount() > 0 || current.document.hasDivider()) return
         if (note.pinnedAt != null) return
         if (note.favoritedAt != null) return
         if (container.repo.tagsForNote(noteId).isNotEmpty()) return

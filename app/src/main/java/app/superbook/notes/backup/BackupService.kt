@@ -88,6 +88,7 @@ class BackupService(
             tags = repo.allTags().map { it.toBackup() },
             noteTags = repo.allNoteTags().map { BackupNoteTag(it.noteUuid, it.tagUuid) },
             templates = repo.allTemplates().map { it.toBackup() },
+            history = repo.allHistory().map { it.toBackup() },
         )
         val blob = BackupCodec.encode(password, payload, fileMap)
         require(blob.size <= app.superbook.notes.domain.Limits.MAX_BACKUP_BYTES) { "备份超过 200 MB，无法保存" }
@@ -307,6 +308,22 @@ class BackupService(
                 if (repo.getNote(noteId) == null) return@forEach
                 if (repo.getTag(remote.tagUuid) == null) return@forEach
                 repo.upsertNoteTag(NoteTagEntity(noteId, remote.tagUuid))
+            }
+            val historyByNote = payload.history.groupBy { it.noteUuid }
+            payload.notes.forEach { remote ->
+                if (remote.uuid in skippedNotes) return@forEach
+                val local = localNotes[remote.uuid]
+                val choice = choiceFor(remote.uuid, local != null, choices, defaultChoice)
+                if (local != null && choice == ConflictChoice.KEEP_LOCAL) return@forEach
+                val noteId = if (choice == ConflictChoice.IMPORT_COPY) copyIds[remote.uuid] ?: return@forEach else remote.uuid
+                if (repo.getNote(noteId) == null) return@forEach
+                val restored = historyByNote[remote.uuid].orEmpty().map { item ->
+                    item.toEntity().copy(
+                        uuid = if (choice == ConflictChoice.IMPORT_COPY) UUID.randomUUID().toString() else item.uuid,
+                        noteUuid = noteId,
+                    )
+                }
+                repo.replaceHistoryForNote(noteId, restored)
             }
             fileMap["signature/custom.png"]?.let { bytes ->
                 val signature = File(files.signatures, "custom.png")
@@ -571,3 +588,5 @@ private fun BackupNotebook.toEntity() = NotebookEntity(
 private fun BackupAttachment.toEntity() = AttachmentEntity(uuid, noteUuid, kind, relativePath, mimeType, sizeBytes, createdAt, encrypted)
 private fun BackupReminder.toEntity() = ReminderEntity(uuid, noteUuid, type, eventAt, leadTimeMinutes, repeatRule, enabled, requestCode, updatedAt)
 private fun BackupCountdown.toEntity() = CountdownEntity(uuid, title, eventAt, countDown, repeatYearly, backgroundPath, createdAt, updatedAt, pinned)
+private fun app.superbook.notes.data.db.NoteHistoryEntity.toBackup() = BackupNoteHistory(uuid, noteUuid, title, bodyJson, savedAt, encrypted)
+private fun BackupNoteHistory.toEntity() = app.superbook.notes.data.db.NoteHistoryEntity(uuid, noteUuid, title, bodyJson, savedAt, encrypted)

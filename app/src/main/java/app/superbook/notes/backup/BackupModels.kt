@@ -23,6 +23,17 @@ data class BackupPayload(
     val tags: List<BackupTag> = emptyList(),
     val noteTags: List<BackupNoteTag> = emptyList(),
     val templates: List<BackupTemplate> = emptyList(),
+    val history: List<BackupNoteHistory> = emptyList(),
+)
+
+@Serializable
+data class BackupNoteHistory(
+    val uuid: String,
+    val noteUuid: String,
+    val title: String,
+    val bodyJson: String,
+    val savedAt: Long,
+    val encrypted: Boolean,
 )
 
 @Serializable

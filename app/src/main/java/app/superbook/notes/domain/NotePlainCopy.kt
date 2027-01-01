@@ -33,6 +33,7 @@ object NotePlainCopy {
         is NoteBlock.Code -> block.text
         is NoteBlock.Table -> readableTable(block.rows)
         is NoteBlock.Attachment -> block.caption.takeIf { it.isNotBlank() } ?: block.plainText()
+        is NoteBlock.Divider -> "---"
     }
 
     fun readableTable(rows: List<List<String>>): String =
