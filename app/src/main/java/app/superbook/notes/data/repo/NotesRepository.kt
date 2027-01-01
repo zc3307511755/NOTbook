@@ -103,6 +103,10 @@ class NotesRepository(
     fun countdowns(): Flow<List<CountdownEntity>> = db.countdowns().observeAll()
     fun notesInNotebook(uuid: String): Flow<List<NoteEntity>> = db.notes().observeNotebook(uuid)
 
+    fun notesUncategorized(): Flow<List<NoteEntity>> = db.notes().observeUncategorized()
+
+    fun observeActiveNotes(): Flow<List<NoteEntity>> = db.notes().observeActive()
+
     suspend fun notesSnapshotInNotebook(uuid: String): List<NoteEntity> = db.notes().allInNotebook(uuid)
 
     suspend fun seedIfNeeded() {
@@ -235,6 +239,37 @@ class NotesRepository(
                 title.contains(q, ignoreCase = true) || body.contains(q, ignoreCase = true)
             }
             .sortedByDescending { it.deletedAt ?: 0L }
+    }
+
+    suspend fun searchInNotebook(notebookUuid: String?, query: String): List<NoteEntity> = withContext(Dispatchers.IO) {
+        val q = query.trim()
+        if (q.isBlank()) return@withContext emptyList()
+        if (notebookUuid != null) {
+            val notebook = db.notebooks().get(notebookUuid) ?: return@withContext emptyList()
+            if (notebook.encrypted && !session.isNotebookUnlocked(notebookUuid)) {
+                return@withContext emptyList()
+            }
+        }
+        db.notes().all()
+            .filter {
+                app.superbook.notes.domain.NotebookNoteSearch.isLiveInNotebook(
+                    notebookUuid = it.notebookUuid,
+                    targetNotebookUuid = notebookUuid,
+                    deletedAt = it.deletedAt,
+                    archivedAt = it.archivedAt,
+                )
+            }
+            .filter { note ->
+                if (notebookUuid == null) !note.encrypted && !isNoteLocked(note) else !isNoteLocked(note)
+            }
+            .filter { note ->
+                val title = displayTitle(note)
+                val body = runCatching {
+                    app.superbook.notes.domain.NoteWordCount.visibleText(decodeDocument(note))
+                }.getOrDefault("")
+                app.superbook.notes.domain.NotebookNoteSearch.matches(title, body, q)
+            }
+            .sortedByDescending { it.updatedAt }
     }
 
     suspend fun searchArchived(query: String): List<NoteEntity> = withContext(Dispatchers.IO) {

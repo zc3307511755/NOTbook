@@ -373,7 +373,8 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
                 onOpenNotebook = { nav.navigate("notebook/$it") },
                 onNew = {
                     scope.launch {
-                        val note = container.repo.createNote(notebookUuid = id)
+                        val notebookUuid = if (id == app.superbook.notes.domain.NotebookLiveCount.UNCATEGORIZED_ID) null else id
+                        val note = container.repo.createNote(notebookUuid = notebookUuid)
                         nav.navigate("editor/${note.uuid}")
                     }
                 },

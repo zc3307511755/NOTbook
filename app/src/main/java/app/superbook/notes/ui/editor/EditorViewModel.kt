@@ -10,6 +10,7 @@ import app.superbook.notes.AppContainer
 import app.superbook.notes.data.db.NoteEntity
 import app.superbook.notes.data.repo.ReminderTypes
 import app.superbook.notes.domain.BlockOrder
+import app.superbook.notes.domain.CompletedTodoMove
 import app.superbook.notes.domain.Limits
 import app.superbook.notes.domain.MarkdownLinks
 import app.superbook.notes.domain.NoteFindReplace
@@ -203,7 +204,20 @@ class EditorViewModel(
     }
 
     fun toggleTodo(id: String) {
-        commit(_state.value.document.withToggledTodo(id))
+        val current = _state.value
+        if (current.locked || current.missing) return
+        viewModelScope.launch {
+            if (_state.value.locked || _state.value.missing) return@launch
+            val enabled = container.settings.current().moveCompletedTodosDown
+            val toggled = _state.value.document.withToggledTodo(id)
+            val block = toggled.blocks.firstOrNull { it.id == id } as? NoteBlock.Todo
+            val next = if (enabled && block?.checked == true) {
+                toggled.copy(blocks = CompletedTodoMove.placeAfterLastUnchecked(toggled.blocks, id))
+            } else {
+                toggled
+            }
+            commit(next)
+        }
     }
 
     fun addParagraph() = insert(NoteBlock.Paragraph(firstLineIndent = false))

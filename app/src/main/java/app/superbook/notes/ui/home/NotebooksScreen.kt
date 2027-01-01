@@ -49,7 +49,9 @@ import app.superbook.notes.ui.components.GlassSurface
 import app.superbook.notes.domain.MarkdownCodec
 import app.superbook.notes.domain.NotebookColors
 import app.superbook.notes.domain.NotebookDuplicate
+import app.superbook.notes.domain.NotebookLiveCount
 import app.superbook.notes.domain.NotebookNameSearch
+import app.superbook.notes.domain.NotebookNoteSearch
 import app.superbook.notes.domain.NotebookOrder
 import app.superbook.notes.domain.NotebookPin
 import app.superbook.notes.domain.RecoveryKeys
@@ -74,18 +76,16 @@ fun NotebooksScreen(
     createSignal: Int = 0,
 ) {
     val notebooks by container.repo.notebooks().collectAsState(initial = emptyList())
-    var counts by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    val liveNotes by container.repo.observeActiveNotes().collectAsState(initial = emptyList())
+    val sessionRev by container.session.revision.collectAsState()
+    val counts = NotebookLiveCount.countsByNotebook(liveNotes)
+    val uncategorizedCount = NotebookLiveCount.uncategorizedCount(liveNotes)
     val scope = rememberCoroutineScope()
-    androidx.compose.runtime.LaunchedEffect(notebooks) {
-        counts = container.repo.allNotes()
-            .filter { it.deletedAt == null && it.archivedAt == null && it.notebookUuid != null }
-            .groupingBy { it.notebookUuid!! }
-            .eachCount()
-    }
     var creating by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
     val visibleNotebooks = NotebookNameSearch.filter(notebooks, query)
+    val showUncategorized = NotebookNameSearch.matches(NotebookLiveCount.UNCATEGORIZED_LABEL, query)
     val searching = query.isNotBlank()
     var coloringId by remember { mutableStateOf<String?>(null) }
     var actionError by remember { mutableStateOf<String?>(null) }
@@ -117,9 +117,9 @@ fun NotebooksScreen(
                 Text(NotebookNameSearch.CLEAR)
             }
         }
-        if (notebooks.isEmpty()) {
+        if (notebooks.isEmpty() && !showUncategorized) {
             EmptyStateMotion("还没有笔记本", "点右下角按钮新建一个。", Modifier.weight(1f))
-        } else if (visibleNotebooks.isEmpty()) {
+        } else if (visibleNotebooks.isEmpty() && !showUncategorized) {
             Column(Modifier.weight(1f).fillMaxWidth()) {
                 EmptyStateMotion(
                     NotebookNameSearch.EMPTY_TITLE,
@@ -132,6 +132,22 @@ fun NotebooksScreen(
                 ) { Text(NotebookNameSearch.CLEAR) }
             }
         } else LazyColumn(contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.weight(1f)) {
+            if (showUncategorized) {
+                item(key = NotebookLiveCount.UNCATEGORIZED_ID) {
+                    GlassSurface(
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = { onOpenNotebook(NotebookLiveCount.UNCATEGORIZED_ID) },
+                    ) {
+                        Column(Modifier.padding(16.dp)) {
+                            Text(NotebookLiveCount.UNCATEGORIZED_LABEL, style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                NotebookLiveCount.uncategorizedSubtitle(uncategorizedCount),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
             items(visibleNotebooks, key = { it.uuid }) { nb ->
                 val pinnedIds = notebooks.filter { it.pinnedAt != null }.map { it.uuid }
                 val unpinnedIds = notebooks.filter { it.pinnedAt == null }.map { it.uuid }
@@ -163,15 +179,11 @@ fun NotebooksScreen(
                         Column(Modifier.weight(1f)) {
                             Text(nb.name, style = MaterialTheme.typography.titleMedium)
                             Text(
-                                listOfNotNull(
-                                    if (nb.pinnedAt != null) NotebookPin.MARK else null,
-                                    if (nb.encrypted) "已加密" else "本地笔记本",
-                                    if (nb.encrypted && !container.session.isNotebookUnlocked(nb.uuid)) {
-                                        "解锁后可见"
-                                    } else {
-                                        "${counts[nb.uuid] ?: 0} 条笔记"
-                                    },
-                                ).joinToString(" · "),
+                                NotebookLiveCount.subtitle(
+                                    notebook = nb,
+                                    unlocked = sessionRev >= 0 && container.session.isNotebookUnlocked(nb.uuid),
+                                    count = counts[nb.uuid] ?: 0,
+                                ),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
@@ -327,7 +339,13 @@ fun NotebookNotesScreen(
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
 ) {
-    val notes by container.repo.notesInNotebook(notebookId).collectAsState(initial = emptyList())
+    val uncategorized = notebookId == NotebookLiveCount.UNCATEGORIZED_ID
+    val notesFlow = remember(notebookId) {
+        if (uncategorized) container.repo.notesUncategorized() else container.repo.notesInNotebook(notebookId)
+    }
+    val notes by notesFlow.collectAsState(initial = emptyList())
+    var noteQuery by remember { mutableStateOf("") }
+    var searchedNotes by remember { mutableStateOf(notes) }
     var previews by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var todoProgress by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var reminders by remember { mutableStateOf(emptySet<String>()) }
@@ -351,7 +369,14 @@ fun NotebookNotesScreen(
     val notebooks by container.repo.notebooks().collectAsState(initial = emptyList())
     val notebook = notebooks.firstOrNull { it.uuid == notebookId }
     val sessionRev by container.session.revision.collectAsState()
-    val locked = sessionRev >= 0 && notebook?.encrypted == true && !container.session.isNotebookUnlocked(notebookId)
+    val locked = !uncategorized && sessionRev >= 0 && notebook?.encrypted == true && !container.session.isNotebookUnlocked(notebookId)
+    androidx.compose.runtime.LaunchedEffect(noteQuery, notes, sessionRev, locked) {
+        searchedNotes = if (noteQuery.isBlank() || locked) {
+            notes
+        } else {
+            container.repo.searchInNotebook(if (uncategorized) null else notebookId, noteQuery)
+        }
+    }
     val scope = rememberCoroutineScope()
     var unlockPassword by remember { mutableStateOf("") }
     var unlockRecovery by remember { mutableStateOf("") }
@@ -436,9 +461,10 @@ fun NotebookNotesScreen(
         }
     } else {
     SecondaryScaffold(
-        title = notebook?.name ?: "笔记本",
+        title = if (uncategorized) NotebookLiveCount.UNCATEGORIZED_LABEL else notebook?.name ?: "笔记本",
         onBack = onBack,
         actions = {
+            if (!uncategorized) {
             TextButton(onClick = {
                 rename = notebook?.name.orEmpty()
                 renaming = true
@@ -467,12 +493,26 @@ fun NotebookNotesScreen(
                 }
             }) { Text("导出 Markdown") }
             TextButton(onClick = { confirmDelete = true }) { Text("删除") }
+            }
         },
         floating = { BlackPlusButton(onClick = onNew, contentDescription = "新建笔记") },
     ) { padding ->
-        val visible = notes.filter { it.deletedAt == null && it.archivedAt == null }
+        val live = notes.filter { it.deletedAt == null && it.archivedAt == null }
+        val searchingNotes = noteQuery.isNotBlank()
+        val visible = if (searchingNotes) searchedNotes.filter { it.uuid in live.map { note -> note.uuid }.toSet() } else live
         Box(Modifier.padding(padding).fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
+                SearchBarField(
+                    value = noteQuery,
+                    onValueChange = { noteQuery = it },
+                    placeholder = NotebookNoteSearch.PLACEHOLDER,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+                if (searchingNotes) {
+                    TextButton(onClick = { noteQuery = "" }, modifier = Modifier.padding(horizontal = 8.dp)) {
+                        Text(NotebookNoteSearch.CLEAR)
+                    }
+                }
                 if (selecting) {
                     MultiSelectBar(
                         count = selected.size,
@@ -527,12 +567,24 @@ fun NotebookNotesScreen(
                         },
                     )
                 }
-                if (visible.isEmpty()) {
+                if (live.isEmpty()) {
                     EmptyStateMotion(
                         "这个笔记本还没有笔记",
                         "点右下角开始写。",
                         Modifier.fillMaxSize(),
                     )
+                } else if (searchingNotes && visible.isEmpty()) {
+                    Column(Modifier.fillMaxSize()) {
+                        EmptyStateMotion(
+                            NotebookNoteSearch.EMPTY_TITLE,
+                            NotebookNoteSearch.EMPTY_BODY,
+                            Modifier.weight(1f),
+                        )
+                        TextButton(
+                            onClick = { noteQuery = "" },
+                            modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 16.dp),
+                        ) { Text(NotebookNoteSearch.CLEAR) }
+                    }
                 } else {
                     LazyColumn(contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(if (app.superbook.notes.domain.ListDensity.isCompact(app.superbook.notes.ui.theme.LocalListDensity.current)) 8.dp else 12.dp)) {
                         items(visible, key = { it.uuid }) { note ->
@@ -543,7 +595,7 @@ fun NotebookNotesScreen(
                             ) {
                                 NoteCard(
                                     note = note,
-                                    notebookName = notebook?.name,
+                                    notebookName = if (uncategorized) NotebookLiveCount.UNCATEGORIZED_LABEL else notebook?.name,
                                     title = container.repo.displayTitle(note),
                                     onOpen = { id ->
                                         if (selecting) {
