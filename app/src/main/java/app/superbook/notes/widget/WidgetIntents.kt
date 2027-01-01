@@ -10,6 +10,23 @@ internal fun openApp(context: Context, requestCode: Int): PendingIntent {
     return pending(context, requestCode, Intent(context, MainActivity::class.java))
 }
 
+internal fun openNewNote(context: Context, widgetId: Int, notebookUuid: String?): PendingIntent {
+    val uri = buildString {
+        append("superbook://note/new?from=widget")
+        if (!notebookUuid.isNullOrBlank()) {
+            append("&notebook=")
+            append(Uri.encode(notebookUuid))
+        }
+    }
+    val intent = Intent(context, MainActivity::class.java).apply {
+        action = Intent.ACTION_VIEW
+        data = Uri.parse(uri)
+        putExtra("new_note", true)
+        if (!notebookUuid.isNullOrBlank()) putExtra("notebook_uuid", notebookUuid)
+    }
+    return pending(context, ("new-note:$widgetId").hashCode(), intent)
+}
+
 internal fun openNote(context: Context, noteId: String): PendingIntent {
     val intent = Intent(context, MainActivity::class.java).apply {
         action = Intent.ACTION_VIEW

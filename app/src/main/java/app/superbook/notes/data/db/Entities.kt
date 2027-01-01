@@ -55,6 +55,7 @@ data class NotebookEntity(
     val recoveryWrappedDek: ByteArray? = null,
     val recoveryKdfIterations: Int = 0,
     val pinnedAt: Long? = null,
+    val color: String? = null,
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true

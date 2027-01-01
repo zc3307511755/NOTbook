@@ -21,6 +21,7 @@ object WidgetTheme {
         views.setTextColor(R.id.widget_notes_line1, title)
         views.setTextColor(R.id.widget_notes_line2, body)
         views.setTextColor(R.id.widget_notes_line3, body)
+        views.setTextColor(R.id.widget_notes_new, title)
     }
 
     fun applyCountdown(views: RemoteViews, dark: Boolean) {

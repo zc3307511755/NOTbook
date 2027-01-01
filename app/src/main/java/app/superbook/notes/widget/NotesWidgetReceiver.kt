@@ -30,6 +30,16 @@ class NotesWidgetReceiver : AppWidgetProvider() {
                     views.setOnClickPendingIntent(R.id.widget_notes_root, openApp(context, id))
                     val selected = app.container.settings.notesChoiceFor(settings, id)
                     val notebookLocked = NotesWidgetMath.chosenNotebookLocked(selected, notebooks, unlocked)
+                    val newNoteNotebook = if (appLocked) {
+                        NotesWidgetMath.resolvedNotebookId(selected, notebooks).takeIf { it.isNotEmpty() }
+                    } else {
+                        NotesWidgetMath.notebookForNewNote(selected, notebooks, unlocked)
+                    }
+                    views.setTextViewText(R.id.widget_notes_new, NotesWidgetMath.NEW_NOTE)
+                    views.setOnClickPendingIntent(
+                        R.id.widget_notes_new,
+                        openNewNote(context, id, newNoteNotebook),
+                    )
                     val visible = if (appLocked || notebookLocked) {
                         emptyList()
                     } else {

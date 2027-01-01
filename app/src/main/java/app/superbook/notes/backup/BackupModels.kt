@@ -74,6 +74,7 @@ data class BackupNotebook(
     val recoveryWrappedDekB64: String? = null,
     val recoveryKdfIterations: Int = 0,
     val pinnedAt: Long? = null,
+    val color: String? = null,
 )
 
 @Serializable

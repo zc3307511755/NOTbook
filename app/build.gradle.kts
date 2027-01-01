@@ -49,8 +49,8 @@ android {
         applicationId = "app.superbook.notes"
         minSdk = 26
         targetSdk = 36
-        versionCode = 57
-        versionName = "1.56.0"
+        versionCode = 58
+        versionName = "1.57.0"
         buildConfigField("String", "SUPABASE_URL", "\"https://xsvfkuwlmrarneezkmmj.supabase.co\"")
         buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\"sb_publishable_gLu0wSs9EWGgczimvbb3jQ_8-4ikwkS\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
