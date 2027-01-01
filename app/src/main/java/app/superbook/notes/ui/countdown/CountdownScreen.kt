@@ -43,9 +43,11 @@ import androidx.compose.ui.unit.dp
 import app.superbook.notes.AppContainer
 import app.superbook.notes.data.db.CountdownEntity
 import app.superbook.notes.domain.CountdownMath
+import app.superbook.notes.domain.CountdownNameSearch
 import app.superbook.notes.domain.LocalDates
 import app.superbook.notes.ui.components.EmptyStateMotion
 import app.superbook.notes.ui.components.GlassSurface
+import app.superbook.notes.ui.components.SearchBarField
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
 import java.io.File
@@ -64,6 +66,10 @@ fun CountdownScreen(container: AppContainer, focusId: String? = null, createSign
     var confirmDelete by remember { mutableStateOf<CountdownEntity?>(null) }
     var editorError by remember { mutableStateOf<String?>(null) }
     var reminderIds by remember { mutableStateOf(emptySet<String>()) }
+    var query by remember { mutableStateOf("") }
+    val searching = query.isNotBlank()
+    val visibleItems = CountdownNameSearch.filter(items, query) { it.title }
+    val noSearchHits = searching && visibleItems.isEmpty() && items.isNotEmpty()
     val scope = rememberCoroutineScope()
     LaunchedEffect(items) {
         reminderIds = container.repo.enabledReminders()
@@ -72,16 +78,37 @@ fun CountdownScreen(container: AppContainer, focusId: String? = null, createSign
             }
             .toSet()
     }
-    LaunchedEffect(focusId, items) {
-        val index = items.indexOfFirst { it.uuid == focusId }
+    LaunchedEffect(focusId, visibleItems) {
+        val index = visibleItems.indexOfFirst { it.uuid == focusId }
         if (index >= 0) listState.animateScrollToItem(index)
     }
     LaunchedEffect(createSignal) {
         if (createSignal > 0) creating = true
     }
     Column(Modifier.fillMaxSize()) {
-        if (items.isEmpty()) {
+        if (items.isNotEmpty() || searching) {
+            SearchBarField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = CountdownNameSearch.PLACEHOLDER,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+            if (searching) {
+                TextButton(onClick = { query = "" }, modifier = Modifier.padding(horizontal = 8.dp)) {
+                    Text(CountdownNameSearch.CLEAR)
+                }
+            }
+        }
+        if (items.isEmpty() && !searching) {
             EmptyStateMotion("还没有倒数日", "点右下角按钮，记录生日、考试或纪念日。", Modifier.weight(1f))
+        } else if (noSearchHits) {
+            Column(Modifier.weight(1f).fillMaxWidth()) {
+                EmptyStateMotion(CountdownNameSearch.EMPTY_TITLE, CountdownNameSearch.EMPTY_BODY, Modifier.weight(1f))
+                TextButton(
+                    onClick = { query = "" },
+                    modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 16.dp),
+                ) { Text(CountdownNameSearch.CLEAR) }
+            }
         } else {
             LazyColumn(
                 Modifier.weight(1f),
@@ -89,7 +116,7 @@ fun CountdownScreen(container: AppContainer, focusId: String? = null, createSign
                 contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                items(items, key = { it.uuid }) { item ->
+                items(visibleItems, key = { it.uuid }) { item ->
                     CountdownCard(
                         item,
                         focused = item.uuid == focusId,
