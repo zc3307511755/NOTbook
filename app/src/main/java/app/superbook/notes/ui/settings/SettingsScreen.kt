@@ -59,7 +59,12 @@ import app.superbook.notes.domain.AppLockPolicy
 import app.superbook.notes.domain.BackupReminder
 import app.superbook.notes.domain.Limits
 import app.superbook.notes.domain.ReminderMath
+import app.superbook.notes.domain.MarkdownCodec
+import app.superbook.notes.domain.SettingsSearch
+import app.superbook.notes.domain.SettingsSearchTarget
 import app.superbook.notes.domain.WallpaperImages
+import app.superbook.notes.export.MarkdownExporter
+import app.superbook.notes.ui.components.SearchBarField
 import app.superbook.notes.reminder.ReminderDiagnostics
 import app.superbook.notes.ui.lock.BiometricUnlock
 import androidx.fragment.app.FragmentActivity
@@ -85,6 +90,7 @@ fun SettingsScreen(
     onAccount: () -> Unit,
     onTags: () -> Unit = {},
     onTemplates: () -> Unit = {},
+    onImportedNote: (String) -> Unit = {},
 ) {
     val settings by container.settings.settings.collectAsState(initial = AppSettings())
     val account by container.account.state.collectAsState(initial = app.superbook.notes.account.AccountState())
@@ -105,6 +111,27 @@ fun SettingsScreen(
     var showDailyTime by remember { mutableStateOf(false) }
     var resumeTick by remember { mutableIntStateOf(0) }
     var wallpaperError by remember { mutableStateOf<String?>(null) }
+    var settingsQuery by remember { mutableStateOf("") }
+    var themeDialog by remember { mutableStateOf(false) }
+    var reminderDialog by remember { mutableStateOf(false) }
+    var markdownImportError by remember { mutableStateOf<String?>(null) }
+    val markdownPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                val bytes = withContext(Dispatchers.IO) {
+                    container.files.readUriCapped(uri, Limits.MAX_NOTE_CHARS.toLong() * 4)
+                }
+                val markdown = bytes.toString(Charsets.UTF_8)
+                MarkdownExporter.importAsNewNote(container, markdown)
+            }.onSuccess { note ->
+                markdownImportError = null
+                onImportedNote(note.uuid)
+            }.onFailure {
+                markdownImportError = it.message ?: "无法导入 Markdown"
+            }
+        }
+    }
     val wallpaperFile = remember(settings.appBackgroundPath) {
         container.files.readableAppBackground(settings.appBackgroundPath)
     }
@@ -153,6 +180,44 @@ fun SettingsScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
+            SearchBarField(
+                value = settingsQuery,
+                onValueChange = { settingsQuery = it },
+                placeholder = "搜索设置，例如提醒、备份、密码、主题、账号",
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+            val matches = SettingsSearch.search(settingsQuery)
+            if (settingsQuery.isNotBlank()) {
+                SettingsGroup(title = "搜索结果") {
+                    Column {
+                        if (matches.isEmpty()) {
+                            Text(
+                                "没有找到相关设置",
+                                modifier = Modifier.padding(16.dp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else {
+                            matches.forEachIndexed { index, item ->
+                                if (index > 0) SettingsRowDivider()
+                                SettingsNavRow(item.title) {
+                                    when (item.target) {
+                                        SettingsSearchTarget.ACCOUNT -> onAccount()
+                                        SettingsSearchTarget.BACKUP -> onBackup()
+                                        SettingsSearchTarget.PASSWORD -> lockDialog = true
+                                        SettingsSearchTarget.THEME -> themeDialog = true
+                                        SettingsSearchTarget.REMINDERS -> reminderDialog = true
+                                        SettingsSearchTarget.TRASH -> onTrash()
+                                        SettingsSearchTarget.MIGRATE -> onMigrate()
+                                        SettingsSearchTarget.TAGS -> onTags()
+                                        SettingsSearchTarget.TEMPLATES -> onTemplates()
+                                        SettingsSearchTarget.UPDATE -> settingsQuery = ""
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             AppUpdateSection()
 
             SettingsGroup(title = "账号") {
@@ -392,6 +457,21 @@ fun SettingsScreen(
                     SettingsNavRow("笔记模板", onTemplates)
                     SettingsRowDivider()
                     SettingsNavRow("本地备份与恢复", onBackup)
+                    SettingsRowDivider()
+                    SettingsNavRow("导入 Markdown 为新笔记") { markdownPicker.launch("text/*") }
+                    Text(
+                        MarkdownCodec.IMPORT_NOTICE + " " + MarkdownCodec.PRIVACY_NOTICE,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                    if (markdownImportError != null) {
+                        Text(
+                            markdownImportError!!,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
+                    }
                     BackupReminder.message(settings.lastSuccessfulBackupAt.takeIf { it > 0L })?.let { reminder ->
                         Text(
                             reminder,
@@ -448,6 +528,43 @@ fun SettingsScreen(
         }
     }
 
+    if (themeDialog) {
+        AlertDialog(
+            onDismissRequest = { themeDialog = false },
+            title = { Text("主题") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("显示模式")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("system" to "跟随系统", "light" to "浅色", "dark" to "深色").forEach { (id, label) ->
+                            FilterChip(
+                                selected = settings.darkMode == id,
+                                onClick = { scope.launch { container.settings.setDarkMode(id) } },
+                                label = { Text(label) },
+                            )
+                        }
+                    }
+                    Text("默认纸张和自定义背景仍在设置页的外观分组里。", style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = { TextButton(onClick = { themeDialog = false }) { Text("关闭") } },
+        )
+    }
+    if (reminderDialog) {
+        AlertDialog(
+            onDismissRequest = { reminderDialog = false },
+            title = { Text("提醒") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("每日写作提醒、通知权限和精确闹钟都在设置页的提醒分组里。")
+                    SettingSwitch("每日写作提醒", settings.dailyReminderEnabled) { enabled ->
+                        scope.launch { applyDailyReminder(container, enabled, settings.dailyReminderHour, settings.dailyReminderMinute) }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { reminderDialog = false }) { Text("关闭") } },
+        )
+    }
     if (lockDialog) {
         AlertDialog(
             onDismissRequest = { lockDialog = false },

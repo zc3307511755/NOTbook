@@ -19,7 +19,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         NoteTagEntity::class,
         TemplateEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -84,9 +84,17 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE notebooks ADD COLUMN recoverySalt BLOB")
+                db.execSQL("ALTER TABLE notebooks ADD COLUMN recoveryWrappedDek BLOB")
+                db.execSQL("ALTER TABLE notebooks ADD COLUMN recoveryKdfIterations INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "superbook.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
 
         fun inMemory(context: Context): AppDatabase =

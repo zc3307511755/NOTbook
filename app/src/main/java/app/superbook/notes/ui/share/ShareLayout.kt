@@ -22,6 +22,8 @@ object ShareLayout {
                     is NoteBlock.Paragraph -> block.copy(text = rest)
                     is NoteBlock.Todo -> block.copy(text = rest)
                     is NoteBlock.Bullet -> block.copy(text = rest)
+                    is NoteBlock.Quote -> block.copy(text = rest)
+                    is NoteBlock.Code -> block.copy(text = rest)
                     is NoteBlock.Attachment -> block
                 }
             }

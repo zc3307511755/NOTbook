@@ -38,7 +38,13 @@ import app.superbook.notes.AppContainer
 import app.superbook.notes.ui.components.BlackPlusButton
 import app.superbook.notes.ui.components.EmptyStateMotion
 import app.superbook.notes.ui.components.GlassSurface
+import app.superbook.notes.domain.MarkdownCodec
+import app.superbook.notes.domain.RecoveryKeys
+import app.superbook.notes.export.MarkdownExporter
 import app.superbook.notes.export.PdfExporter
+import androidx.compose.material3.Checkbox
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import app.superbook.notes.ui.components.SecondaryScaffold
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -65,6 +71,8 @@ fun NotebooksScreen(
     var name by remember { mutableStateOf("") }
     var unlockId by remember { mutableStateOf<String?>(null) }
     var password by remember { mutableStateOf("") }
+    var recoveryInput by remember { mutableStateOf("") }
+    var useRecovery by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     androidx.compose.runtime.LaunchedEffect(createSignal) {
         if (createSignal > 0) creating = true
@@ -81,6 +89,8 @@ fun NotebooksScreen(
                         if (nb.encrypted && !container.session.isNotebookUnlocked(nb.uuid)) {
                             unlockId = nb.uuid
                             password = ""
+                            recoveryInput = ""
+                            useRecovery = false
                             error = null
                         } else onOpenNotebook(nb.uuid)
                     },
@@ -131,19 +141,30 @@ fun NotebooksScreen(
             title = { Text("解锁笔记本") },
             text = {
                 Column {
-                    OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text("密码") }, visualTransformation = PasswordVisualTransformation())
+                    if (!useRecovery) {
+                        OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text("密码") }, visualTransformation = PasswordVisualTransformation())
+                    } else {
+                        OutlinedTextField(value = recoveryInput, onValueChange = { recoveryInput = it }, label = { Text("恢复密钥") })
+                    }
+                    TextButton(onClick = { useRecovery = !useRecovery; error = null }) {
+                        Text(if (useRecovery) "改用笔记本密码" else "使用恢复密钥")
+                    }
                     if (error != null) Text(error!!, color = MaterialTheme.colorScheme.error)
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
                     scope.launch {
-                        val ok = container.repo.unlockNotebook(unlockId!!, password.toCharArray())
+                        val id = unlockId!!
+                        val ok = if (useRecovery) {
+                            container.repo.unlockNotebookWithRecovery(id, recoveryInput)
+                        } else {
+                            container.repo.unlockNotebook(id, password.toCharArray())
+                        }
                         if (ok) {
-                            val id = unlockId!!
                             unlockId = null
                             onOpenNotebook(id)
-                        } else error = "密码不正确"
+                        } else error = if (useRecovery) "恢复密钥不正确" else "密码不正确"
                     }
                 }) { Text("解锁") }
             },
@@ -183,8 +204,13 @@ fun NotebookNotesScreen(
     val locked = sessionRev >= 0 && notebook?.encrypted == true && !container.session.isNotebookUnlocked(notebookId)
     val scope = rememberCoroutineScope()
     var unlockPassword by remember { mutableStateOf("") }
+    var unlockRecovery by remember { mutableStateOf("") }
+    var unlockWithRecovery by remember { mutableStateOf(false) }
     var unlockError by remember { mutableStateOf<String?>(null) }
     var encryptDialog by remember { mutableStateOf(false) }
+    var recoveryKeyShown by remember { mutableStateOf<String?>(null) }
+    var recoverySaved by remember { mutableStateOf(false) }
+    var markdownPreview by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var rename by remember { mutableStateOf("") }
@@ -204,22 +230,54 @@ fun NotebookNotesScreen(
             }
         }
     }
+    val markdownSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/markdown")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                val tmp = File(container.files.exportDir, "notebook-$notebookId.md")
+                MarkdownExporter.writeNotebook(container, notebookId, tmp)
+                context.contentResolver.openOutputStream(uri)?.use { out -> tmp.inputStream().use { it.copyTo(out) } }
+                    ?: error("无法写入所选位置")
+            }
+        }
+    }
+    val clipboard = LocalClipboardManager.current
 
     if (locked) {
         SecondaryScaffold(title = notebook?.name ?: "笔记本", onBack = onBack) { padding ->
             Column(Modifier.padding(padding).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("这个笔记本已锁定")
-                OutlinedTextField(
-                    value = unlockPassword,
-                    onValueChange = { unlockPassword = it; unlockError = null },
-                    label = { Text("密码") },
-                    visualTransformation = PasswordVisualTransformation(),
-                )
+                if (!unlockWithRecovery) {
+                    OutlinedTextField(
+                        value = unlockPassword,
+                        onValueChange = { unlockPassword = it; unlockError = null },
+                        label = { Text("密码") },
+                        visualTransformation = PasswordVisualTransformation(),
+                    )
+                } else {
+                    OutlinedTextField(
+                        value = unlockRecovery,
+                        onValueChange = { unlockRecovery = it; unlockError = null },
+                        label = { Text("恢复密钥") },
+                    )
+                }
+                TextButton(onClick = { unlockWithRecovery = !unlockWithRecovery; unlockError = null }) {
+                    Text(if (unlockWithRecovery) "改用笔记本密码" else "使用恢复密钥")
+                }
                 if (unlockError != null) Text(unlockError!!, color = MaterialTheme.colorScheme.error)
                 Button(onClick = {
                     scope.launch {
-                        val ok = container.repo.unlockNotebook(notebookId, unlockPassword.toCharArray())
-                        if (!ok) unlockError = "密码不正确" else unlockPassword = ""
+                        val ok = if (unlockWithRecovery) {
+                            container.repo.unlockNotebookWithRecovery(notebookId, unlockRecovery)
+                        } else {
+                            container.repo.unlockNotebook(notebookId, unlockPassword.toCharArray())
+                        }
+                        if (!ok) {
+                            unlockError = if (unlockWithRecovery) "恢复密钥不正确" else "密码不正确"
+                        } else {
+                            unlockPassword = ""
+                            unlockRecovery = ""
+                        }
                     }
                 }) { Text("解锁") }
             }
@@ -240,6 +298,11 @@ fun NotebookNotesScreen(
                     pdfPreview = PdfExporter.previewText(container, ids)
                 }
             }) { Text("导出 PDF") }
+            TextButton(onClick = {
+                scope.launch {
+                    markdownPreview = MarkdownExporter.previewNotebook(container, notebookId)
+                }
+            }) { Text("导出 Markdown") }
             TextButton(onClick = { confirmDelete = true }) { Text("删除") }
         },
         floating = { BlackPlusButton(onClick = onNew, contentDescription = "新建笔记") },
@@ -350,12 +413,25 @@ fun NotebookNotesScreen(
                 Column {
                     Text(
                         if (notebook?.encrypted == true) {
-                            "解除加密后，这些笔记会恢复为普通本地笔记。请输入当前笔记本密码。如果忘记密码，无法找回，也无法解除加密。"
+                            "解除加密后，这些笔记会恢复为普通本地笔记。请输入当前笔记本密码。恢复密钥也可以用来解锁，但不能代替解除加密时的密码确认。"
                         } else {
-                            "加密后，未解锁时这些笔记不会出现在时间线和搜索中。新密码至少 6 位。如果忘记笔记本密码，无法找回。"
+                            "加密后，未解锁时这些笔记不会出现在时间线和搜索中。新密码至少 6 位。加密成功后会生成一次恢复密钥，请立即保存。恢复密钥可以稍后解锁这个笔记本。"
                         },
                     )
                     OutlinedTextField(value = password, onValueChange = { password = it; encryptError = null }, label = { Text("密码") }, visualTransformation = PasswordVisualTransformation())
+                    if (notebook?.encrypted == true && notebook.recoveryWrappedDek == null) {
+                        TextButton(onClick = {
+                            scope.launch {
+                                runCatching { container.repo.generateRecoveryKeyForUnlockedNotebook(notebookId) }
+                                    .onSuccess { key ->
+                                        encryptDialog = false
+                                        recoverySaved = false
+                                        recoveryKeyShown = key
+                                    }
+                                    .onFailure { encryptError = it.message ?: "无法生成恢复密钥" }
+                            }
+                        }) { Text("生成恢复密钥") }
+                    }
                     if (encryptError != null) Text(encryptError!!, color = MaterialTheme.colorScheme.error)
                 }
             },
@@ -371,22 +447,30 @@ fun NotebookNotesScreen(
                         return@TextButton
                     }
                     scope.launch {
-                        val ok = runCatching {
-                            if (notebook?.encrypted == true) {
+                        if (notebook?.encrypted == true) {
+                            val removed = runCatching {
                                 container.repo.removeNotebookEncryption(notebookId, password.toCharArray())
-                            } else {
-                                container.repo.encryptNotebook(notebookId, password.toCharArray())
-                                true
+                            }.getOrElse {
+                                encryptError = it.message ?: "无法解除加密"
+                                false
                             }
-                        }.getOrElse {
-                            encryptError = it.message ?: "加密失败"
-                            false
-                        }
-                        if (ok) {
-                            password = ""
-                            encryptDialog = false
-                        } else if (encryptError == null) {
-                            encryptError = "密码不正确"
+                            if (removed) {
+                                password = ""
+                                encryptDialog = false
+                            } else if (encryptError == null) {
+                                encryptError = "密码不正确"
+                            }
+                        } else {
+                            runCatching {
+                                container.repo.encryptNotebook(notebookId, password.toCharArray())
+                            }.onSuccess { key ->
+                                password = ""
+                                encryptDialog = false
+                                recoverySaved = false
+                                recoveryKeyShown = key
+                            }.onFailure {
+                                encryptError = it.message ?: "加密失败"
+                            }
                         }
                     }
                 }) { Text(if (notebook?.encrypted == true) "解除加密" else "加密") }
@@ -422,6 +506,44 @@ fun NotebookNotesScreen(
                 }) { Text("选择保存位置") }
             },
             dismissButton = { TextButton(onClick = { pdfPreview = null }) { Text("取消") } },
+        )
+    }
+    if (markdownPreview != null) {
+        AlertDialog(
+            onDismissRequest = { markdownPreview = null },
+            title = { Text("导出笔记本 Markdown") },
+            text = { Text(markdownPreview!! + "\n\n" + MarkdownCodec.PRIVACY_NOTICE) },
+            confirmButton = {
+                TextButton(onClick = {
+                    markdownPreview = null
+                    markdownSaver.launch("superbook-notebook.md")
+                }) { Text("选择保存位置") }
+            },
+            dismissButton = { TextButton(onClick = { markdownPreview = null }) { Text("取消") } },
+        )
+    }
+    if (recoveryKeyShown != null) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("保存恢复密钥") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("这是这个笔记本的恢复密钥，只显示这一次。请复制并离线保存。应用不会保存恢复密钥原文。")
+                    Text(recoveryKeyShown!!, style = MaterialTheme.typography.titleMedium)
+                    TextButton(onClick = { clipboard.setText(AnnotatedString(recoveryKeyShown!!)) }) { Text("复制恢复密钥") }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = recoverySaved, onCheckedChange = { recoverySaved = it })
+                        Text("我已保存恢复密钥")
+                    }
+                    Text(RecoveryKeys.CONFIRM_HINT, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { recoveryKeyShown = null },
+                    enabled = recoverySaved,
+                ) { Text("完成") }
+            },
         )
     }
     if (confirmDelete) {

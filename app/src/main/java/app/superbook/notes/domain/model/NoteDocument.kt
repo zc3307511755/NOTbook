@@ -43,7 +43,7 @@ data class NoteDocument(
     fun toggleItalicOnLastTextBlock(): NoteDocument = toggleStyleOnLastTextBlock(bold = false)
 
     private fun toggleStyleOnLastTextBlock(bold: Boolean): NoteDocument {
-        val index = blocks.indexOfLast { it is NoteBlock.Paragraph || it is NoteBlock.Todo || it is NoteBlock.Bullet }
+        val index = blocks.indexOfLast { it is NoteBlock.Paragraph || it is NoteBlock.Todo || it is NoteBlock.Bullet || it is NoteBlock.Quote }
         if (index < 0) {
             return copy(blocks = blocks + NoteBlock.Paragraph(bold = bold, italic = !bold))
         }
@@ -51,6 +51,7 @@ data class NoteDocument(
             is NoteBlock.Paragraph -> if (bold) block.copy(bold = !block.bold) else block.copy(italic = !block.italic)
             is NoteBlock.Todo -> if (bold) block.copy(bold = !block.bold) else block.copy(italic = !block.italic)
             is NoteBlock.Bullet -> if (bold) block.copy(bold = !block.bold) else block.copy(italic = !block.italic)
+            is NoteBlock.Quote -> if (bold) block.copy(bold = !block.bold) else block.copy(italic = !block.italic)
             else -> block
         }
         return copy(blocks = blocks.toMutableList().also { it[index] = next })
@@ -115,6 +116,26 @@ sealed class NoteBlock {
         val indent: Boolean = false,
         val bold: Boolean = false,
         val italic: Boolean = false,
+    ) : NoteBlock() {
+        override fun plainText(): String = text
+    }
+
+    @Serializable
+    @SerialName("quote")
+    data class Quote(
+        override val id: String = newId(),
+        val text: String = "",
+        val bold: Boolean = false,
+        val italic: Boolean = false,
+    ) : NoteBlock() {
+        override fun plainText(): String = text
+    }
+
+    @Serializable
+    @SerialName("code")
+    data class Code(
+        override val id: String = newId(),
+        val text: String = "",
     ) : NoteBlock() {
         override fun plainText(): String = text
     }

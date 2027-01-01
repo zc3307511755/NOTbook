@@ -212,6 +212,7 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
                 onAccount = { nav.navigate("account") },
                 onTags = { nav.navigate("tags") },
                 onTemplates = { nav.navigate("templates") },
+                onImportedNote = { nav.navigate("editor/$it") },
             )
         }
         composable("account") { AccountScreen(container, onBack = { nav.popBackStack() }) }

@@ -116,6 +116,8 @@ class EditorViewModel(
     fun addParagraph() = insert(NoteBlock.Paragraph(firstLineIndent = false))
     fun addTodo() = insert(NoteBlock.Todo())
     fun addBullet(indent: Boolean = false) = insert(NoteBlock.Bullet(indent = indent))
+    fun addQuote() = insert(NoteBlock.Quote())
+    fun addCode() = insert(NoteBlock.Code())
 
     fun removeBlock(id: String) {
         val current = _state.value

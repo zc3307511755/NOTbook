@@ -49,6 +49,22 @@ class AccountRepository(
         publish(session)
     }
 
+    suspend fun changePassword(newPassword: String) = mutex.withLock {
+        val current = store.load() ?: throw AccountException("请先登录")
+        val session = if (current.expiresSoon()) {
+            runCatching { client.refresh(current.refreshToken) }.getOrElse {
+                store.clear()
+                _state.value = AccountState(ready = true)
+                throw AccountException("登录已失效，请重新登录")
+            }
+        } else {
+            current
+        }
+        store.save(session)
+        publish(session)
+        client.updatePassword(session.accessToken, newPassword)
+    }
+
     suspend fun signOut() = mutex.withLock {
         val current = store.load()
         if (current != null) {

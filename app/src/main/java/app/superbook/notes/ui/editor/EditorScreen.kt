@@ -88,7 +88,9 @@ import app.superbook.notes.domain.model.NoteBlock
 import app.superbook.notes.ui.components.PaperSwatchRow
 import app.superbook.notes.ui.components.SearchBarField
 import app.superbook.notes.domain.PdfExportDecision
+import app.superbook.notes.export.MarkdownExporter
 import app.superbook.notes.export.PdfExporter
+import app.superbook.notes.domain.MarkdownCodec
 import app.superbook.notes.speech.OnDeviceSpeech
 import app.superbook.notes.ui.share.ShareNote
 import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
@@ -137,6 +139,7 @@ fun EditorScreen(
     var reminderInitial by remember { mutableStateOf<ReminderEntity?>(null) }
     var reminderLabel by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var markdownPreview by remember { mutableStateOf<String?>(null) }
     var tagDialog by remember { mutableStateOf(false) }
     var tagDraft by remember { mutableStateOf("") }
     var noteTags by remember { mutableStateOf(emptyList<String>()) }
@@ -243,6 +246,18 @@ fun EditorScreen(
                 context.contentResolver.openOutputStream(uri)?.use { out -> tmp.inputStream().use { it.copyTo(out) } }
                     ?: error("无法写入所选位置")
             }.onSuccess { vm.showMessage("已导出 PDF。这不是加密备份。") }
+                .onFailure { vm.showMessage(it.message ?: "导出失败") }
+        }
+    }
+    val markdownSaver = rememberLauncherForActivityResult(CreateDocument("text/markdown")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                val tmp = File(container.files.exportDir, "note-$noteId.md")
+                MarkdownExporter.writeNote(container, noteId, tmp)
+                context.contentResolver.openOutputStream(uri)?.use { out -> tmp.inputStream().use { it.copyTo(out) } }
+                    ?: error("无法写入所选位置")
+            }.onSuccess { vm.showMessage("已导出 Markdown。这不是加密备份。") }
                 .onFailure { vm.showMessage(it.message ?: "导出失败") }
         }
     }
@@ -376,6 +391,13 @@ fun EditorScreen(
                                 pdfPreview = PdfExporter.previewText(container, listOf(noteId))
                             }
                         })
+                        DropdownMenuItem(text = { Text("导出 Markdown") }, onClick = {
+                            menu = false
+                            scope.launch {
+                                vm.flush()
+                                markdownPreview = MarkdownExporter.previewNote(container, noteId)
+                            }
+                        })
                         DropdownMenuItem(text = { Text("搜索正文") }, onClick = { showSearch = true; menu = false })
                         DropdownMenuItem(text = { Text("纸张") }, onClick = { showPaper = true; menu = false })
                         DropdownMenuItem(text = { Text("提醒") }, onClick = { showReminder = true; menu = false })
@@ -406,6 +428,8 @@ fun EditorScreen(
                 FilterChip(selected = false, onClick = { vm.addParagraph() }, label = { Text("段落") })
                 FilterChip(selected = false, onClick = { vm.addTodo() }, label = { Text("待办") }, leadingIcon = { Icon(Icons.Outlined.CheckBox, null) })
                 FilterChip(selected = false, onClick = { vm.addBullet() }, label = { Text("列表") })
+                FilterChip(selected = false, onClick = { vm.addQuote() }, label = { Text("引用") })
+                FilterChip(selected = false, onClick = { vm.addCode() }, label = { Text("代码") })
                 FilterChip(selected = false, onClick = { vm.toggleHeading() }, label = { Text("标题") })
                 FilterChip(selected = false, onClick = { vm.toggleBold() }, label = { Text("粗体") })
                 FilterChip(selected = false, onClick = { vm.toggleItalic() }, label = { Text("斜体") })
@@ -605,6 +629,20 @@ fun EditorScreen(
             dismissButton = { TextButton(onClick = { pdfPreview = null }) { Text("取消") } },
         )
     }
+    if (markdownPreview != null) {
+        AlertDialog(
+            onDismissRequest = { markdownPreview = null },
+            title = { Text("导出 Markdown") },
+            text = { Text(markdownPreview!! + "\n\n" + MarkdownCodec.PRIVACY_NOTICE) },
+            confirmButton = {
+                TextButton(onClick = {
+                    markdownPreview = null
+                    markdownSaver.launch("superbook-note.md")
+                }) { Text("选择保存位置") }
+            },
+            dismissButton = { TextButton(onClick = { markdownPreview = null }) { Text("取消") } },
+        )
+    }
     if (speechDraft != null) {
         var edited by remember(speechDraft) { mutableStateOf(speechDraft.orEmpty()) }
         AlertDialog(
@@ -767,6 +805,28 @@ private fun BlockEditor(
                 ),
             )
         }
+        is NoteBlock.Quote -> Row(Modifier.fillMaxWidth().background(bg), verticalAlignment = Alignment.CenterVertically) {
+            Text("▍ ", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedTextField(
+                value = block.text,
+                onValueChange = { text -> onChange { block -> (block as? NoteBlock.Quote)?.copy(text = text) ?: block } },
+                modifier = Modifier.weight(1f),
+                colors = fieldColors,
+                textStyle = TextStyle(
+                    fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+                    fontWeight = if (block.bold) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Normal,
+                ),
+                placeholder = { Text("引用") },
+            )
+        }
+        is NoteBlock.Code -> OutlinedTextField(
+            value = block.text,
+            onValueChange = { text -> onChange { block -> (block as? NoteBlock.Code)?.copy(text = text) ?: block } },
+            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).background(bg),
+            colors = fieldColors,
+            textStyle = TextStyle(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 15.sp),
+            placeholder = { Text("代码") },
+        )
         is NoteBlock.Attachment -> Box(Modifier.fillMaxWidth().background(bg)) {
             AttachmentPreview(container, noteId, notebookUuid, block)
         }
