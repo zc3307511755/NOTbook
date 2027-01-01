@@ -4,9 +4,12 @@ import app.superbook.notes.data.crypto.CryptoEngine
 import app.superbook.notes.data.db.AttachmentEntity
 import app.superbook.notes.data.db.CountdownEntity
 import app.superbook.notes.data.db.NoteEntity
+import app.superbook.notes.data.db.NoteTagEntity
 import app.superbook.notes.data.db.NotebookEntity
 import app.superbook.notes.data.db.ReminderEntity
 import app.superbook.notes.data.db.RestoreTxnEntity
+import app.superbook.notes.data.db.TagEntity
+import app.superbook.notes.data.db.TemplateEntity
 import app.superbook.notes.data.files.AttachmentStore
 import app.superbook.notes.data.repo.NotesRepository
 import java.io.File
@@ -82,6 +85,9 @@ class BackupService(
             attachments = backupAttachments,
             reminders = reminders.map { it.toBackup() },
             countdowns = backupCountdowns,
+            tags = repo.allTags().map { it.toBackup() },
+            noteTags = repo.allNoteTags().map { BackupNoteTag(it.noteUuid, it.tagUuid) },
+            templates = repo.allTemplates().map { it.toBackup() },
         )
         val blob = BackupCodec.encode(password, payload, fileMap)
         require(blob.size <= app.superbook.notes.domain.Limits.MAX_BACKUP_BYTES) { "备份超过 200 MB，无法保存" }
@@ -267,6 +273,28 @@ class BackupService(
                 if (!preferBackup && local != null && local.updatedAt > remote.updatedAt) return@forEach
                 val restored = remote.toEntity().copy(backgroundPath = restoreCountdownBackground(remote, fileMap))
                 repo.upsertCountdown(restored)
+            }
+            payload.tags.forEach { remote ->
+                val local = repo.getTag(remote.uuid)
+                if (preserveExistingAuxiliary && local != null) return@forEach
+                if (!preferBackup && local != null && local.updatedAt > remote.updatedAt) return@forEach
+                repo.upsertTagEntity(remote.toEntity())
+            }
+            payload.templates.forEach { remote ->
+                val local = repo.getTemplate(remote.uuid)
+                if (preserveExistingAuxiliary && local != null) return@forEach
+                if (!preferBackup && local != null && local.updatedAt > remote.updatedAt) return@forEach
+                repo.upsertTemplateEntity(remote.toEntity())
+            }
+            payload.noteTags.forEach { remote ->
+                if (remote.noteUuid in skippedNotes) return@forEach
+                val localNote = localNotes[remote.noteUuid]
+                val choice = choiceFor(remote.noteUuid, localNote != null, choices, defaultChoice)
+                if (localNote != null && choice == ConflictChoice.KEEP_LOCAL) return@forEach
+                val noteId = if (choice == ConflictChoice.IMPORT_COPY) copyIds[remote.noteUuid] ?: return@forEach else remote.noteUuid
+                if (repo.getNote(noteId) == null) return@forEach
+                if (repo.getTag(remote.tagUuid) == null) return@forEach
+                repo.upsertNoteTag(NoteTagEntity(noteId, remote.tagUuid))
             }
             fileMap["signature/custom.png"]?.let { bytes ->
                 val signature = File(files.signatures, "custom.png")
@@ -502,7 +530,7 @@ internal fun rewriteAttachmentIds(body: String, idMap: Map<String, String>): Str
     return out
 }
 
-private fun NoteEntity.toBackup() = BackupNote(uuid, title, bodyJson, notebookUuid, createdAt, updatedAt, pinnedAt, deletedAt, paperId, charCount, attachmentCount, encrypted, revision, deviceId, backgroundPath)
+private fun NoteEntity.toBackup() = BackupNote(uuid, title, bodyJson, notebookUuid, createdAt, updatedAt, pinnedAt, deletedAt, paperId, charCount, attachmentCount, encrypted, revision, deviceId, backgroundPath, favoritedAt)
 private fun NotebookEntity.toBackup() = BackupNotebook(
     uuid, name, sortOrder, createdAt, updatedAt, deletedAt, encrypted,
     kdfSalt?.let { Base64.getEncoder().encodeToString(it) },
@@ -511,7 +539,11 @@ private fun NotebookEntity.toBackup() = BackupNotebook(
 )
 private fun ReminderEntity.toBackup() = BackupReminder(uuid, noteUuid, type, eventAt, leadTimeMinutes, repeatRule, enabled, requestCode, updatedAt)
 private fun CountdownEntity.toBackup() = BackupCountdown(uuid, title, eventAt, countDown, repeatYearly, backgroundPath, createdAt, updatedAt, pinned)
-private fun BackupNote.toEntity() = NoteEntity(uuid, title, bodyJson, notebookUuid, createdAt, updatedAt, pinnedAt, deletedAt, paperId, charCount, attachmentCount, encrypted, revision, deviceId, dirty = true, backgroundPath = backgroundPath)
+private fun BackupNote.toEntity() = NoteEntity(uuid, title, bodyJson, notebookUuid, createdAt, updatedAt, pinnedAt, deletedAt, paperId, charCount, attachmentCount, encrypted, revision, deviceId, dirty = true, backgroundPath = backgroundPath, favoritedAt = favoritedAt)
+private fun TagEntity.toBackup() = BackupTag(uuid, name, nameKey, createdAt, updatedAt)
+private fun BackupTag.toEntity() = TagEntity(uuid, name, nameKey, createdAt, updatedAt)
+private fun TemplateEntity.toBackup() = BackupTemplate(uuid, name, bodyJson, builtIn, sortOrder, createdAt, updatedAt)
+private fun BackupTemplate.toEntity() = TemplateEntity(uuid, name, bodyJson, builtIn, sortOrder, createdAt, updatedAt)
 private fun BackupNotebook.toEntity() = NotebookEntity(
     uuid, name, sortOrder, createdAt, updatedAt, deletedAt, encrypted,
     kdfSaltB64?.let { Base64.getDecoder().decode(it) },

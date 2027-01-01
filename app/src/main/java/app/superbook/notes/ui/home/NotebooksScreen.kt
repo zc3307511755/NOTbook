@@ -37,8 +37,13 @@ import app.superbook.notes.AppContainer
 import app.superbook.notes.ui.components.BlackPlusButton
 import app.superbook.notes.ui.components.EmptyStateMotion
 import app.superbook.notes.ui.components.GlassSurface
+import app.superbook.notes.export.PdfExporter
 import app.superbook.notes.ui.components.SecondaryScaffold
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.launch
+import java.io.File
 
 @Composable
 fun NotebooksScreen(
@@ -177,6 +182,20 @@ fun NotebookNotesScreen(
     var rename by remember { mutableStateOf("") }
     var encryptError by remember { mutableStateOf<String?>(null) }
     var password by remember { mutableStateOf("") }
+    var pdfPreview by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    val pdfSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                val ids = notes.filter { it.deletedAt == null }.map { it.uuid }
+                val tmp = File(container.files.exportDir, "notebook-$notebookId.pdf")
+                PdfExporter.writeNotes(container, ids, tmp)
+                context.contentResolver.openOutputStream(uri)?.use { out -> tmp.inputStream().use { it.copyTo(out) } }
+                    ?: error("无法写入所选位置")
+            }
+        }
+    }
 
     if (locked) {
         SecondaryScaffold(title = notebook?.name ?: "笔记本", onBack = onBack) { padding ->
@@ -207,6 +226,12 @@ fun NotebookNotesScreen(
                 renaming = true
             }) { Text("重命名") }
             TextButton(onClick = { encryptError = null; encryptDialog = true }) { Text(if (notebook?.encrypted == true) "加密设置" else "加密") }
+            TextButton(onClick = {
+                scope.launch {
+                    val ids = notes.filter { it.deletedAt == null }.map { it.uuid }
+                    pdfPreview = PdfExporter.previewText(container, ids)
+                }
+            }) { Text("导出 PDF") }
             TextButton(onClick = { confirmDelete = true }) { Text("删除") }
         },
         floating = { BlackPlusButton(onClick = onNew, contentDescription = "新建笔记") },
@@ -303,6 +328,20 @@ fun NotebookNotesScreen(
                 }) { Text("保存") }
             },
             dismissButton = { TextButton(onClick = { renaming = false }) { Text("取消") } },
+        )
+    }
+    if (pdfPreview != null) {
+        AlertDialog(
+            onDismissRequest = { pdfPreview = null },
+            title = { Text("导出笔记本 PDF") },
+            text = { androidx.compose.material3.Text(pdfPreview!!) },
+            confirmButton = {
+                TextButton(onClick = {
+                    pdfPreview = null
+                    pdfSaver.launch("superbook-notebook.pdf")
+                }) { Text("选择保存位置") }
+            },
+            dismissButton = { TextButton(onClick = { pdfPreview = null }) { Text("取消") } },
         )
     }
     if (confirmDelete) {

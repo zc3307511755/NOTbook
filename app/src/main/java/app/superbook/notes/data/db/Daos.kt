@@ -98,6 +98,15 @@ interface NoteDao {
 
     @Query("SELECT * FROM notes WHERE deletedAt IS NOT NULL AND deletedAt < :cutoff")
     suspend fun expiredTrash(cutoff: Long): List<NoteEntity>
+
+    @Query(
+        """
+        SELECT * FROM notes
+        WHERE deletedAt IS NULL AND favoritedAt IS NOT NULL
+        ORDER BY favoritedAt DESC
+        """
+    )
+    fun observeFavorites(): Flow<List<NoteEntity>>
 }
 
 @Dao
@@ -197,4 +206,70 @@ interface RestoreTxnDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(txn: RestoreTxnEntity)
+}
+
+@Dao
+interface TagDao {
+    @Query("SELECT * FROM tags ORDER BY name COLLATE NOCASE ASC")
+    fun observeAll(): Flow<List<TagEntity>>
+
+    @Query("SELECT * FROM tags ORDER BY name COLLATE NOCASE ASC")
+    suspend fun all(): List<TagEntity>
+
+    @Query("SELECT * FROM tags WHERE uuid = :uuid LIMIT 1")
+    suspend fun get(uuid: String): TagEntity?
+
+    @Query("SELECT * FROM tags WHERE nameKey = :nameKey LIMIT 1")
+    suspend fun byKey(nameKey: String): TagEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(tag: TagEntity)
+
+    @Query("DELETE FROM tags WHERE uuid = :uuid")
+    suspend fun delete(uuid: String)
+}
+
+@Dao
+interface NoteTagDao {
+    @Query("SELECT * FROM note_tags")
+    suspend fun all(): List<NoteTagEntity>
+
+    @Query("SELECT * FROM note_tags WHERE noteUuid = :noteUuid")
+    suspend fun forNote(noteUuid: String): List<NoteTagEntity>
+
+    @Query("SELECT tagUuid FROM note_tags WHERE noteUuid = :noteUuid")
+    suspend fun tagIdsForNote(noteUuid: String): List<String>
+
+    @Query("SELECT noteUuid FROM note_tags WHERE tagUuid = :tagUuid")
+    suspend fun noteIdsForTag(tagUuid: String): List<String>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(link: NoteTagEntity)
+
+    @Query("DELETE FROM note_tags WHERE noteUuid = :noteUuid AND tagUuid = :tagUuid")
+    suspend fun delete(noteUuid: String, tagUuid: String)
+
+    @Query("DELETE FROM note_tags WHERE noteUuid = :noteUuid")
+    suspend fun deleteForNote(noteUuid: String)
+
+    @Query("DELETE FROM note_tags WHERE tagUuid = :tagUuid")
+    suspend fun deleteForTag(tagUuid: String)
+}
+
+@Dao
+interface TemplateDao {
+    @Query("SELECT * FROM templates ORDER BY builtIn DESC, sortOrder ASC, createdAt ASC")
+    fun observeAll(): Flow<List<TemplateEntity>>
+
+    @Query("SELECT * FROM templates ORDER BY builtIn DESC, sortOrder ASC, createdAt ASC")
+    suspend fun all(): List<TemplateEntity>
+
+    @Query("SELECT * FROM templates WHERE uuid = :uuid LIMIT 1")
+    suspend fun get(uuid: String): TemplateEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(item: TemplateEntity)
+
+    @Query("DELETE FROM templates WHERE uuid = :uuid")
+    suspend fun delete(uuid: String)
 }

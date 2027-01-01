@@ -87,7 +87,12 @@ import app.superbook.notes.domain.model.AttachmentKind
 import app.superbook.notes.domain.model.NoteBlock
 import app.superbook.notes.ui.components.PaperSwatchRow
 import app.superbook.notes.ui.components.SearchBarField
+import app.superbook.notes.domain.PdfExportDecision
+import app.superbook.notes.export.PdfExporter
+import app.superbook.notes.speech.OnDeviceSpeech
 import app.superbook.notes.ui.share.ShareNote
+import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
+import android.speech.RecognizerIntent
 import app.superbook.notes.ui.theme.Papers
 import coil.request.ImageRequest
 import kotlinx.coroutines.Dispatchers
@@ -132,6 +137,12 @@ fun EditorScreen(
     var reminderInitial by remember { mutableStateOf<ReminderEntity?>(null) }
     var reminderLabel by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var tagDialog by remember { mutableStateOf(false) }
+    var tagDraft by remember { mutableStateOf("") }
+    var noteTags by remember { mutableStateOf(emptyList<String>()) }
+    var pdfPreview by remember { mutableStateOf<String?>(null) }
+    var speechDraft by remember { mutableStateOf<String?>(null) }
+    val speechAvailable = remember { OnDeviceSpeech.available(context) }
 
     fun leave() {
         if (leaving) return
@@ -222,6 +233,28 @@ fun EditorScreen(
     }
     val audioPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) recording = true else vm.showMessage("需要麦克风权限才能录音")
+    }
+    val pdfSaver = rememberLauncherForActivityResult(CreateDocument("application/pdf")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                val tmp = File(container.files.exportDir, "note-$noteId.pdf")
+                PdfExporter.writeNotes(container, listOf(noteId), tmp)
+                context.contentResolver.openOutputStream(uri)?.use { out -> tmp.inputStream().use { it.copyTo(out) } }
+                    ?: error("无法写入所选位置")
+            }.onSuccess { vm.showMessage("已导出 PDF。这不是加密备份。") }
+                .onFailure { vm.showMessage(it.message ?: "导出失败") }
+        }
+    }
+    val speechLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+        if (!spoken.isNullOrBlank()) speechDraft = spoken
+    }
+    val speechPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) speechLauncher.launch(OnDeviceSpeech.intent()) else vm.showMessage("需要麦克风权限才能语音转文字")
+    }
+    LaunchedEffect(noteId, state.note?.updatedAt) {
+        noteTags = container.repo.tagsForNote(noteId).map { it.name }
     }
 
     LaunchedEffect(startQuery, state.note?.uuid, state.locked, state.missing) {
@@ -334,6 +367,15 @@ fun EditorScreen(
                     IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = "更多") }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(text = { Text(if (state.note?.pinnedAt != null) "取消置顶" else "置顶") }, onClick = { vm.pin(state.note?.pinnedAt == null); menu = false })
+                        DropdownMenuItem(text = { Text(if (state.note?.favoritedAt != null) "取消收藏" else "收藏") }, onClick = { vm.favorite(state.note?.favoritedAt == null); menu = false })
+                        DropdownMenuItem(text = { Text("标签") }, onClick = { tagDialog = true; menu = false })
+                        DropdownMenuItem(text = { Text("导出 PDF") }, onClick = {
+                            menu = false
+                            scope.launch {
+                                vm.flush()
+                                pdfPreview = PdfExporter.previewText(container, listOf(noteId))
+                            }
+                        })
                         DropdownMenuItem(text = { Text("搜索正文") }, onClick = { showSearch = true; menu = false })
                         DropdownMenuItem(text = { Text("纸张") }, onClick = { showPaper = true; menu = false })
                         DropdownMenuItem(text = { Text("提醒") }, onClick = { showReminder = true; menu = false })
@@ -364,7 +406,13 @@ fun EditorScreen(
                 FilterChip(selected = false, onClick = { vm.addParagraph() }, label = { Text("段落") })
                 FilterChip(selected = false, onClick = { vm.addTodo() }, label = { Text("待办") }, leadingIcon = { Icon(Icons.Outlined.CheckBox, null) })
                 FilterChip(selected = false, onClick = { vm.addBullet() }, label = { Text("列表") })
+                FilterChip(selected = false, onClick = { vm.toggleHeading() }, label = { Text("标题") })
+                FilterChip(selected = false, onClick = { vm.toggleBold() }, label = { Text("粗体") })
+                FilterChip(selected = false, onClick = { vm.toggleItalic() }, label = { Text("斜体") })
                 FilterChip(selected = false, onClick = { vm.indentFirstLine() }, label = { Text("首行缩进") })
+                if (speechAvailable) {
+                    FilterChip(selected = false, onClick = { speechPermission.launch(Manifest.permission.RECORD_AUDIO) }, label = { Text("语音转文字") })
+                }
                 FilterChip(selected = false, onClick = { imagePicker.launch("image/*") }, label = { Text("图片") })
                 FilterChip(selected = false, onClick = { cameraPermission.launch(Manifest.permission.CAMERA) }, label = { Text("拍照") })
                 FilterChip(selected = false, onClick = { videoPicker.launch("video/*") }, label = { Text("视频") })
@@ -398,6 +446,14 @@ fun EditorScreen(
                         DropdownMenuItem(text = { Text(nb.name) }, onClick = { vm.setNotebook(nb.uuid); nbMenu = false })
                     }
                 }
+            }
+            if (noteTags.isNotEmpty()) {
+                Text(
+                    noteTags.joinToString(" · ") { "#$it" },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
             }
             reminderLabel?.let { label ->
                 Text(
@@ -510,6 +566,65 @@ fun EditorScreen(
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("取消") } },
         )
     }
+    if (tagDialog) {
+        AlertDialog(
+            onDismissRequest = { tagDialog = false },
+            title = { Text("标签") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(if (noteTags.isEmpty()) "还没有标签" else noteTags.joinToString("、"))
+                    OutlinedTextField(value = tagDraft, onValueChange = { tagDraft = it }, label = { Text("新标签") })
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        if (tagDraft.isNotBlank()) {
+                            runCatching { container.repo.addTagToNote(noteId, tagDraft) }
+                                .onFailure { vm.showMessage(it.message ?: "无法添加标签") }
+                            tagDraft = ""
+                            noteTags = container.repo.tagsForNote(noteId).map { it.name }
+                        }
+                    }
+                }) { Text("添加") }
+            },
+            dismissButton = { TextButton(onClick = { tagDialog = false }) { Text("关闭") } },
+        )
+    }
+    if (pdfPreview != null) {
+        AlertDialog(
+            onDismissRequest = { pdfPreview = null },
+            title = { Text("导出 PDF") },
+            text = { Text(pdfPreview!!) },
+            confirmButton = {
+                TextButton(onClick = {
+                    pdfPreview = null
+                    pdfSaver.launch("superbook-note.pdf")
+                }) { Text("选择保存位置") }
+            },
+            dismissButton = { TextButton(onClick = { pdfPreview = null }) { Text("取消") } },
+        )
+    }
+    if (speechDraft != null) {
+        var edited by remember(speechDraft) { mutableStateOf(speechDraft.orEmpty()) }
+        AlertDialog(
+            onDismissRequest = { speechDraft = null },
+            title = { Text("确认识别结果") },
+            text = {
+                Column {
+                    Text("识别在本机完成，不会上传录音。可以先改文字再插入。")
+                    OutlinedTextField(value = edited, onValueChange = { edited = it }, label = { Text("识别文字") })
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.insertRecognizedText(edited)
+                    speechDraft = null
+                }) { Text("插入笔记") }
+            },
+            dismissButton = { TextButton(onClick = { speechDraft = null }) { Text("取消") } },
+        )
+    }
     if (showPaper) {
         AlertDialog(
             onDismissRequest = { showPaper = false },
@@ -617,10 +732,12 @@ private fun BlockEditor(
             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).background(bg),
             colors = fieldColors,
             textStyle = TextStyle(
-                fontSize = 17.sp,
+                fontSize = if (block.heading) 22.sp else 17.sp,
+                fontWeight = if (block.heading || block.bold) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Normal,
+                fontStyle = if (block.italic) androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal,
                 textIndent = if (block.firstLineIndent || indentDefault) TextIndent(firstLine = 28.sp) else TextIndent.None,
             ),
-            placeholder = { Text("写点什么…") },
+            placeholder = { Text(if (block.heading) "标题" else "写点什么…") },
         )
         is NoteBlock.Todo -> Row(Modifier.fillMaxWidth().background(bg), verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = block.checked, onCheckedChange = { onToggle() })
@@ -629,7 +746,11 @@ private fun BlockEditor(
                 onValueChange = { text -> onChange { block -> (block as? NoteBlock.Todo)?.copy(text = text) ?: block } },
                 modifier = Modifier.weight(1f),
                 colors = fieldColors,
-                textStyle = TextStyle(textDecoration = if (block.checked) TextDecoration.LineThrough else TextDecoration.None),
+                textStyle = TextStyle(
+                    textDecoration = if (block.checked) TextDecoration.LineThrough else TextDecoration.None,
+                    fontWeight = if (block.bold) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Normal,
+                    fontStyle = if (block.italic) androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal,
+                ),
                 placeholder = { Text("待办事项") },
             )
         }
@@ -640,6 +761,10 @@ private fun BlockEditor(
                 onValueChange = { text -> onChange { block -> (block as? NoteBlock.Bullet)?.copy(text = text) ?: block } },
                 modifier = Modifier.weight(1f),
                 colors = fieldColors,
+                textStyle = TextStyle(
+                    fontWeight = if (block.bold) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Normal,
+                    fontStyle = if (block.italic) androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal,
+                ),
             )
         }
         is NoteBlock.Attachment -> Box(Modifier.fillMaxWidth().background(bg)) {

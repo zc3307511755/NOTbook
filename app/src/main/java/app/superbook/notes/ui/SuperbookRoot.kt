@@ -35,8 +35,10 @@ import app.superbook.notes.data.prefs.AppSettings
 import app.superbook.notes.domain.model.NoteDocument
 import app.superbook.notes.ui.account.AccountScreen
 import app.superbook.notes.ui.backup.BackupScreen
+import app.superbook.notes.ui.calendar.CalendarScreen
 import app.superbook.notes.ui.countdown.CountdownScreen
 import app.superbook.notes.ui.editor.EditorScreen
+import app.superbook.notes.ui.favorites.FavoritesScreen
 import app.superbook.notes.ui.home.NotebookNotesScreen
 import app.superbook.notes.ui.home.NotebooksScreen
 import app.superbook.notes.ui.home.TimelineScreen
@@ -56,6 +58,8 @@ import app.superbook.notes.ui.lock.LockScreen
 import app.superbook.notes.ui.migration.MigrationScreen
 import app.superbook.notes.ui.search.SearchScreen
 import app.superbook.notes.ui.settings.SettingsScreen
+import app.superbook.notes.ui.tags.TagsScreen
+import app.superbook.notes.ui.templates.TemplatesScreen
 import app.superbook.notes.ui.trash.TrashScreen
 import kotlinx.coroutines.launch
 
@@ -138,6 +142,8 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
                 requestedTab = requestedTab,
                 onSearch = { nav.navigate("search") },
                 onSettings = { nav.navigate("settings") },
+                onCalendar = { nav.navigate("calendar") },
+                onFavorites = { nav.navigate("favorites") },
                 onNew = {
                     scope.launch {
                         val note = container.repo.createNote()
@@ -163,6 +169,30 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
                 countdown = { createSignal -> CountdownScreen(container, focusCountdown, createSignal) },
             )
         }
+        composable("calendar") {
+            CalendarScreen(
+                container = container,
+                onBack = { nav.popBackStack() },
+                onOpen = { nav.navigate("editor/$it") },
+                onCreated = { nav.navigate("editor/$it") },
+            )
+        }
+        composable("favorites") {
+            FavoritesScreen(container, onBack = { nav.popBackStack() }, onOpen = { nav.navigate("editor/$it") })
+        }
+        composable("tags") { TagsScreen(container, onBack = { nav.popBackStack() }) }
+        composable("templates") {
+            TemplatesScreen(
+                container = container,
+                onBack = { nav.popBackStack() },
+                onUse = { templateId ->
+                    scope.launch {
+                        val note = container.repo.createNote(templateUuid = templateId)
+                        nav.navigate("editor/${note.uuid}")
+                    }
+                },
+            )
+        }
         composable("search") {
             SearchScreen(
                 container,
@@ -180,6 +210,8 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
                 onBackup = { nav.navigate("backup") },
                 onMigrate = { nav.navigate("migrate") },
                 onAccount = { nav.navigate("account") },
+                onTags = { nav.navigate("tags") },
+                onTemplates = { nav.navigate("templates") },
             )
         }
         composable("account") { AccountScreen(container, onBack = { nav.popBackStack() }) }
@@ -269,6 +301,8 @@ private fun HomeScaffold(
     requestedTab: String?,
     onSearch: () -> Unit,
     onSettings: () -> Unit,
+    onCalendar: () -> Unit,
+    onFavorites: () -> Unit,
     onNew: () -> Unit,
     timeline: @Composable () -> Unit,
     notebooks: @Composable (Int) -> Unit,
@@ -309,6 +343,10 @@ private fun HomeScaffold(
             onSettings = onSettings,
             searchIcon = { IconSearch(tint = MaterialTheme.colorScheme.onBackground) },
             settingsIcon = { IconSettings(tint = MaterialTheme.colorScheme.onBackground) },
+            onCalendar = onCalendar,
+            onFavorites = onFavorites,
+            calendarIcon = { IconCountdown(tint = MaterialTheme.colorScheme.onBackground) },
+            favoritesIcon = { IconNotebook(tint = MaterialTheme.colorScheme.onBackground) },
         )
         LargeScreenTitle(title)
         Box(Modifier.weight(1f).fillMaxWidth()) {

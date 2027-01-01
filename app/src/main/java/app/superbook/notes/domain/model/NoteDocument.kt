@@ -31,6 +31,31 @@ data class NoteDocument(
         }
     )
 
+    fun toggleHeadingOnLastTextBlock(): NoteDocument {
+        val index = blocks.indexOfLast { it is NoteBlock.Paragraph }
+        if (index < 0) return copy(blocks = blocks + NoteBlock.Paragraph(heading = true))
+        val paragraph = blocks[index] as NoteBlock.Paragraph
+        return copy(blocks = blocks.toMutableList().also { it[index] = paragraph.copy(heading = !paragraph.heading) })
+    }
+
+    fun toggleBoldOnLastTextBlock(): NoteDocument = toggleStyleOnLastTextBlock(bold = true)
+
+    fun toggleItalicOnLastTextBlock(): NoteDocument = toggleStyleOnLastTextBlock(bold = false)
+
+    private fun toggleStyleOnLastTextBlock(bold: Boolean): NoteDocument {
+        val index = blocks.indexOfLast { it is NoteBlock.Paragraph || it is NoteBlock.Todo || it is NoteBlock.Bullet }
+        if (index < 0) {
+            return copy(blocks = blocks + NoteBlock.Paragraph(bold = bold, italic = !bold))
+        }
+        val next = when (val block = blocks[index]) {
+            is NoteBlock.Paragraph -> if (bold) block.copy(bold = !block.bold) else block.copy(italic = !block.italic)
+            is NoteBlock.Todo -> if (bold) block.copy(bold = !block.bold) else block.copy(italic = !block.italic)
+            is NoteBlock.Bullet -> if (bold) block.copy(bold = !block.bold) else block.copy(italic = !block.italic)
+            else -> block
+        }
+        return copy(blocks = blocks.toMutableList().also { it[index] = next })
+    }
+
     companion object {
         private val json = Json {
             ignoreUnknownKeys = true
@@ -63,6 +88,9 @@ sealed class NoteBlock {
         override val id: String = newId(),
         val text: String = "",
         val firstLineIndent: Boolean = false,
+        val heading: Boolean = false,
+        val bold: Boolean = false,
+        val italic: Boolean = false,
     ) : NoteBlock() {
         override fun plainText(): String = text
     }
@@ -73,6 +101,8 @@ sealed class NoteBlock {
         override val id: String = newId(),
         val text: String = "",
         val checked: Boolean = false,
+        val bold: Boolean = false,
+        val italic: Boolean = false,
     ) : NoteBlock() {
         override fun plainText(): String = text
     }
@@ -83,6 +113,8 @@ sealed class NoteBlock {
         override val id: String = newId(),
         val text: String = "",
         val indent: Boolean = false,
+        val bold: Boolean = false,
+        val italic: Boolean = false,
     ) : NoteBlock() {
         override fun plainText(): String = text
     }

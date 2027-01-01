@@ -83,6 +83,8 @@ fun SettingsScreen(
     onBackup: () -> Unit,
     onMigrate: () -> Unit,
     onAccount: () -> Unit,
+    onTags: () -> Unit = {},
+    onTemplates: () -> Unit = {},
 ) {
     val settings by container.settings.settings.collectAsState(initial = AppSettings())
     val account by container.account.state.collectAsState(initial = app.superbook.notes.account.AccountState())
@@ -384,6 +386,10 @@ fun SettingsScreen(
             SettingsGroup(title = "数据与安全") {
                 Column {
                     SettingsNavRow("回收站", onTrash)
+                    SettingsRowDivider()
+                    SettingsNavRow("标签", onTags)
+                    SettingsRowDivider()
+                    SettingsNavRow("笔记模板", onTemplates)
                     SettingsRowDivider()
                     SettingsNavRow("本地备份与恢复", onBackup)
                     BackupReminder.message(settings.lastSuccessfulBackupAt.takeIf { it > 0L })?.let { reminder ->

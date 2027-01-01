@@ -315,6 +315,27 @@ class EditorViewModel(
         }
     }
 
+    fun favorite(favorited: Boolean) {
+        if (_state.value.locked || _state.value.missing) return
+        saveScope.launch {
+            flush()
+            runCatching { container.repo.favorite(noteId, favorited) }
+                .onFailure { _state.value = _state.value.copy(message = it.message) }
+            val note = container.repo.getNote(noteId)
+            _state.value = _state.value.copy(note = note ?: _state.value.note)
+        }
+    }
+
+    fun toggleHeading() = commit(_state.value.document.toggleHeadingOnLastTextBlock())
+    fun toggleBold() = commit(_state.value.document.toggleBoldOnLastTextBlock())
+    fun toggleItalic() = commit(_state.value.document.toggleItalicOnLastTextBlock())
+
+    fun insertRecognizedText(text: String) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return
+        insert(NoteBlock.Paragraph(text = trimmed))
+    }
+
     suspend fun deleteAndWait() {
         flush()
         container.trashNote(noteId)
@@ -328,6 +349,8 @@ class EditorViewModel(
         val note = container.repo.getNote(noteId) ?: return
         if (current.document.charCount() > 0 || current.document.attachmentCount() > 0) return
         if (note.pinnedAt != null) return
+        if (note.favoritedAt != null) return
+        if (container.repo.tagsForNote(noteId).isNotEmpty()) return
         if (container.repo.reminderFor(noteId)?.enabled == true) return
         if (!note.backgroundPath.isNullOrBlank()) return
         val defaultPaper = container.settings.current().defaultPaper

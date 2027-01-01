@@ -20,6 +20,9 @@ data class BackupPayload(
     val attachments: List<BackupAttachment>,
     val reminders: List<BackupReminder>,
     val countdowns: List<BackupCountdown>,
+    val tags: List<BackupTag> = emptyList(),
+    val noteTags: List<BackupNoteTag> = emptyList(),
+    val templates: List<BackupTemplate> = emptyList(),
 )
 
 @Serializable
@@ -39,6 +42,7 @@ data class BackupNote(
     val revision: Long,
     val deviceId: String,
     val backgroundPath: String? = null,
+    val favoritedAt: Long? = null,
 )
 
 @Serializable
@@ -80,6 +84,32 @@ data class BackupReminder(
     val repeatRule: String,
     val enabled: Boolean,
     val requestCode: Int,
+    val updatedAt: Long,
+)
+
+@Serializable
+data class BackupTag(
+    val uuid: String,
+    val name: String,
+    val nameKey: String,
+    val createdAt: Long,
+    val updatedAt: Long,
+)
+
+@Serializable
+data class BackupNoteTag(
+    val noteUuid: String,
+    val tagUuid: String,
+)
+
+@Serializable
+data class BackupTemplate(
+    val uuid: String,
+    val name: String,
+    val bodyJson: String,
+    val builtIn: Boolean,
+    val sortOrder: Int,
+    val createdAt: Long,
     val updatedAt: Long,
 )
 
