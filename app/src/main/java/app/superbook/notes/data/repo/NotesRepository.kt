@@ -23,7 +23,10 @@ import app.superbook.notes.data.files.AttachmentStore
 import app.superbook.notes.data.prefs.SettingsStore
 import app.superbook.notes.domain.BatchArchiveResult
 import app.superbook.notes.domain.Limits
+import app.superbook.notes.domain.ArchiveSearch
 import app.superbook.notes.domain.NoteDuplicate
+import app.superbook.notes.domain.NotePlainCopy
+import app.superbook.notes.domain.NoteWordCount
 import app.superbook.notes.domain.NotebookOrder
 import app.superbook.notes.domain.RecoveryKeys
 import app.superbook.notes.domain.model.AttachmentKind
@@ -220,6 +223,30 @@ class NotesRepository(
                 title.contains(q, ignoreCase = true) || body.contains(q, ignoreCase = true)
             }
             .sortedByDescending { it.deletedAt ?: 0L }
+    }
+
+    suspend fun searchArchived(query: String): List<NoteEntity> = withContext(Dispatchers.IO) {
+        val q = query.trim()
+        if (q.isBlank()) return@withContext emptyList()
+        db.notes().all()
+            .filter { ArchiveSearch.isArchivedCandidate(it.deletedAt, it.archivedAt) }
+            .filterVisibleIncludingLockedNotebooks()
+            .filter { note ->
+                val title = displayTitle(note)
+                val body = runCatching { NoteWordCount.visibleText(decodeDocument(note)) }.getOrDefault("")
+                ArchiveSearch.matches(title, body, q)
+            }
+            .sortedByDescending { it.archivedAt ?: 0L }
+    }
+
+    suspend fun plainTextForCopy(uuid: String): String = withContext(Dispatchers.IO) {
+        val note = db.notes().get(uuid) ?: error("笔记不存在")
+        require(note.deletedAt == null) { "这条笔记在回收站里，请先恢复再操作" }
+        val notebook = note.notebookUuid?.let { db.notebooks().get(it) }
+        if (notebook?.encrypted == true && !session.isNotebookUnlocked(notebook.uuid)) {
+            error(NotePlainCopy.LOCKED)
+        }
+        NotePlainCopy.fromDocument(decodeDocument(note))
     }
 
     suspend fun createNote(

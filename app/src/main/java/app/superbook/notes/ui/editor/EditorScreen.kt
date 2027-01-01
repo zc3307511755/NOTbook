@@ -2,6 +2,8 @@ package app.superbook.notes.ui.editor
 
 import android.Manifest
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
@@ -100,6 +102,7 @@ import app.superbook.notes.domain.model.AttachmentKind
 import app.superbook.notes.domain.model.NoteBlock
 import app.superbook.notes.ui.components.PaperSwatchRow
 import app.superbook.notes.ui.components.SearchBarField
+import app.superbook.notes.domain.NotePlainCopy
 import app.superbook.notes.domain.NotePrintPlan
 import app.superbook.notes.domain.PdfExportDecision
 import app.superbook.notes.export.AttachmentExporter
@@ -469,6 +472,24 @@ fun EditorScreen(
                                 runCatching { container.repo.duplicateNote(noteId) }
                                     .onSuccess { copy -> onOpenCopy(copy.uuid) }
                                     .onFailure { vm.showMessage(it.message ?: "无法复制笔记") }
+                            }
+                        })
+                        DropdownMenuItem(text = { Text(NotePlainCopy.MENU) }, onClick = {
+                            menu = false
+                            scope.launch {
+                                vm.flush()
+                                val locked = runCatching { container.repo.requireOpenNote(noteId) }.isFailure
+                                if (locked) {
+                                    vm.showMessage(NotePlainCopy.LOCKED)
+                                } else {
+                                    runCatching { container.repo.plainTextForCopy(noteId) }
+                                        .onSuccess { text ->
+                                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                            clipboard.setPrimaryClip(ClipData.newPlainText("Superbook", text))
+                                            vm.showMessage(NotePlainCopy.DONE)
+                                        }
+                                        .onFailure { vm.showMessage(it.message ?: NotePlainCopy.FAILED) }
+                                }
                             }
                         })
                         DropdownMenuItem(text = { Text("标签") }, onClick = { tagDialog = true; menu = false })

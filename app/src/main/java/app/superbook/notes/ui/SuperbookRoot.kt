@@ -32,9 +32,11 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.superbook.notes.AppContainer
 import app.superbook.notes.data.prefs.AppSettings
+import app.superbook.notes.domain.FileOpenIntake
 import app.superbook.notes.domain.LocalBackupNotice
 import app.superbook.notes.domain.ShareIntake
 import app.superbook.notes.domain.model.NoteDocument
+import app.superbook.notes.share.FileOpenImporter
 import app.superbook.notes.share.ShareImporter
 import app.superbook.notes.ui.theme.LocalListDensity
 import app.superbook.notes.ui.account.AccountScreen
@@ -89,6 +91,7 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
     var requestedTab by remember { mutableStateOf<String?>(null) }
     var focusCountdown by remember { mutableStateOf<String?>(null) }
     var shareError by remember { mutableStateOf<String?>(null) }
+    var fileOpenError by remember { mutableStateOf<String?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val nav = rememberNavController()
     val wallpaper = remember(settings.appBackgroundPath) {
@@ -119,6 +122,17 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
                         nav.navigate("editor/${note.uuid}") { launchSingleTop = true }
                     }
                     .onFailure { shareError = it.message ?: "无法保存分享内容" }
+            }
+            return@LaunchedEffect
+        }
+        if (FileOpenIntake.isFileOpen(startIntent.action, startIntent.data?.scheme)) {
+            scope.launch {
+                runCatching { FileOpenImporter.importFromIntent(context, container, startIntent) }
+                    .onSuccess { note ->
+                        fileOpenError = null
+                        nav.navigate("editor/${note.uuid}") { launchSingleTop = true }
+                    }
+                    .onFailure { fileOpenError = it.message ?: FileOpenIntake.UNREADABLE }
             }
             return@LaunchedEffect
         }
@@ -308,6 +322,18 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
             text = { androidx.compose.material3.Text(shareError!!) },
             confirmButton = {
                 androidx.compose.material3.TextButton(onClick = { shareError = null }) {
+                    androidx.compose.material3.Text("知道了")
+                }
+            },
+        )
+    }
+    if (fileOpenError != null && !locked) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { fileOpenError = null },
+            title = { androidx.compose.material3.Text(FileOpenIntake.ERROR_TITLE) },
+            text = { androidx.compose.material3.Text(fileOpenError!!) },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { fileOpenError = null }) {
                     androidx.compose.material3.Text("知道了")
                 }
             },
