@@ -2,9 +2,13 @@ package app.superbook.notes.export
 
 import app.superbook.notes.AppContainer
 import app.superbook.notes.data.db.NoteEntity
+import app.superbook.notes.domain.AllNotesExportPlan
+import app.superbook.notes.domain.AllNotesMarkdownExport
 import app.superbook.notes.domain.Limits
 import app.superbook.notes.domain.MarkdownCodec
 import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 object MarkdownExporter {
     suspend fun previewNote(container: AppContainer, noteId: String): String {
@@ -49,6 +53,47 @@ object MarkdownExporter {
         }
         target.parentFile?.mkdirs()
         target.writeText(MarkdownCodec.exportNotebook(notebook.name, payload))
+    }
+
+    suspend fun previewAllNotes(container: AppContainer): AllNotesExportPlan {
+        val notes = container.repo.allNotes().filter { it.deletedAt == null && it.archivedAt == null }
+        var exported = 0
+        var skippedLocked = 0
+        notes.forEach { note ->
+            if (container.repo.isNoteLocked(note)) skippedLocked++ else exported++
+        }
+        return AllNotesExportPlan(exported = exported, skippedLocked = skippedLocked)
+    }
+
+    suspend fun writeAllNotesZip(container: AppContainer, target: File): AllNotesExportPlan {
+        val notebooks = container.repo.allNotebooks().associateBy { it.uuid }
+        val notes = container.repo.allNotes()
+            .filter { it.deletedAt == null && it.archivedAt == null }
+            .sortedWith(compareBy({ it.notebookUuid ?: "" }, { it.title }, { it.createdAt }))
+        val usedByFolder = mutableMapOf<String, MutableSet<String>>()
+        var exported = 0
+        var skippedLocked = 0
+        target.parentFile?.mkdirs()
+        ZipOutputStream(target.outputStream()).use { zip ->
+            notes.forEach { note ->
+                if (container.repo.isNoteLocked(note)) {
+                    skippedLocked++
+                    return@forEach
+                }
+                val notebook = note.notebookUuid?.let { notebooks[it] }
+                if (notebook?.deletedAt != null) return@forEach
+                val folder = AllNotesMarkdownExport.folderName(notebook?.name)
+                val used = usedByFolder.getOrPut(folder) { mutableSetOf() }
+                val title = container.repo.displayTitle(note)
+                val fileName = AllNotesMarkdownExport.fileName(title, used)
+                val doc = container.repo.decodeDocument(note)
+                zip.putNextEntry(ZipEntry(AllNotesMarkdownExport.zipPath(folder, fileName)))
+                zip.write(MarkdownCodec.exportDocument(doc).encodeToByteArray())
+                zip.closeEntry()
+                exported++
+            }
+        }
+        return AllNotesExportPlan(exported = exported, skippedLocked = skippedLocked)
     }
 
     suspend fun importAsNewNote(container: AppContainer, markdown: String, notebookUuid: String? = null): NoteEntity {

@@ -14,6 +14,8 @@ enum class SettingsSearchTarget {
     WIDGETS,
     EDITOR,
     ARCHIVE,
+    UNFINISHED_TODOS,
+    EXPORT_ALL_MARKDOWN,
 }
 
 data class SettingsSearchItem(
@@ -32,6 +34,8 @@ object SettingsSearch {
         SettingsSearchItem("editor-line-spacing", "编辑器行距", "正文可选紧凑、标准或宽松。选择只留在这台手机。", listOf("行距", "行间距", "紧凑", "宽松", "编辑器", "正文"), SettingsSearchTarget.EDITOR),
         SettingsSearchItem("keep-screen-on", "写笔记时保持屏幕常亮", "打开后编辑器保持屏幕常亮。默认关闭。离开编辑器后恢复原来的熄屏时间。", listOf("常亮", "屏幕", "写笔记", "熄屏", "编辑器"), SettingsSearchTarget.EDITOR),
         SettingsSearchItem("archive", "已归档", "查看归档笔记，或取消归档回到原来的笔记本。", listOf("归档", "已归档", "取消归档"), SettingsSearchTarget.ARCHIVE),
+        SettingsSearchItem("unfinished-todos", "未完成待办", "查看还有未勾选待办的笔记。锁定笔记本未解锁时不显示标题和待办。", listOf("待办", "未完成", "未完成待办", "勾选"), SettingsSearchTarget.UNFINISHED_TODOS),
+        SettingsSearchItem("export-all-markdown", "导出全部笔记为 Markdown", "把未归档、未删除的笔记导出为 Markdown 压缩包。这不是加密备份。", listOf("导出", "Markdown", "全部笔记", "压缩包", "zip"), SettingsSearchTarget.EXPORT_ALL_MARKDOWN),
         SettingsSearchItem("reminders", "提醒", "每日写作提醒、通知、精确闹钟和稍后提醒。", listOf("提醒", "通知", "闹钟", "每日", "稍后", "推迟", "10分钟", "1小时"), SettingsSearchTarget.REMINDERS),
         SettingsSearchItem("backup", "备份", "本地加密备份与恢复。", listOf("备份", "恢复", "sbk", "自动备份"), SettingsSearchTarget.BACKUP),
         SettingsSearchItem("password", "密码", "应用密码锁。笔记本密码在对应笔记本里设置。", listOf("密码", "应用锁", "锁屏", "指纹", "面容"), SettingsSearchTarget.PASSWORD),

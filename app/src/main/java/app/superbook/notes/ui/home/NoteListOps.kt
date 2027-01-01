@@ -32,6 +32,7 @@ import app.superbook.notes.AppContainer
 import app.superbook.notes.data.db.NoteEntity
 import app.superbook.notes.data.db.NotebookEntity
 import app.superbook.notes.domain.BatchArchive
+import app.superbook.notes.domain.NoteMerge
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -77,6 +78,7 @@ fun MultiSelectBar(
     onPin: () -> Unit,
     onMove: () -> Unit,
     onArchive: () -> Unit,
+    onMerge: () -> Unit,
     onDelete: () -> Unit,
     onCancel: () -> Unit,
 ) {
@@ -93,6 +95,7 @@ fun MultiSelectBar(
             TextButton(onClick = onPin, enabled = count > 0) { Text("置顶") }
             TextButton(onClick = onMove, enabled = count > 0) { Text("移动") }
             TextButton(onClick = onArchive, enabled = count > 0) { Text(BatchArchive.ACTION) }
+            TextButton(onClick = onMerge, enabled = count > 0) { Text(app.superbook.notes.domain.NoteMerge.ACTION) }
             TextButton(onClick = onDelete, enabled = count > 0) { Text("删除") }
             TextButton(onClick = onCancel) { Text("取消") }
         }
