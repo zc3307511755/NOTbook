@@ -33,7 +33,9 @@ import androidx.navigation.navArgument
 import app.superbook.notes.AppContainer
 import app.superbook.notes.data.prefs.AppSettings
 import app.superbook.notes.domain.LocalBackupNotice
+import app.superbook.notes.domain.ShareIntake
 import app.superbook.notes.domain.model.NoteDocument
+import app.superbook.notes.share.ShareImporter
 import app.superbook.notes.ui.theme.LocalListDensity
 import app.superbook.notes.ui.account.AccountScreen
 import app.superbook.notes.ui.backup.BackupScreen
@@ -85,6 +87,8 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
     var locked by remember { mutableStateOf(false) }
     var requestedTab by remember { mutableStateOf<String?>(null) }
     var focusCountdown by remember { mutableStateOf<String?>(null) }
+    var shareError by remember { mutableStateOf<String?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
     val nav = rememberNavController()
     val wallpaper = remember(settings.appBackgroundPath) {
         container.files.readableAppBackground(settings.appBackgroundPath)
@@ -106,6 +110,17 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
     LaunchedEffect(gateReady, launchRequest.token, locked) {
         if (!gateReady || locked || launchRequest.token == 0L) return@LaunchedEffect
         val startIntent = launchRequest.intent ?: return@LaunchedEffect
+        if (ShareIntake.isShareAction(startIntent.action)) {
+            scope.launch {
+                runCatching { ShareImporter.importFromIntent(context, container, startIntent) }
+                    .onSuccess { note ->
+                        shareError = null
+                        nav.navigate("editor/${note.uuid}") { launchSingleTop = true }
+                    }
+                    .onFailure { shareError = it.message ?: "无法保存分享内容" }
+            }
+            return@LaunchedEffect
+        }
         val host = startIntent.data?.host
         val segment = startIntent.data?.pathSegments?.getOrNull(0)
         if (host == "countdown" || startIntent.getBooleanExtra("open_countdown", false)) {
@@ -266,11 +281,28 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
                 startMode = entry.arguments?.getString("mode").orEmpty(),
                 startQuery = entry.arguments?.getString("q").orEmpty(),
                 onBack = { nav.popBackStack() },
+                onOpenCopy = { copyId ->
+                    nav.navigate("editor/$copyId") {
+                        popUpTo("editor/{id}?mode={mode}&q={q}") { inclusive = true }
+                    }
+                },
                 sharedTransitionScope = sharedScope,
                 animatedVisibilityScope = this,
             )
         }
     }
+    }
+    if (shareError != null && !locked) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { shareError = null },
+            title = { androidx.compose.material3.Text("无法保存分享") },
+            text = { androidx.compose.material3.Text(shareError!!) },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { shareError = null }) {
+                    androidx.compose.material3.Text("知道了")
+                }
+            },
+        )
     }
     if (locked) {
         BackHandler { }

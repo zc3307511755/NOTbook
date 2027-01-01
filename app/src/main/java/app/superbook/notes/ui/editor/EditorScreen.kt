@@ -121,6 +121,7 @@ fun EditorScreen(
     startMode: String,
     startQuery: String = "",
     onBack: () -> Unit,
+    onOpenCopy: (String) -> Unit = {},
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
 ) {
@@ -412,6 +413,15 @@ fun EditorScreen(
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                         DropdownMenuItem(text = { Text(if (state.note?.pinnedAt != null) "取消置顶" else "置顶") }, onClick = { vm.pin(state.note?.pinnedAt == null); menu = false })
                         DropdownMenuItem(text = { Text(if (state.note?.favoritedAt != null) "取消收藏" else "收藏") }, onClick = { vm.favorite(state.note?.favoritedAt == null); menu = false })
+                        DropdownMenuItem(text = { Text("复制笔记") }, onClick = {
+                            menu = false
+                            scope.launch {
+                                vm.flush()
+                                runCatching { container.repo.duplicateNote(noteId) }
+                                    .onSuccess { copy -> onOpenCopy(copy.uuid) }
+                                    .onFailure { vm.showMessage(it.message ?: "无法复制笔记") }
+                            }
+                        })
                         DropdownMenuItem(text = { Text("标签") }, onClick = { tagDialog = true; menu = false })
                         DropdownMenuItem(text = { Text("导出 PDF") }, onClick = {
                             menu = false
@@ -499,6 +509,14 @@ fun EditorScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (!state.locked && !state.missing) {
+                    Text(
+                        app.superbook.notes.domain.NoteWordCount.label(state.document),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 12.dp),
+                    )
+                }
                 Spacer(Modifier.weight(1f))
                 var nbMenu by remember { mutableStateOf(false) }
                 TextButton(onClick = { nbMenu = true }) {

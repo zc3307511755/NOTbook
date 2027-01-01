@@ -22,6 +22,7 @@ import app.superbook.notes.domain.TagNames
 import app.superbook.notes.data.files.AttachmentStore
 import app.superbook.notes.data.prefs.SettingsStore
 import app.superbook.notes.domain.Limits
+import app.superbook.notes.domain.NoteDuplicate
 import app.superbook.notes.domain.RecoveryKeys
 import app.superbook.notes.domain.model.AttachmentKind
 import app.superbook.notes.domain.model.NoteBlock
@@ -240,6 +241,65 @@ class NotesRepository(
         db.notes().upsert(note)
         changed()
         return note
+    }
+
+    suspend fun duplicateNote(uuid: String): NoteEntity = withContext(Dispatchers.IO) {
+        val source = requireOpenNote(uuid)
+        val document = decodeDocument(source)
+        val sourceAttachments = db.attachments().forNote(uuid).associateBy { it.uuid }
+        val decryptKey = if (source.encrypted) {
+            val notebookId = source.notebookUuid ?: error(NoteDuplicate.LOCKED)
+            session.notebookKey(notebookId) ?: error(NoteDuplicate.LOCKED)
+        } else {
+            null
+        }
+        val titled = NoteDuplicate.withCopyTitle(NoteDuplicate.withFreshIds(document))
+        var created: NoteEntity? = null
+        try {
+            val copy = createNote(
+                notebookUuid = source.notebookUuid,
+                document = NoteDocument(titled.blocks.filterNot { it is NoteBlock.Attachment }.ifEmpty { listOf(NoteBlock.Paragraph()) }),
+                paperId = source.paperId,
+            )
+            created = copy
+            val remapped = mutableMapOf<String, String>()
+            val attachmentOrder = (titled.attachmentIds() + sourceAttachments.keys).distinct()
+            attachmentOrder.forEach { oldId ->
+                val attachment = sourceAttachments[oldId] ?: error("附件缺失，无法复制笔记")
+                val bytes = files.readBytes(attachment.relativePath, decryptKey)
+                val ext = attachment.relativePath.removeSuffix(".sbx").substringAfterLast('.', "bin")
+                val kind = runCatching { AttachmentKind.valueOf(attachment.kind) }.getOrDefault(AttachmentKind.IMAGE)
+                val stored = addAttachment(copy.uuid, kind, ext, attachment.mimeType, bytes)
+                remapped[oldId] = stored.uuid
+            }
+            val copiedBlocks = titled.blocks.map { block ->
+                if (block is NoteBlock.Attachment) {
+                    block.copy(attachmentId = remapped[block.attachmentId] ?: error("附件缺失，无法复制笔记"))
+                } else {
+                    block
+                }
+            }.toMutableList()
+            sourceAttachments.keys.filter { it !in titled.attachmentIds() }.forEach { oldId ->
+                val attachment = sourceAttachments.getValue(oldId)
+                val kind = runCatching { AttachmentKind.valueOf(attachment.kind) }.getOrDefault(AttachmentKind.IMAGE)
+                copiedBlocks += NoteBlock.Attachment(
+                    attachmentId = remapped.getValue(oldId),
+                    kind = kind,
+                )
+            }
+            val copiedDocument = NoteDocument(copiedBlocks)
+            saveNote(copy.uuid, copiedDocument, source.notebookUuid, source.paperId)
+            if (!source.backgroundPath.isNullOrBlank()) {
+                val background = files.readNoteBackground(source.backgroundPath, decryptKey)
+                setNoteBackground(copy.uuid, background)
+            }
+            val tagIds = db.noteTags().tagIdsForNote(uuid)
+            if (tagIds.isNotEmpty()) setNoteTags(copy.uuid, tagIds)
+            getNote(copy.uuid) ?: copy
+        } catch (t: Throwable) {
+            created?.uuid?.let { id -> runCatching { permanentlyDelete(id) } }
+            throw t
+        }
     }
 
     suspend fun saveNote(
