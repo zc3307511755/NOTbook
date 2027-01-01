@@ -736,6 +736,29 @@ class NotesRepository(
         changed()
     }
 
+    suspend fun setTagColor(uuid: String, color: String?) {
+        val tag = db.tags().get(uuid) ?: return
+        val normalized = app.superbook.notes.domain.TagColors.normalize(color)
+        db.tags().upsert(tag.copy(color = normalized, updatedAt = System.currentTimeMillis()))
+        changed()
+    }
+
+    suspend fun upcomingReminders(now: Long = System.currentTimeMillis()): List<app.superbook.notes.domain.UpcomingReminderItem> {
+        val notes = db.notes().all().associateBy { it.uuid }
+        val locked = notes.mapValues { isNoteLocked(it.value) }
+        val countdowns = db.countdowns().all().associateBy { it.uuid }
+        val appLockOn = settings.lockEnabled()
+        return app.superbook.notes.domain.UpcomingReminders.collect(
+            reminders = db.reminders().all(),
+            notes = notes,
+            countdowns = countdowns,
+            noteTitle = { displayTitle(it) },
+            notebookLocked = { note -> locked[note.uuid] == true },
+            appLockOn = appLockOn,
+            now = now,
+        )
+    }
+
     suspend fun deleteTag(uuid: String) {
         db.noteTags().deleteForTag(uuid)
         db.tags().delete(uuid)

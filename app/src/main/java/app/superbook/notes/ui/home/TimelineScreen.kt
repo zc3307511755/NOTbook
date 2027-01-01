@@ -48,6 +48,9 @@ import androidx.compose.ui.unit.sp
 import app.superbook.notes.domain.ListDensity
 import app.superbook.notes.ui.search.highlightedText
 import app.superbook.notes.ui.theme.LocalListDensity
+import app.superbook.notes.ui.components.TagChip
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import app.superbook.notes.AppContainer
 import app.superbook.notes.data.db.NoteEntity
 import app.superbook.notes.data.db.NotebookEntity
@@ -427,7 +430,7 @@ fun TimelineScreen(
     }
 }
 
-@OptIn(ExperimentalSharedTransitionApi::class)
+@OptIn(ExperimentalSharedTransitionApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun NoteCard(
     note: NoteEntity,
@@ -450,6 +453,15 @@ fun NoteCard(
     val paper = Papers.background(note.paperId, dark)
     val context = LocalContext.current
     val compact = ListDensity.isCompact(LocalListDensity.current)
+    var cardTags by remember(note.uuid, note.updatedAt) { mutableStateOf(emptyList<app.superbook.notes.data.db.TagEntity>()) }
+    LaunchedEffect(note.uuid, note.updatedAt, container) {
+        cardTags = if (container == null) {
+            emptyList()
+        } else {
+            val locked = note.encrypted && (note.notebookUuid == null || !container.session.isNotebookUnlocked(note.notebookUuid))
+            if (locked) emptyList() else runCatching { container.repo.tagsForNote(note.uuid) }.getOrDefault(emptyList())
+        }
+    }
     val cardPadH = if (compact) 14.dp else 18.dp
     val cardPadV = if (compact) 10.dp else 16.dp
     val snippetLines = if (compact) 1 else 2
@@ -540,6 +552,17 @@ fun NoteCard(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = if (compact) 4.dp else 8.dp),
                     )
+                }
+                if (cardTags.isNotEmpty()) {
+                    FlowRow(
+                        modifier = Modifier.padding(top = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        cardTags.forEach { tag ->
+                            TagChip(name = tag.name, colorId = tag.color)
+                        }
+                    }
                 }
             }
             val image = thumb

@@ -573,8 +573,8 @@ private fun NotebookEntity.toBackup() = BackupNotebook(
 private fun ReminderEntity.toBackup() = BackupReminder(uuid, noteUuid, type, eventAt, leadTimeMinutes, repeatRule, enabled, requestCode, updatedAt)
 private fun CountdownEntity.toBackup() = BackupCountdown(uuid, title, eventAt, countDown, repeatYearly, backgroundPath, createdAt, updatedAt, pinned)
 private fun BackupNote.toEntity() = NoteEntity(uuid, title, bodyJson, notebookUuid, createdAt, updatedAt, pinnedAt, deletedAt, paperId, charCount, attachmentCount, encrypted, revision, deviceId, dirty = true, backgroundPath = backgroundPath, favoritedAt = favoritedAt, archivedAt = archivedAt)
-private fun TagEntity.toBackup() = BackupTag(uuid, name, nameKey, createdAt, updatedAt)
-private fun BackupTag.toEntity() = TagEntity(uuid, name, nameKey, createdAt, updatedAt)
+private fun TagEntity.toBackup() = BackupTag(uuid, name, nameKey, createdAt, updatedAt, color)
+private fun BackupTag.toEntity() = TagEntity(uuid, name, nameKey, createdAt, updatedAt, color)
 private fun TemplateEntity.toBackup() = BackupTemplate(uuid, name, bodyJson, builtIn, sortOrder, createdAt, updatedAt)
 private fun BackupTemplate.toEntity() = TemplateEntity(uuid, name, bodyJson, builtIn, sortOrder, createdAt, updatedAt)
 private fun BackupNotebook.toEntity() = NotebookEntity(

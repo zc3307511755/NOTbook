@@ -68,6 +68,7 @@ import app.superbook.notes.ui.lock.LockScreen
 import app.superbook.notes.ui.migration.MigrationScreen
 import app.superbook.notes.ui.search.SearchScreen
 import app.superbook.notes.ui.settings.SettingsScreen
+import app.superbook.notes.ui.reminders.UpcomingRemindersScreen
 import app.superbook.notes.ui.tags.TagsScreen
 import app.superbook.notes.ui.templates.TemplatesScreen
 import app.superbook.notes.ui.todos.UnfinishedTodosScreen
@@ -271,6 +272,21 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
                 onTemplates = { nav.navigate("templates") },
                 onImportedNote = { nav.navigate("editor/$it") },
                 onUnfinishedTodos = { nav.navigate("unfinished-todos") },
+                onUpcomingReminders = { nav.navigate("upcoming-reminders") },
+            )
+        }
+        composable("upcoming-reminders") {
+            UpcomingRemindersScreen(
+                container = container,
+                onBack = { nav.popBackStack() },
+                onOpenNote = { nav.navigate("editor/$it") },
+                onOpenCountdown = { id ->
+                    requestedTab = "countdown"
+                    focusCountdown = id
+                    if (!nav.popBackStack("home", inclusive = false)) {
+                        nav.navigate("home") { launchSingleTop = true }
+                    }
+                },
             )
         }
         composable("account") { AccountScreen(container, onBack = { nav.popBackStack() }) }

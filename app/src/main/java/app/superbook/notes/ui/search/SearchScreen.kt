@@ -6,7 +6,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -118,14 +123,33 @@ fun SearchScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String, S
                 }
                 FilterChip(selected = filters.uncategorizedOnly, onClick = { filters = filters.copy(uncategorizedOnly = !filters.uncategorizedOnly, notebookUuid = null) }, label = { Text("未分类") })
                 tags.forEach { tag ->
+                    val tagSelected = tag.uuid in filters.tagUuids
                     FilterChip(
-                        selected = tag.uuid in filters.tagUuids,
+                        selected = tagSelected,
                         onClick = {
                             val next = filters.tagUuids.toMutableSet()
                             if (!next.add(tag.uuid)) next.remove(tag.uuid)
                             filters = filters.copy(tagUuids = next)
                         },
-                        label = { Text(tag.name) },
+                        label = {
+                            Text(
+                                if (tagSelected) {
+                                    "${app.superbook.notes.domain.AccessibilityCopy.selectedCue()} ${tag.name}"
+                                } else {
+                                    tag.name
+                                },
+                            )
+                        },
+                        leadingIcon = app.superbook.notes.domain.TagColors.option(tag.color)?.let { accent ->
+                            {
+                                androidx.compose.foundation.layout.Box(
+                                    Modifier
+                                        .size(8.dp)
+                                        .clip(androidx.compose.foundation.shape.CircleShape)
+                                        .background(androidx.compose.ui.graphics.Color(accent.argb)),
+                                )
+                            }
+                        },
                     )
                 }
                 listOf(

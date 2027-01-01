@@ -2,6 +2,8 @@ package app.superbook.notes.ui.tags
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,14 +22,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.superbook.notes.AppContainer
 import app.superbook.notes.data.db.TagEntity
+import app.superbook.notes.domain.TagColors
 import app.superbook.notes.ui.components.EmptyStateMotion
 import app.superbook.notes.ui.components.SecondaryScaffold
+import app.superbook.notes.ui.components.TagChip
+import app.superbook.notes.ui.components.TagColorDot
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TagsScreen(container: AppContainer, onBack: () -> Unit) {
     var tags by remember { mutableStateOf<List<TagEntity>>(emptyList()) }
@@ -47,7 +54,7 @@ fun TagsScreen(container: AppContainer, onBack: () -> Unit) {
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 18.dp)) {
             Text(
-                "删除标签不会删除笔记。锁定笔记本中的标签不会显示。",
+                "删除标签不会删除笔记。锁定笔记本中的标签不会显示。${TagColors.HINT}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(vertical = 8.dp),
@@ -58,16 +65,43 @@ fun TagsScreen(container: AppContainer, onBack: () -> Unit) {
             } else {
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(tags, key = { it.uuid }) { tag ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(tag.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(vertical = 12.dp))
-                            Row {
-                                TextButton(onClick = { renameId = tag.uuid; name = tag.name; error = null }) { Text("重命名") }
-                                TextButton(onClick = {
-                                    scope.launch {
-                                        container.repo.deleteTag(tag.uuid)
-                                        reload()
-                                    }
-                                }) { Text("删除") }
+                        Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                TagChip(name = tag.name, colorId = tag.color)
+                                Row {
+                                    TextButton(onClick = { renameId = tag.uuid; name = tag.name; error = null }) { Text("重命名") }
+                                    TextButton(onClick = {
+                                        scope.launch {
+                                            container.repo.deleteTag(tag.uuid)
+                                            reload()
+                                        }
+                                    }) { Text("删除") }
+                                }
+                            }
+                            Text(TagColors.PICK, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TagColorDot(
+                                    colorId = null,
+                                    selected = tag.color.isNullOrBlank(),
+                                    onClick = {
+                                        scope.launch {
+                                            container.repo.setTagColor(tag.uuid, null)
+                                            reload()
+                                        }
+                                    },
+                                )
+                                TagColors.palette.forEach { option ->
+                                    TagColorDot(
+                                        colorId = option.id,
+                                        selected = tag.color == option.id,
+                                        onClick = {
+                                            scope.launch {
+                                                container.repo.setTagColor(tag.uuid, option.id)
+                                                reload()
+                                            }
+                                        },
+                                    )
+                                }
                             }
                         }
                     }

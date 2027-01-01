@@ -105,6 +105,7 @@ fun SettingsScreen(
     onTemplates: () -> Unit = {},
     onImportedNote: (String) -> Unit = {},
     onUnfinishedTodos: () -> Unit = {},
+    onUpcomingReminders: () -> Unit = {},
 ) {
     val settings by container.settings.settings.collectAsState(initial = AppSettings())
     val countdowns by container.repo.countdowns().collectAsState(initial = emptyList())
@@ -276,6 +277,7 @@ fun SettingsScreen(
                                         SettingsSearchTarget.PASSWORD -> lockDialog = true
                                         SettingsSearchTarget.THEME -> themeDialog = true
                                         SettingsSearchTarget.REMINDERS -> reminderDialog = true
+                                        SettingsSearchTarget.UPCOMING_REMINDERS -> onUpcomingReminders()
                                         SettingsSearchTarget.TRASH -> onTrash()
                                         SettingsSearchTarget.ARCHIVE -> onArchive()
                                         SettingsSearchTarget.UNFINISHED_TODOS -> onUnfinishedTodos()
@@ -554,6 +556,8 @@ fun SettingsScreen(
 
             SettingsGroup(title = "提醒") {
                 Column {
+                    SettingsNavRow(app.superbook.notes.domain.UpcomingReminders.ENTRY, onUpcomingReminders)
+                    SettingsRowDivider()
                     SettingSwitch("每日写作提醒", settings.dailyReminderEnabled) { enabled ->
                         scope.launch { applyDailyReminder(container, enabled, settings.dailyReminderHour, settings.dailyReminderMinute) }
                     }
