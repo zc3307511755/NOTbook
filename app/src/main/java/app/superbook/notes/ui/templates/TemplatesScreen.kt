@@ -26,8 +26,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.superbook.notes.AppContainer
 import app.superbook.notes.domain.TemplateDuplicate
+import app.superbook.notes.domain.TemplateNameSearch
 import app.superbook.notes.domain.model.NoteBlock
 import app.superbook.notes.domain.model.NoteDocument
+import app.superbook.notes.ui.components.EmptyStateMotion
+import app.superbook.notes.ui.components.SearchBarField
 import app.superbook.notes.ui.components.SecondaryScaffold
 import kotlinx.coroutines.launch
 
@@ -45,6 +48,9 @@ fun TemplatesScreen(
     var copiedName by remember { mutableStateOf<String?>(null) }
     var copiedBody by remember { mutableStateOf("") }
     var copyError by remember { mutableStateOf<String?>(null) }
+    var query by remember { mutableStateOf("") }
+    val searching = query.isNotBlank()
+    val visibleTemplates = TemplateNameSearch.filter(templates, query) { it.name }
     val scope = rememberCoroutineScope()
     SecondaryScaffold(
         title = "模板",
@@ -65,8 +71,25 @@ fun TemplatesScreen(
                     modifier = Modifier.padding(bottom = 8.dp),
                 )
             }
+            SearchBarField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = TemplateNameSearch.PLACEHOLDER,
+                modifier = Modifier.padding(vertical = 4.dp),
+            )
+            if (searching) {
+                TextButton(onClick = { query = "" }) { Text(TemplateNameSearch.CLEAR) }
+            }
+            if (searching && visibleTemplates.isEmpty()) {
+                EmptyStateMotion(
+                    TemplateNameSearch.EMPTY_TITLE,
+                    TemplateNameSearch.EMPTY_BODY,
+                    Modifier.weight(1f),
+                )
+                TextButton(onClick = { query = "" }) { Text(TemplateNameSearch.CLEAR) }
+            } else {
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(templates, key = { it.uuid }) { item ->
+                items(visibleTemplates, key = { it.uuid }) { item ->
                     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                         Text(item.name, style = MaterialTheme.typography.titleMedium)
                         Text(
@@ -94,6 +117,7 @@ fun TemplatesScreen(
                         }
                     }
                 }
+            }
             }
         }
     }

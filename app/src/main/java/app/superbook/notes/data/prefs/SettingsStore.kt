@@ -17,6 +17,7 @@ import app.superbook.notes.domain.RecentOpenEntry
 import app.superbook.notes.domain.RecentOpenMath
 import app.superbook.notes.domain.RecentSearchMath
 import app.superbook.notes.domain.ReminderSnoozeRecord
+import app.superbook.notes.domain.FavoriteSort
 import app.superbook.notes.domain.TimelineSort
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -72,6 +73,7 @@ data class AppSettings(
     val defaultNewNoteNotebook: String = "",
     val lastMainTab: String = "",
     val moveCompletedTodosDown: Boolean = false,
+    val favoritesSort: String = FavoriteSort.DEFAULT,
 )
 
 class SettingsStore(private val context: Context) {
@@ -120,6 +122,7 @@ class SettingsStore(private val context: Context) {
         val defaultNewNoteNotebook = stringPreferencesKey("default_new_note_notebook")
         val lastMainTab = stringPreferencesKey("last_main_tab")
         val moveCompletedTodosDown = booleanPreferencesKey("move_completed_todos_down")
+        val favoritesSort = stringPreferencesKey("favorites_sort")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -166,6 +169,7 @@ class SettingsStore(private val context: Context) {
             defaultNewNoteNotebook = app.superbook.notes.domain.DefaultNewNoteNotebook.normalize(p[Keys.defaultNewNoteNotebook]),
             lastMainTab = app.superbook.notes.domain.LastMainTab.normalize(p[Keys.lastMainTab]).orEmpty(),
             moveCompletedTodosDown = p[Keys.moveCompletedTodosDown] ?: false,
+            favoritesSort = FavoriteSort.normalize(p[Keys.favoritesSort]),
         )
     }
 
@@ -329,6 +333,10 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setTimelineSort(value: String) = context.dataStore.edit {
         it[Keys.timelineSort] = TimelineSort.normalize(value)
+    }
+
+    suspend fun setFavoritesSort(value: String) = context.dataStore.edit {
+        it[Keys.favoritesSort] = FavoriteSort.normalize(value)
     }
 
     suspend fun rememberRecentOpen(uuid: String, openedAt: Long = System.currentTimeMillis()) {

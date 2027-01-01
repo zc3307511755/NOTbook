@@ -272,6 +272,33 @@ class NotesRepository(
             .sortedByDescending { it.updatedAt }
     }
 
+    suspend fun searchFavorites(query: String): List<NoteEntity> = withContext(Dispatchers.IO) {
+        val q = query.trim()
+        if (q.isBlank()) return@withContext emptyList()
+        db.notes().all()
+            .filter {
+                app.superbook.notes.domain.FavoriteSearch.isLiveFavorite(
+                    favoritedAt = it.favoritedAt,
+                    deletedAt = it.deletedAt,
+                    archivedAt = it.archivedAt,
+                )
+            }
+            .filterVisible()
+            .filter { note ->
+                val title = displayTitle(note)
+                val body = runCatching { NoteWordCount.visibleText(decodeDocument(note)) }.getOrDefault("")
+                app.superbook.notes.domain.FavoriteSearch.matches(title, body, q)
+            }
+    }
+
+    suspend fun liveNotesForTag(tagUuid: String): List<NoteEntity> = withContext(Dispatchers.IO) {
+        val ids = db.noteTags().noteIdsForTag(tagUuid).toSet()
+        db.notes().all()
+            .filter { it.uuid in ids && app.superbook.notes.domain.TagNotes.isLive(it.deletedAt, it.archivedAt) }
+            .filterVisible()
+            .sortedByDescending { it.updatedAt }
+    }
+
     suspend fun searchArchived(query: String): List<NoteEntity> = withContext(Dispatchers.IO) {
         val q = query.trim()
         if (q.isBlank()) return@withContext emptyList()
