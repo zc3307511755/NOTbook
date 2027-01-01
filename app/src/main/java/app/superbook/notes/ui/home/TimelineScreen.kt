@@ -51,8 +51,11 @@ import app.superbook.notes.ui.theme.LocalListDensity
 import app.superbook.notes.AppContainer
 import app.superbook.notes.data.db.NoteEntity
 import app.superbook.notes.data.db.NotebookEntity
+import app.superbook.notes.data.prefs.AppSettings
 import app.superbook.notes.domain.AccessibilityCopy
 import app.superbook.notes.domain.TimelineChip
+import app.superbook.notes.domain.TimelineSort
+import androidx.compose.runtime.collectAsState
 import app.superbook.notes.domain.TimelineFilterMath
 import app.superbook.notes.domain.TimelineFilterNote
 import app.superbook.notes.ui.components.EmptyStateMotion
@@ -88,14 +91,39 @@ internal fun timelineDateLabel(
 internal fun groupTimelineNotes(
     notes: List<NoteEntity>,
     zone: TimeZone = TimeZone.getDefault(),
+    sort: String = app.superbook.notes.domain.TimelineSort.UPDATED,
+    titles: Map<String, String> = emptyMap(),
 ): List<TimelineSection> {
-    val pinned = notes.filter { it.pinnedAt != null }
-    val rest = notes.filter { it.pinnedAt == null }
+    val arranged = app.superbook.notes.domain.TimelineSort.arrange(
+        notes.map { note ->
+            app.superbook.notes.domain.TimelineSortNote(
+                uuid = note.uuid,
+                title = titles[note.uuid] ?: note.title,
+                createdAt = note.createdAt,
+                updatedAt = note.updatedAt,
+                pinnedAt = note.pinnedAt,
+            )
+        },
+        sort,
+    )
+    val byId = notes.associateBy { it.uuid }
+    val ordered = arranged.mapNotNull { byId[it.uuid] }
+    val pinned = ordered.filter { it.pinnedAt != null }
+    val rest = ordered.filter { it.pinnedAt == null }
     val sections = mutableListOf<TimelineSection>()
     if (pinned.isNotEmpty()) sections += TimelineSection("置顶", pinned)
+    if (!app.superbook.notes.domain.TimelineSort.usesDateGroups(sort)) {
+        if (rest.isNotEmpty()) sections += TimelineSection("按标题", rest)
+        return sections
+    }
     val grouped = linkedMapOf<String, MutableList<NoteEntity>>()
     rest.forEach { note ->
-        val key = timelineDateLabel(note.updatedAt, zone)
+        val stamp = if (app.superbook.notes.domain.TimelineSort.normalize(sort) == app.superbook.notes.domain.TimelineSort.CREATED) {
+            note.createdAt
+        } else {
+            note.updatedAt
+        }
+        val key = timelineDateLabel(stamp, zone)
         grouped.getOrPut(key) { mutableListOf() }.add(note)
     }
     grouped.forEach { (label, list) -> sections += TimelineSection(label, list) }
@@ -125,6 +153,8 @@ fun TimelineScreen(
     var moving by remember { mutableStateOf(false) }
     val snackbar = rememberNoteSnackbar()
     val scope = rememberCoroutineScope()
+    val settings by container.settings.settings.collectAsState(initial = AppSettings())
+    val sort = TimelineSort.normalize(settings.timelineSort)
 
     suspend fun reload() {
         val loaded = container.repo.observeTimeline().first()
@@ -187,6 +217,31 @@ fun TimelineScreen(
                     )
                 }
             }
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                listOf(TimelineSort.UPDATED, TimelineSort.CREATED, TimelineSort.TITLE).forEach { mode ->
+                    val selectedSort = sort == mode
+                    val label = TimelineSort.label(mode)
+                    FilterChip(
+                        selected = selectedSort,
+                        onClick = { scope.launch { container.settings.setTimelineSort(mode) } },
+                        label = {
+                            Text(if (selectedSort) "${AccessibilityCopy.selectedCue()} $label" else label)
+                        },
+                        leadingIcon = if (selectedSort) {
+                            { Icon(Icons.Filled.Check, contentDescription = null) }
+                        } else {
+                            null
+                        },
+                        modifier = Modifier.semantics {
+                            contentDescription = AccessibilityCopy.chipContentDescription("排序$label", selectedSort)
+                            stateDescription = if (selectedSort) "已选中" else "未选中"
+                        },
+                    )
+                }
+            }
             if (selecting) {
                 MultiSelectBar(
                     count = selected.size,
@@ -225,7 +280,8 @@ fun TimelineScreen(
                     },
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    val sections = remember(filtered) { groupTimelineNotes(filtered) }
+                    val titles = filtered.associate { it.uuid to container.repo.displayTitle(it) }
+                    val sections = remember(filtered, sort, titles) { groupTimelineNotes(filtered, sort = sort, titles = titles) }
                     LazyColumn(
                         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 10.dp, bottom = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(if (ListDensity.isCompact(LocalListDensity.current)) 8.dp else 12.dp),

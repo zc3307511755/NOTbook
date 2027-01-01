@@ -134,6 +134,19 @@ fun IconSettings(modifier: Modifier = Modifier, tint: Color) {
 }
 
 @Composable
+fun IconRecent(modifier: Modifier = Modifier, tint: Color) {
+    Canvas(modifier.size(24.dp)) {
+        val s = size.minDimension
+        val stroke = s * 0.08f
+        drawCircle(tint, s * 0.32f, center = Offset(s * 0.50f, s * 0.52f), style = Stroke(width = stroke))
+        drawLine(tint, Offset(s * 0.50f, s * 0.52f), Offset(s * 0.50f, s * 0.34f), strokeWidth = stroke, cap = StrokeCap.Round)
+        drawLine(tint, Offset(s * 0.50f, s * 0.52f), Offset(s * 0.64f, s * 0.52f), strokeWidth = stroke, cap = StrokeCap.Round)
+        drawLine(tint, Offset(s * 0.22f, s * 0.22f), Offset(s * 0.34f, s * 0.22f), strokeWidth = stroke, cap = StrokeCap.Round)
+        drawLine(tint, Offset(s * 0.22f, s * 0.22f), Offset(s * 0.22f, s * 0.34f), strokeWidth = stroke, cap = StrokeCap.Round)
+    }
+}
+
+@Composable
 fun IconCompose(modifier: Modifier = Modifier, tint: Color) {
     Canvas(modifier.size(24.dp)) {
         val s = size.minDimension

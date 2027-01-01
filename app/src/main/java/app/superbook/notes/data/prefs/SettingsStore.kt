@@ -8,7 +8,10 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import app.superbook.notes.domain.ListDensity
+import app.superbook.notes.domain.RecentOpenEntry
+import app.superbook.notes.domain.RecentOpenMath
 import app.superbook.notes.domain.RecentSearchMath
+import app.superbook.notes.domain.TimelineSort
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -48,6 +51,8 @@ data class AppSettings(
     val listDensity: String = ListDensity.COMFORTABLE,
     val recentSearches: List<String> = emptyList(),
     val localBackupNoticeDismissed: Boolean = false,
+    val timelineSort: String = TimelineSort.UPDATED,
+    val recentOpens: List<RecentOpenEntry> = emptyList(),
 )
 
 class SettingsStore(private val context: Context) {
@@ -82,6 +87,8 @@ class SettingsStore(private val context: Context) {
         val listDensity = stringPreferencesKey("list_density")
         val recentSearches = stringPreferencesKey("recent_searches")
         val localBackupNoticeDismissed = booleanPreferencesKey("local_backup_notice_dismissed")
+        val timelineSort = stringPreferencesKey("timeline_sort")
+        val recentOpens = stringPreferencesKey("recent_opens")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -114,6 +121,8 @@ class SettingsStore(private val context: Context) {
             listDensity = ListDensity.normalize(p[Keys.listDensity]),
             recentSearches = decodeRecentSearches(p[Keys.recentSearches]),
             localBackupNoticeDismissed = p[Keys.localBackupNoticeDismissed] ?: false,
+            timelineSort = TimelineSort.normalize(p[Keys.timelineSort]),
+            recentOpens = decodeRecentOpens(p[Keys.recentOpens]),
         )
     }
 
@@ -219,6 +228,21 @@ class SettingsStore(private val context: Context) {
         it[Keys.localBackupNoticeDismissed] = true
     }
 
+    suspend fun setTimelineSort(value: String) = context.dataStore.edit {
+        it[Keys.timelineSort] = TimelineSort.normalize(value)
+    }
+
+    suspend fun rememberRecentOpen(uuid: String, openedAt: Long = System.currentTimeMillis()) {
+        context.dataStore.edit { prefs ->
+            val next = RecentOpenMath.remember(decodeRecentOpens(prefs[Keys.recentOpens]), uuid, openedAt)
+            prefs[Keys.recentOpens] = encodeRecentOpens(next)
+        }
+    }
+
+    suspend fun clearRecentOpens() = context.dataStore.edit {
+        it.remove(Keys.recentOpens)
+    }
+
     suspend fun recordScheduleResult(result: String, at: Long = System.currentTimeMillis()) = context.dataStore.edit {
         it[Keys.lastScheduleResult] = result
         it[Keys.lastScheduleAt] = at
@@ -234,6 +258,7 @@ class SettingsStore(private val context: Context) {
     companion object {
         private val json = Json { ignoreUnknownKeys = true }
         private val recentSerializer = ListSerializer(String.serializer())
+        private val recentOpenSerializer = ListSerializer(RecentOpenEntry.serializer())
 
         internal fun decodeRecentSearches(raw: String?): List<String> {
             if (raw.isNullOrBlank()) return emptyList()
@@ -245,5 +270,19 @@ class SettingsStore(private val context: Context) {
 
         internal fun encodeRecentSearches(items: List<String>): String =
             json.encodeToString(recentSerializer, items)
+
+        internal fun decodeRecentOpens(raw: String?): List<RecentOpenEntry> {
+            if (raw.isNullOrBlank()) return emptyList()
+            return runCatching { json.decodeFromString(recentOpenSerializer, raw) }.getOrDefault(emptyList())
+                .mapNotNull { entry ->
+                    val id = entry.uuid.trim()
+                    if (id.isEmpty()) null else RecentOpenEntry(id, entry.openedAt)
+                }
+                .distinctBy { it.uuid }
+                .take(RecentOpenMath.MAX_ITEMS)
+        }
+
+        internal fun encodeRecentOpens(items: List<RecentOpenEntry>): String =
+            json.encodeToString(recentOpenSerializer, items)
     }
 }

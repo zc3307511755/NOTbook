@@ -117,8 +117,10 @@ fun HomeActionRow(
     settingsIcon: @Composable () -> Unit,
     onCalendar: (() -> Unit)? = null,
     onFavorites: (() -> Unit)? = null,
+    onRecent: (() -> Unit)? = null,
     calendarIcon: (@Composable () -> Unit)? = null,
     favoritesIcon: (@Composable () -> Unit)? = null,
+    recentIcon: (@Composable () -> Unit)? = null,
 ) {
     Row(
         Modifier
@@ -127,6 +129,10 @@ fun HomeActionRow(
         horizontalArrangement = Arrangement.End,
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (onRecent != null && recentIcon != null) {
+            FrostedCircleButton(onClick = onRecent, contentDescription = "最近打开") { recentIcon() }
+            Spacer(Modifier.width(10.dp))
+        }
         if (onCalendar != null && calendarIcon != null) {
             FrostedCircleButton(onClick = onCalendar, contentDescription = "日历") { calendarIcon() }
             Spacer(Modifier.width(10.dp))

@@ -14,8 +14,14 @@ data class NoteDocument(
     fun plainText(): String = blocks.joinToString("\n") { it.plainText() }
 
     fun titleFromFirstLine(): String {
-        val first = blocks.firstOrNull { it.plainText().isNotBlank() }?.plainText().orEmpty()
-        val line = first.lineSequence().firstOrNull().orEmpty().trim()
+        val firstBlock = blocks.firstOrNull { it.plainText().isNotBlank() }
+        val first = firstBlock?.plainText().orEmpty()
+        val line = if (firstBlock is NoteBlock.Table) {
+            firstBlock.rows.firstOrNull()?.firstOrNull { it.isNotBlank() }.orEmpty().trim()
+                .ifBlank { first.lineSequence().firstOrNull().orEmpty().trim() }
+        } else {
+            first.lineSequence().firstOrNull().orEmpty().trim()
+        }
         return line.take(Limits.TITLE_MAX).ifBlank { "无标题笔记" }
     }
 
@@ -155,6 +161,22 @@ sealed class NoteBlock {
                 AttachmentKind.AUDIO -> "[录音]"
                 AttachmentKind.SIGNATURE -> "[签名]"
             }
+        }
+    }
+
+    @Serializable
+    @SerialName("table")
+    data class Table(
+        override val id: String = newId(),
+        val rows: List<List<String>> = listOf(listOf("", ""), listOf("", "")),
+    ) : NoteBlock() {
+        override fun plainText(): String = rows.joinToString("\n") { row -> row.joinToString(" ") }
+
+        fun withCell(row: Int, column: Int, text: String): Table {
+            val next = rows.map { it.toMutableList() }.toMutableList()
+            if (row !in next.indices || column !in next[row].indices) return this
+            next[row][column] = text
+            return copy(rows = next.map { it.toList() })
         }
     }
 
