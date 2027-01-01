@@ -299,6 +299,23 @@ class NotesRepository(
             .sortedByDescending { it.updatedAt }
     }
 
+    suspend fun searchRecentOpens(query: String): List<NoteEntity> = withContext(Dispatchers.IO) {
+        val q = query.trim()
+        if (q.isBlank()) return@withContext emptyList()
+        val order = settings.current().recentOpens.map { it.uuid }
+        val byId = db.notes().all().associateBy { it.uuid }
+        order.mapNotNull { byId[it] }
+            .filter {
+                app.superbook.notes.domain.RecentOpenSearch.isLiveRecent(it.deletedAt, it.archivedAt)
+            }
+            .filterVisible()
+            .filter { note ->
+                val title = displayTitle(note)
+                val body = runCatching { NoteWordCount.visibleText(decodeDocument(note)) }.getOrDefault("")
+                app.superbook.notes.domain.RecentOpenSearch.matches(title, body, q)
+            }
+    }
+
     suspend fun searchArchived(query: String): List<NoteEntity> = withContext(Dispatchers.IO) {
         val q = query.trim()
         if (q.isBlank()) return@withContext emptyList()

@@ -1,11 +1,14 @@
 package app.superbook.notes.ui.recent
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -16,6 +19,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.superbook.notes.AppContainer
@@ -23,7 +27,9 @@ import app.superbook.notes.data.db.NoteEntity
 import app.superbook.notes.data.prefs.AppSettings
 import app.superbook.notes.domain.RecentOpenCandidate
 import app.superbook.notes.domain.RecentOpenMath
+import app.superbook.notes.domain.RecentOpenSearch
 import app.superbook.notes.ui.components.EmptyStateMotion
+import app.superbook.notes.ui.components.SearchBarField
 import app.superbook.notes.ui.components.SecondaryScaffold
 import app.superbook.notes.ui.home.NoteCard
 import app.superbook.notes.ui.home.notePreview
@@ -42,6 +48,10 @@ fun RecentOpenScreen(
     val sessionRev by container.session.revision.collectAsState()
     var notesById by remember { mutableStateOf<Map<String, NoteEntity>>(emptyMap()) }
     var previews by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var query by remember { mutableStateOf("") }
+    var searchedNotes by remember { mutableStateOf<List<NoteEntity>>(emptyList()) }
+    var confirmClear by remember { mutableStateOf(false) }
+    val searching = query.isNotBlank()
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(settings.recentOpens, sessionRev) {
@@ -56,6 +66,9 @@ fun RecentOpenScreen(
             note.uuid to if (locked) "" else notePreview(container, note)
         }
     }
+    LaunchedEffect(query, settings.recentOpens, sessionRev) {
+        searchedNotes = if (query.isBlank()) emptyList() else container.repo.searchRecentOpens(query)
+    }
 
     val visible = RecentOpenMath.visible(settings.recentOpens) { uuid ->
         val note = notesById[uuid] ?: return@visible null
@@ -67,6 +80,11 @@ fun RecentOpenScreen(
             archived = note.archivedAt != null,
         )
     }
+    val searchedVisible = searchedNotes.mapNotNull { note ->
+        visible.firstOrNull { it.uuid == note.uuid && !it.locked }
+    }
+    val listed = if (searching) searchedVisible else visible
+    val noSearchHits = searching && listed.isEmpty() && visible.isNotEmpty()
 
     SecondaryScaffold(
         title = "最近打开",
@@ -74,43 +92,86 @@ fun RecentOpenScreen(
         actions = {
             TextButton(onClick = onUnfinishedTodos) { Text("未完成待办") }
             if (settings.recentOpens.isNotEmpty()) {
-                TextButton(onClick = { scope.launch { container.settings.clearRecentOpens() } }) {
-                    Text("清除")
+                TextButton(onClick = { confirmClear = true }) {
+                    Text(RecentOpenSearch.CLEAR_HISTORY)
                 }
             }
         },
     ) { padding ->
-        if (visible.isEmpty()) {
-            EmptyStateMotion("还没有最近打开的笔记", "打开一条笔记后，会出现在这里。最多保留 20 条。", Modifier.padding(padding))
-        } else {
-            LazyColumn(
-                Modifier.fillMaxSize().padding(padding),
-                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                items(visible, key = { it.uuid }) { item ->
-                    val note = notesById[item.uuid] ?: return@items
-                    if (item.locked) {
-                        NoteCard(
-                            note = note,
-                            notebookName = names[note.notebookUuid],
-                            title = RecentOpenMath.LOCKED_TITLE,
-                            onOpen = onOpen,
-                            snippet = "解锁笔记本后才能看到标题。",
-                            container = container,
-                        )
-                    } else {
-                        NoteCard(
-                            note = note,
-                            notebookName = names[note.notebookUuid],
-                            title = item.title,
-                            onOpen = onOpen,
-                            snippet = previews[note.uuid],
-                            container = container,
-                        )
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            if (visible.isNotEmpty() || searching) {
+                SearchBarField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = RecentOpenSearch.PLACEHOLDER,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+                if (searching) {
+                    TextButton(onClick = { query = "" }, modifier = Modifier.padding(horizontal = 8.dp)) {
+                        Text(RecentOpenSearch.CLEAR)
+                    }
+                }
+            }
+            if (visible.isEmpty() && !searching) {
+                EmptyStateMotion("还没有最近打开的笔记", "打开一条笔记后，会出现在这里。最多保留 20 条。", Modifier.weight(1f))
+            } else if (noSearchHits) {
+                Column(Modifier.weight(1f).fillMaxWidth()) {
+                    EmptyStateMotion(RecentOpenSearch.EMPTY_TITLE, RecentOpenSearch.EMPTY_BODY, Modifier.weight(1f))
+                    TextButton(
+                        onClick = { query = "" },
+                        modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 16.dp),
+                    ) { Text(RecentOpenSearch.CLEAR) }
+                }
+            } else if (listed.isEmpty()) {
+                EmptyStateMotion("还没有最近打开的笔记", "打开一条笔记后，会出现在这里。最多保留 20 条。", Modifier.weight(1f))
+            } else {
+                LazyColumn(
+                    Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(listed, key = { it.uuid }) { item ->
+                        val note = notesById[item.uuid] ?: searchedNotes.firstOrNull { it.uuid == item.uuid } ?: return@items
+                        if (item.locked) {
+                            NoteCard(
+                                note = note,
+                                notebookName = names[note.notebookUuid],
+                                title = RecentOpenMath.LOCKED_TITLE,
+                                onOpen = onOpen,
+                                snippet = "解锁笔记本后才能看到标题。",
+                                container = container,
+                            )
+                        } else {
+                            NoteCard(
+                                note = note,
+                                notebookName = names[note.notebookUuid],
+                                title = item.title,
+                                onOpen = onOpen,
+                                snippet = previews[note.uuid],
+                                container = container,
+                            )
+                        }
                     }
                 }
             }
         }
+    }
+
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text(RecentOpenSearch.CONFIRM_TITLE) },
+            text = { Text(RecentOpenSearch.CONFIRM_BODY) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmClear = false
+                    query = ""
+                    scope.launch { container.settings.clearRecentOpens() }
+                }) { Text(RecentOpenSearch.CONFIRM_ACTION) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClear = false }) { Text(RecentOpenSearch.CONFIRM_CANCEL) }
+            },
+        )
     }
 }
