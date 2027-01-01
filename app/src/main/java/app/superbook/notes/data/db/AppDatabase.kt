@@ -15,8 +15,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ReminderEntity::class,
         CountdownEntity::class,
         RestoreTxnEntity::class,
+        TagEntity::class,
+        NoteTagEntity::class,
+        TemplateEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -26,6 +29,9 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun reminders(): ReminderDao
     abstract fun countdowns(): CountdownDao
     abstract fun restoreTxns(): RestoreTxnDao
+    abstract fun tags(): TagDao
+    abstract fun noteTags(): NoteTagDao
+    abstract fun templates(): TemplateDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -34,9 +40,53 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE notes ADD COLUMN favoritedAt INTEGER")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_notes_favoritedAt ON notes(favoritedAt)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_notes_createdAt ON notes(createdAt)")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS tags (
+                        uuid TEXT NOT NULL PRIMARY KEY,
+                        name TEXT NOT NULL,
+                        nameKey TEXT NOT NULL,
+                        createdAt INTEGER NOT NULL,
+                        updatedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_tags_nameKey ON tags(nameKey)")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS note_tags (
+                        noteUuid TEXT NOT NULL,
+                        tagUuid TEXT NOT NULL,
+                        PRIMARY KEY(noteUuid, tagUuid)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_note_tags_tagUuid ON note_tags(tagUuid)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_note_tags_noteUuid ON note_tags(noteUuid)")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS templates (
+                        uuid TEXT NOT NULL PRIMARY KEY,
+                        name TEXT NOT NULL,
+                        bodyJson TEXT NOT NULL,
+                        builtIn INTEGER NOT NULL,
+                        sortOrder INTEGER NOT NULL,
+                        createdAt INTEGER NOT NULL,
+                        updatedAt INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "superbook.db")
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
 
         fun inMemory(context: Context): AppDatabase =

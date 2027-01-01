@@ -236,6 +236,9 @@ fun NoteCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (note.favoritedAt != null) {
+                        Text("★", color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 8.dp))
+                    }
                     if (note.pinnedAt != null) {
                         Icon(
                             Icons.Filled.PushPin,

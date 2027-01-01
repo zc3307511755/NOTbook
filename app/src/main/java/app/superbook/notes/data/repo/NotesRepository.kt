@@ -6,8 +6,19 @@ import app.superbook.notes.data.db.AppDatabase
 import app.superbook.notes.data.db.AttachmentEntity
 import app.superbook.notes.data.db.CountdownEntity
 import app.superbook.notes.data.db.NoteEntity
+import app.superbook.notes.data.db.NoteTagEntity
 import app.superbook.notes.data.db.NotebookEntity
 import app.superbook.notes.data.db.ReminderEntity
+import app.superbook.notes.data.db.TagEntity
+import app.superbook.notes.data.db.TemplateEntity
+import app.superbook.notes.domain.CalendarNotes
+import app.superbook.notes.domain.CalendarNoteStamp
+import app.superbook.notes.domain.CalendarTimeMode
+import app.superbook.notes.domain.NoteTemplates
+import app.superbook.notes.domain.SearchFilterMath
+import app.superbook.notes.domain.SearchFilters
+import app.superbook.notes.domain.SearchableNote
+import app.superbook.notes.domain.TagNames
 import app.superbook.notes.data.files.AttachmentStore
 import app.superbook.notes.data.prefs.SettingsStore
 import app.superbook.notes.domain.Limits
@@ -71,6 +82,7 @@ class NotesRepository(
     suspend fun seedIfNeeded() {
         val current = settings.current()
         settings.ensureDeviceId()
+        seedTemplatesIfNeeded()
         if (current.seeded) return
         if (db.notebooks().all().isNotEmpty()) {
             settings.setSeeded()
@@ -96,7 +108,26 @@ class NotesRepository(
             )
         }
         settings.setSeeded()
+        seedTemplatesIfNeeded()
         changed()
+    }
+
+    suspend fun seedTemplatesIfNeeded() {
+        if (db.templates().all().isNotEmpty()) return
+        val now = System.currentTimeMillis()
+        NoteTemplates.builtIns.forEachIndexed { index, item ->
+            db.templates().upsert(
+                TemplateEntity(
+                    uuid = item.uuid,
+                    name = item.name,
+                    bodyJson = NoteDocument.stringify(item.document),
+                    builtIn = true,
+                    sortOrder = index,
+                    createdAt = now,
+                    updatedAt = now,
+                ),
+            )
+        }
     }
 
     suspend fun getNote(uuid: String): NoteEntity? = db.notes().get(uuid)
@@ -111,43 +142,73 @@ class NotesRepository(
     suspend fun dailyReminder() = db.reminders().byType(ReminderTypes.DAILY_WRITE)
     suspend fun enabledReminders() = db.reminders().enabled()
 
-    suspend fun search(query: String): List<NoteEntity> = withContext(Dispatchers.IO) {
+    suspend fun search(query: String, filters: SearchFilters = SearchFilters()): List<NoteEntity> = withContext(Dispatchers.IO) {
         val q = query.trim()
-        if (q.isBlank()) return@withContext emptyList()
-        val like = escapeLike(q)
-        val fromSql = db.notes().search(like, unlockedIds())
-        val openEncrypted = db.notebooks().allActive().filter { notebook ->
-            notebook.encrypted && session.isNotebookUnlocked(notebook.uuid)
-        }
-        val fromOpen = if (openEncrypted.isEmpty()) {
-            emptyList()
+        if (q.isBlank() && !filters.isActive()) return@withContext emptyList()
+        val candidates = if (q.isBlank()) {
+            visibleActiveNotes()
         } else {
-            val names = openEncrypted.associate { it.uuid to it.name }
-            db.notes().inNotebooks(openEncrypted.map { it.uuid }).filter { note ->
-                val notebookName = note.notebookUuid?.let { names[it] }.orEmpty()
-                val title = displayTitle(note)
-                val body = runCatching { decodeDocument(note).plainText() }.getOrDefault("")
-                title.contains(q, ignoreCase = true) ||
-                    body.contains(q, ignoreCase = true) ||
-                    notebookName.contains(q, ignoreCase = true)
+            val like = escapeLike(q)
+            val fromSql = db.notes().search(like, unlockedIds())
+            val openEncrypted = db.notebooks().allActive().filter { notebook ->
+                notebook.encrypted && session.isNotebookUnlocked(notebook.uuid)
             }
+            val fromOpen = if (openEncrypted.isEmpty()) {
+                emptyList()
+            } else {
+                val names = openEncrypted.associate { it.uuid to it.name }
+                db.notes().inNotebooks(openEncrypted.map { it.uuid }).filter { note ->
+                    val notebookName = note.notebookUuid?.let { names[it] }.orEmpty()
+                    val title = displayTitle(note)
+                    val body = runCatching { decodeDocument(note).plainText() }.getOrDefault("")
+                    title.contains(q, ignoreCase = true) ||
+                        body.contains(q, ignoreCase = true) ||
+                        notebookName.contains(q, ignoreCase = true)
+                }
+            }
+            (fromSql + fromOpen).distinctBy { it.uuid }
         }
-        (fromSql + fromOpen).distinctBy { it.uuid }.sortedByDescending { it.updatedAt }
+        val reminderIds = db.reminders().enabled().mapNotNull { it.noteUuid }.toSet()
+        val attachments = db.attachments().all().groupBy { it.noteUuid }
+        val tagLinks = db.noteTags().all().groupBy { it.noteUuid }
+        candidates.filter { note ->
+            SearchFilterMath.matches(
+                SearchableNote(
+                    uuid = note.uuid,
+                    notebookUuid = note.notebookUuid,
+                    pinned = note.pinnedAt != null,
+                    favorite = note.favoritedAt != null,
+                    hasReminder = note.uuid in reminderIds,
+                    attachmentKinds = attachments[note.uuid].orEmpty().map { it.kind }.toSet(),
+                    tagUuids = tagLinks[note.uuid].orEmpty().map { it.tagUuid }.toSet(),
+                    visible = isNoteVisible(note),
+                ),
+                filters,
+            )
+        }.sortedByDescending { it.updatedAt }
     }
 
     suspend fun createNote(
         notebookUuid: String? = null,
         document: NoteDocument = NoteDocument.empty(),
         paperId: String? = null,
+        createdAt: Long? = null,
+        templateUuid: String? = null,
     ): NoteEntity {
-        val now = System.currentTimeMillis()
+        val now = createdAt ?: System.currentTimeMillis()
+        val initial = if (templateUuid.isNullOrBlank()) {
+            document
+        } else {
+            val template = db.templates().get(templateUuid)
+            if (template == null) document else NoteTemplates.initializeNewNote(NoteDocument.parse(template.bodyJson))
+        }
         val paper = paperId ?: settings.current().defaultPaper
         val notebook = notebookUuid?.let { db.notebooks().get(it) }
         if (notebook?.deletedAt != null) error("笔记本已删除")
         if (notebook?.encrypted == true && !session.isNotebookUnlocked(notebook.uuid)) {
             error("请先解锁笔记本")
         }
-        val stored = protectForStorage(document, notebookUuid)
+        val stored = protectForStorage(initial, notebookUuid)
         val note = NoteEntity(
             uuid = UUID.randomUUID().toString(),
             title = stored.title,
@@ -158,8 +219,8 @@ class NotesRepository(
             pinnedAt = null,
             deletedAt = null,
             paperId = paper,
-            charCount = document.charCount(),
-            attachmentCount = document.attachmentCount(),
+            charCount = initial.charCount(),
+            attachmentCount = initial.attachmentCount(),
             encrypted = stored.encrypted,
             revision = 1,
             deviceId = settings.ensureDeviceId(),
@@ -238,6 +299,150 @@ class NotesRepository(
         val note = requireOpenNote(uuid)
         db.notes().upsert(note.copy(pinnedAt = if (pinned) System.currentTimeMillis() else null, updatedAt = System.currentTimeMillis(), dirty = true))
         changed()
+    }
+
+    suspend fun favorite(uuid: String, favorited: Boolean) {
+        val note = requireOpenNote(uuid)
+        db.notes().upsert(
+            note.copy(
+                favoritedAt = if (favorited) System.currentTimeMillis() else null,
+                dirty = true,
+            ),
+        )
+        changed()
+    }
+
+    fun observeFavorites(): Flow<List<NoteEntity>> =
+        combine(db.notes().observeFavorites(), db.notebooks().observeAll(), session.revision) { notes, notebooks, _ ->
+            val encryptedIds = notebooks.filter { it.encrypted }.map { it.uuid }.toSet()
+            val unlocked = session.unlockedNotebookIds()
+            notes.filter { note ->
+                val nb = note.notebookUuid
+                nb == null || nb !in encryptedIds || nb in unlocked
+            }
+        }
+
+    fun tags(): Flow<List<TagEntity>> = db.tags().observeAll()
+    fun templates(): Flow<List<TemplateEntity>> = db.templates().observeAll()
+    suspend fun allTags(): List<TagEntity> = db.tags().all()
+    suspend fun allNoteTags(): List<NoteTagEntity> = db.noteTags().all()
+    suspend fun allTemplates(): List<TemplateEntity> = db.templates().all()
+    suspend fun tagsForNote(noteUuid: String): List<TagEntity> {
+        val ids = db.noteTags().tagIdsForNote(noteUuid).toSet()
+        return db.tags().all().filter { it.uuid in ids }
+    }
+
+    suspend fun visibleTags(): List<TagEntity> {
+        val visibleNoteIds = visibleActiveNotes().map { it.uuid }.toSet()
+        val usedByVisible = db.noteTags().all().filter { it.noteUuid in visibleNoteIds }.map { it.tagUuid }.toSet()
+        val usedAnywhere = db.noteTags().all().map { it.tagUuid }.toSet()
+        return db.tags().all().filter { tag ->
+            tag.uuid in usedByVisible || tag.uuid !in usedAnywhere
+        }
+    }
+
+    suspend fun createTag(raw: String): TagEntity {
+        require(TagNames.isValid(raw)) { "标签名称不能为空，且不超过 24 个字" }
+        val name = TagNames.normalize(raw)
+        val key = TagNames.key(raw)
+        db.tags().byKey(key)?.let { return it }
+        val now = System.currentTimeMillis()
+        val tag = TagEntity(UUID.randomUUID().toString(), name, key, now, now)
+        db.tags().upsert(tag)
+        changed()
+        return tag
+    }
+
+    suspend fun renameTag(uuid: String, raw: String) {
+        require(TagNames.isValid(raw)) { "标签名称不能为空，且不超过 24 个字" }
+        val tag = db.tags().get(uuid) ?: return
+        val key = TagNames.key(raw)
+        val clash = db.tags().byKey(key)
+        if (clash != null && clash.uuid != uuid) error("已有同名标签")
+        db.tags().upsert(tag.copy(name = TagNames.normalize(raw), nameKey = key, updatedAt = System.currentTimeMillis()))
+        changed()
+    }
+
+    suspend fun deleteTag(uuid: String) {
+        db.noteTags().deleteForTag(uuid)
+        db.tags().delete(uuid)
+        changed()
+    }
+
+    suspend fun setNoteTags(noteUuid: String, tagUuids: Collection<String>) {
+        requireOpenNote(noteUuid)
+        db.noteTags().deleteForNote(noteUuid)
+        tagUuids.distinct().forEach { tagId ->
+            if (db.tags().get(tagId) != null) db.noteTags().upsert(NoteTagEntity(noteUuid, tagId))
+        }
+        changed()
+    }
+
+    suspend fun addTagToNote(noteUuid: String, raw: String): TagEntity {
+        val tag = createTag(raw)
+        requireOpenNote(noteUuid)
+        db.noteTags().upsert(NoteTagEntity(noteUuid, tag.uuid))
+        changed()
+        return tag
+    }
+
+    suspend fun createTemplate(name: String, document: NoteDocument): TemplateEntity {
+        val now = System.currentTimeMillis()
+        val item = TemplateEntity(
+            uuid = UUID.randomUUID().toString(),
+            name = name.trim().ifBlank { "未命名模板" },
+            bodyJson = NoteDocument.stringify(document),
+            builtIn = false,
+            sortOrder = db.templates().all().size,
+            createdAt = now,
+            updatedAt = now,
+        )
+        db.templates().upsert(item)
+        changed()
+        return item
+    }
+
+    suspend fun renameTemplate(uuid: String, name: String) {
+        val item = db.templates().get(uuid) ?: return
+        db.templates().upsert(item.copy(name = name.trim().ifBlank { item.name }, updatedAt = System.currentTimeMillis()))
+        changed()
+    }
+
+    suspend fun updateTemplate(uuid: String, name: String, document: NoteDocument) {
+        val item = db.templates().get(uuid) ?: return
+        db.templates().upsert(
+            item.copy(
+                name = name.trim().ifBlank { item.name },
+                bodyJson = NoteDocument.stringify(document),
+                updatedAt = System.currentTimeMillis(),
+            ),
+        )
+        changed()
+    }
+
+    suspend fun deleteTemplate(uuid: String) {
+        db.templates().delete(uuid)
+        changed()
+    }
+
+    suspend fun calendarNotes(mode: CalendarTimeMode): List<Pair<NoteEntity, Boolean>> {
+        val notes = db.notes().all().filter { it.deletedAt == null }
+        return notes.map { it to isNoteVisible(it) }
+    }
+
+    suspend fun notesOnCalendarDay(year: Int, month: Int, day: Int, mode: CalendarTimeMode): List<NoteEntity> {
+        val stamps = db.notes().all().filter { it.deletedAt == null }.map { note ->
+            CalendarNoteStamp(note.uuid, note.createdAt, note.updatedAt, isNoteVisible(note))
+        }
+        val ids = CalendarNotes.notesOnDay(stamps, year, month, day, mode).map { it.uuid }.toSet()
+        return db.notes().all().filter { it.uuid in ids }.sortedByDescending {
+            if (mode == CalendarTimeMode.CREATED) it.createdAt else it.updatedAt
+        }
+    }
+
+    suspend fun createNoteForDay(year: Int, month: Int, day: Int, notebookUuid: String? = null, templateUuid: String? = null): NoteEntity {
+        val noon = CalendarNotes.localNoon(year, month, day)
+        return createNote(notebookUuid = notebookUuid, createdAt = noon, templateUuid = templateUuid)
     }
 
     suspend fun requireOpenNote(uuid: String): NoteEntity {
@@ -329,6 +534,7 @@ class NotesRepository(
         }
         db.attachments().deleteForNote(uuid)
         db.reminders().deleteForNote(uuid)
+        db.noteTags().deleteForNote(uuid)
         val prefix = "$uuid/"
         val stillUsed = db.attachments().all().any { it.relativePath.startsWith(prefix) }
         if (!stillUsed) files.deleteNoteDir(uuid)
@@ -663,6 +869,12 @@ class NotesRepository(
         countdowns.forEach { db.countdowns().upsert(it) }
     }
 
+    suspend fun upsertTagEntity(tag: TagEntity) = db.tags().upsert(tag)
+    suspend fun upsertNoteTag(link: NoteTagEntity) = db.noteTags().upsert(link)
+    suspend fun upsertTemplateEntity(item: TemplateEntity) = db.templates().upsert(item)
+    suspend fun getTag(uuid: String) = db.tags().get(uuid)
+    suspend fun getTemplate(uuid: String) = db.templates().get(uuid)
+
     suspend fun upsertNoteEntity(note: NoteEntity) = db.notes().upsert(note)
     suspend fun upsertNotebookEntity(item: NotebookEntity) = db.notebooks().upsert(item)
     suspend fun upsertAttachmentEntity(item: AttachmentEntity) = db.attachments().upsert(item)
@@ -679,6 +891,16 @@ class NotesRepository(
             val nb = note.notebookUuid
             nb == null || nb !in encryptedIds || nb in unlocked
         }
+    }
+
+    private suspend fun visibleActiveNotes(): List<NoteEntity> =
+        db.notes().all().filter { it.deletedAt == null }.filterVisible()
+
+    private suspend fun isNoteVisible(note: NoteEntity): Boolean {
+        val notebookId = note.notebookUuid ?: return true
+        val notebook = db.notebooks().get(notebookId) ?: return true
+        if (!notebook.encrypted) return true
+        return session.isNotebookUnlocked(notebookId)
     }
 
     private suspend fun protectForStorage(document: NoteDocument, notebookUuid: String?): StoredBody {

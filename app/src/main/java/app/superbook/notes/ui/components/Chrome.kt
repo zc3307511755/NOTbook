@@ -112,6 +112,10 @@ fun HomeActionRow(
     onSettings: () -> Unit,
     searchIcon: @Composable () -> Unit,
     settingsIcon: @Composable () -> Unit,
+    onCalendar: (() -> Unit)? = null,
+    onFavorites: (() -> Unit)? = null,
+    calendarIcon: (@Composable () -> Unit)? = null,
+    favoritesIcon: (@Composable () -> Unit)? = null,
 ) {
     Row(
         Modifier
@@ -120,6 +124,14 @@ fun HomeActionRow(
         horizontalArrangement = Arrangement.End,
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (onCalendar != null && calendarIcon != null) {
+            FrostedCircleButton(onClick = onCalendar, contentDescription = "日历") { calendarIcon() }
+            Spacer(Modifier.width(10.dp))
+        }
+        if (onFavorites != null && favoritesIcon != null) {
+            FrostedCircleButton(onClick = onFavorites, contentDescription = "收藏") { favoritesIcon() }
+            Spacer(Modifier.width(10.dp))
+        }
         FrostedCircleButton(onClick = onSearch, contentDescription = "搜索") { searchIcon() }
         Spacer(Modifier.width(10.dp))
         FrostedCircleButton(onClick = onSettings, contentDescription = "设置") { settingsIcon() }

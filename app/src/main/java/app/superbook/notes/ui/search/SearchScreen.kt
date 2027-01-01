@@ -1,12 +1,18 @@
 package app.superbook.notes.ui.search
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -18,6 +24,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.superbook.notes.AppContainer
 import app.superbook.notes.data.db.NoteEntity
+import app.superbook.notes.data.db.TagEntity
+import app.superbook.notes.domain.SearchFilters
+import app.superbook.notes.domain.model.AttachmentKind
 import app.superbook.notes.ui.components.EmptyStateMotion
 import app.superbook.notes.ui.components.SearchBarField
 import app.superbook.notes.ui.components.SecondaryScaffold
@@ -34,11 +43,14 @@ fun SearchScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String, S
     var searching by remember { mutableStateOf(false) }
     var snippets by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var reminders by remember { mutableStateOf(emptySet<String>()) }
+    var filters by remember { mutableStateOf(SearchFilters()) }
+    var tags by remember { mutableStateOf<List<TagEntity>>(emptyList()) }
     val notebooks by container.repo.notebooks().collectAsState(initial = emptyList())
     val names = notebooks.associate { it.uuid to it.name }
-    LaunchedEffect(query) {
+    LaunchedEffect(Unit) { tags = container.repo.visibleTags() }
+    LaunchedEffect(query, filters) {
         searched = false
-        if (query.isBlank()) {
+        if (query.isBlank() && !filters.isActive()) {
             results = emptyList()
             snippets = emptyMap()
             searching = false
@@ -46,7 +58,7 @@ fun SearchScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String, S
         }
         searching = true
         delay(200)
-        results = container.repo.search(query)
+        results = container.repo.search(query, filters)
         snippets = results.associate { note ->
             val body = runCatching { container.repo.decodeDocument(note).plainText() }.getOrDefault("")
             note.uuid to body.replace('\n', ' ').trim().take(80)
@@ -62,16 +74,60 @@ fun SearchScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String, S
                 onValueChange = { query = it },
                 placeholder = "标题、正文或笔记本",
             )
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                notebooks.filter { !it.encrypted || container.session.isNotebookUnlocked(it.uuid) }.forEach { nb ->
+                    FilterChip(
+                        selected = filters.notebookUuid == nb.uuid,
+                        onClick = {
+                            filters = filters.copy(
+                                notebookUuid = if (filters.notebookUuid == nb.uuid) null else nb.uuid,
+                                uncategorizedOnly = false,
+                            )
+                        },
+                        label = { Text(nb.name) },
+                    )
+                }
+                FilterChip(selected = filters.uncategorizedOnly, onClick = { filters = filters.copy(uncategorizedOnly = !filters.uncategorizedOnly, notebookUuid = null) }, label = { Text("未分类") })
+                tags.forEach { tag ->
+                    FilterChip(
+                        selected = tag.uuid in filters.tagUuids,
+                        onClick = {
+                            val next = filters.tagUuids.toMutableSet()
+                            if (!next.add(tag.uuid)) next.remove(tag.uuid)
+                            filters = filters.copy(tagUuids = next)
+                        },
+                        label = { Text(tag.name) },
+                    )
+                }
+                listOf(
+                    AttachmentKind.IMAGE to "图片",
+                    AttachmentKind.VIDEO to "视频",
+                    AttachmentKind.AUDIO to "录音",
+                    AttachmentKind.SIGNATURE to "签名",
+                ).forEach { (kind, label) ->
+                    FilterChip(
+                        selected = filters.attachmentKind == kind.name,
+                        onClick = { filters = filters.copy(attachmentKind = if (filters.attachmentKind == kind.name) null else kind.name) },
+                        label = { Text(label) },
+                    )
+                }
+                FilterChip(selected = filters.pinnedOnly, onClick = { filters = filters.copy(pinnedOnly = !filters.pinnedOnly) }, label = { Text("置顶") })
+                FilterChip(selected = filters.favoriteOnly, onClick = { filters = filters.copy(favoriteOnly = !filters.favoriteOnly) }, label = { Text("收藏") })
+                FilterChip(selected = filters.reminderOnly, onClick = { filters = filters.copy(reminderOnly = !filters.reminderOnly) }, label = { Text("提醒") })
+                if (filters.isActive()) {
+                    TextButton(onClick = { filters = SearchFilters() }) { Text("清除筛选") }
+                }
+            }
             when {
-                query.isBlank() -> EmptyStateMotion(
+                query.isBlank() && !filters.isActive() -> EmptyStateMotion(
                     "搜索笔记",
-                    "输入标题、正文或笔记本名称",
+                    "输入标题、正文或笔记本名称，也可以只用筛选。",
                     Modifier.weight(1f),
                 )
                 searching -> SkeletonNoteList(Modifier.weight(1f).padding(top = 8.dp))
                 searched && results.isEmpty() -> EmptyStateMotion(
-                    "没有找到「$query」",
-                    "换个词再试试。",
+                    if (query.isBlank()) "没有符合筛选的笔记" else "没有找到「$query」",
+                    "换个词或清除筛选再试试。锁定的笔记本不会出现在结果里。",
                     Modifier.weight(1f),
                 )
                 else -> LazyColumn(

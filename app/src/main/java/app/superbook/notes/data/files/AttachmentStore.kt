@@ -16,6 +16,7 @@ class AttachmentStore(private val context: Context) {
     val noteBackgrounds: File = File(context.filesDir, "note-backgrounds").apply { mkdirs() }
     val appBackgrounds: File = File(context.filesDir, "app-background").apply { mkdirs() }
     val shareDir: File = File(context.cacheDir, "share").apply { mkdirs() }
+    val exportDir: File = File(context.cacheDir, "export").apply { mkdirs() }
     val backupDir: File = File(context.filesDir, "backups").apply { mkdirs() }
     val migrationDir: File = File(context.cacheDir, "migration").apply { mkdirs() }
 

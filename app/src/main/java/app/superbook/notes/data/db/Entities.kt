@@ -11,6 +11,8 @@ import androidx.room.PrimaryKey
         Index(value = ["updatedAt"]),
         Index(value = ["deletedAt"]),
         Index(value = ["pinnedAt"]),
+        Index(value = ["favoritedAt"]),
+        Index(value = ["createdAt"]),
     ],
 )
 data class NoteEntity(
@@ -30,6 +32,7 @@ data class NoteEntity(
     val deviceId: String,
     val dirty: Boolean,
     val backgroundPath: String? = null,
+    val favoritedAt: Long? = null,
 )
 
 @Entity(tableName = "notebooks")
@@ -105,4 +108,37 @@ data class RestoreTxnEntity(
     @PrimaryKey val restoreId: String,
     val state: String,
     val createdAt: Long,
+)
+
+@Entity(
+    tableName = "tags",
+    indices = [Index(value = ["nameKey"], unique = true)],
+)
+data class TagEntity(
+    @PrimaryKey val uuid: String,
+    val name: String,
+    val nameKey: String,
+    val createdAt: Long,
+    val updatedAt: Long,
+)
+
+@Entity(
+    tableName = "note_tags",
+    primaryKeys = ["noteUuid", "tagUuid"],
+    indices = [Index(value = ["tagUuid"]), Index(value = ["noteUuid"])],
+)
+data class NoteTagEntity(
+    val noteUuid: String,
+    val tagUuid: String,
+)
+
+@Entity(tableName = "templates")
+data class TemplateEntity(
+    @PrimaryKey val uuid: String,
+    val name: String,
+    val bodyJson: String,
+    val builtIn: Boolean,
+    val sortOrder: Int,
+    val createdAt: Long,
+    val updatedAt: Long,
 )
