@@ -36,6 +36,8 @@ import app.superbook.notes.domain.NotePlainCopy
 import app.superbook.notes.domain.UnfinishedTodoItem
 import app.superbook.notes.domain.UnfinishedTodos
 import app.superbook.notes.domain.NoteWordCount
+import app.superbook.notes.domain.NotebookColors
+import app.superbook.notes.domain.NotebookDuplicate
 import app.superbook.notes.domain.NotebookOrder
 import app.superbook.notes.domain.RecoveryKeys
 import app.superbook.notes.domain.model.AttachmentKind
@@ -301,7 +303,43 @@ class NotesRepository(
         return note
     }
 
-    suspend fun duplicateNote(uuid: String): NoteEntity = withContext(Dispatchers.IO) {
+    suspend fun duplicateNote(uuid: String): NoteEntity = duplicateNoteInto(
+        uuid = uuid,
+        targetNotebookUuid = null,
+        markCopyTitle = true,
+        keepSourceNotebook = true,
+    )
+
+    suspend fun duplicateNotebook(uuid: String): NotebookEntity = withContext(Dispatchers.IO) {
+        val source = db.notebooks().get(uuid) ?: error("笔记本不存在")
+        if (source.deletedAt != null) error("笔记本已删除")
+        if (source.encrypted && !session.isNotebookUnlocked(uuid)) error(NotebookDuplicate.LOCKED)
+        val created = createNotebook(NotebookDuplicate.copyName(source.name))
+        try {
+            val live = db.notes().allInNotebook(uuid)
+                .filter { it.deletedAt == null && it.archivedAt == null }
+                .sortedByDescending { it.updatedAt }
+            live.forEach { note ->
+                duplicateNoteInto(
+                    uuid = note.uuid,
+                    targetNotebookUuid = created.uuid,
+                    markCopyTitle = false,
+                    keepSourceNotebook = false,
+                )
+            }
+            getNotebook(created.uuid) ?: created
+        } catch (t: Throwable) {
+            runCatching { permanentlyDeleteNotebook(created.uuid) }
+            throw t
+        }
+    }
+
+    private suspend fun duplicateNoteInto(
+        uuid: String,
+        targetNotebookUuid: String?,
+        markCopyTitle: Boolean,
+        keepSourceNotebook: Boolean,
+    ): NoteEntity = withContext(Dispatchers.IO) {
         val source = requireOpenNote(uuid)
         val document = decodeDocument(source)
         val sourceAttachments = db.attachments().forNote(uuid).associateBy { it.uuid }
@@ -311,17 +349,20 @@ class NotesRepository(
         } else {
             null
         }
-        val titled = NoteDuplicate.withCopyTitle(NoteDuplicate.withFreshIds(document))
+        val prepared = NoteDuplicate.withFreshIds(document).let { fresh ->
+            if (markCopyTitle) NoteDuplicate.withCopyTitle(fresh) else fresh
+        }
+        val destNotebook = if (keepSourceNotebook) source.notebookUuid else targetNotebookUuid
         var created: NoteEntity? = null
         try {
             val copy = createNote(
-                notebookUuid = source.notebookUuid,
-                document = NoteDocument(titled.blocks.filterNot { it is NoteBlock.Attachment }.ifEmpty { listOf(NoteBlock.Paragraph()) }),
+                notebookUuid = destNotebook,
+                document = NoteDocument(prepared.blocks.filterNot { it is NoteBlock.Attachment }.ifEmpty { listOf(NoteBlock.Paragraph()) }),
                 paperId = source.paperId,
             )
             created = copy
             val remapped = mutableMapOf<String, String>()
-            val attachmentOrder = (titled.attachmentIds() + sourceAttachments.keys).distinct()
+            val attachmentOrder = (prepared.attachmentIds() + sourceAttachments.keys).distinct()
             attachmentOrder.forEach { oldId ->
                 val attachment = sourceAttachments[oldId] ?: error("附件缺失，无法复制笔记")
                 val bytes = files.readBytes(attachment.relativePath, decryptKey)
@@ -330,14 +371,14 @@ class NotesRepository(
                 val stored = addAttachment(copy.uuid, kind, ext, attachment.mimeType, bytes)
                 remapped[oldId] = stored.uuid
             }
-            val copiedBlocks = titled.blocks.map { block ->
+            val copiedBlocks = prepared.blocks.map { block ->
                 if (block is NoteBlock.Attachment) {
                     block.copy(attachmentId = remapped[block.attachmentId] ?: error("附件缺失，无法复制笔记"))
                 } else {
                     block
                 }
             }.toMutableList()
-            sourceAttachments.keys.filter { it !in titled.attachmentIds() }.forEach { oldId ->
+            sourceAttachments.keys.filter { it !in prepared.attachmentIds() }.forEach { oldId ->
                 val attachment = sourceAttachments.getValue(oldId)
                 val kind = runCatching { AttachmentKind.valueOf(attachment.kind) }.getOrDefault(AttachmentKind.IMAGE)
                 copiedBlocks += NoteBlock.Attachment(
@@ -346,7 +387,7 @@ class NotesRepository(
                 )
             }
             val copiedDocument = NoteDocument(copiedBlocks)
-            saveNote(copy.uuid, copiedDocument, source.notebookUuid, source.paperId)
+            saveNote(copy.uuid, copiedDocument, destNotebook, source.paperId)
             if (!source.backgroundPath.isNullOrBlank()) {
                 val background = files.readNoteBackground(source.backgroundPath, decryptKey)
                 setNoteBackground(copy.uuid, background)
@@ -1049,6 +1090,20 @@ class NotesRepository(
     suspend fun renameNotebook(uuid: String, name: String) {
         val item = db.notebooks().get(uuid) ?: return
         db.notebooks().upsert(item.copy(name = name.trim().ifBlank { item.name }, updatedAt = System.currentTimeMillis(), revision = item.revision + 1, dirty = true))
+        changed()
+    }
+
+    suspend fun setNotebookColor(uuid: String, color: String?) {
+        val item = db.notebooks().get(uuid) ?: return
+        if (item.deletedAt != null) return
+        db.notebooks().upsert(
+            item.copy(
+                color = NotebookColors.normalize(color),
+                updatedAt = System.currentTimeMillis(),
+                revision = item.revision + 1,
+                dirty = true,
+            ),
+        )
         changed()
     }
 

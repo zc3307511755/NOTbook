@@ -6,6 +6,20 @@ import app.superbook.notes.data.db.NotebookEntity
 object NotesWidgetMath {
     const val AUTO = ""
     const val LOCKED = "已锁定"
+    const val NEW_NOTE = "新建"
+
+    fun notebookForNewNote(
+        selectedUuid: String?,
+        notebooks: List<NotebookEntity>,
+        unlockedIds: Set<String>,
+    ): String? {
+        val resolved = resolvedNotebookId(selectedUuid, notebooks)
+        if (resolved.isEmpty()) return null
+        val notebook = notebooks.firstOrNull { it.uuid == resolved } ?: return null
+        if (notebook.deletedAt != null) return null
+        if (notebook.encrypted && resolved !in unlockedIds) return null
+        return resolved
+    }
 
     fun normalizeChoice(raw: String?): String = raw?.trim().orEmpty()
 

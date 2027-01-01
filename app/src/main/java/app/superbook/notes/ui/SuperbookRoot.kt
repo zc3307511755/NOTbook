@@ -150,6 +150,7 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
             return@LaunchedEffect
         }
         val startMode = startIntent.data?.getQueryParameter("mode")
+        val startNewNote = (host == "note" && segment == "new") || startIntent.getBooleanExtra("new_note", false)
         val startNote = segment?.takeIf { host == "note" && it != "new" }
             ?: startIntent.getStringExtra("note_uuid")
         when {
@@ -161,6 +162,20 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
                 }
                 val note = container.repo.createNote(document = doc)
                 nav.navigate("editor/${note.uuid}?mode=$startMode")
+            }
+            startNewNote -> {
+                scope.launch {
+                    val requested = startIntent.data?.getQueryParameter("notebook")
+                        ?: startIntent.getStringExtra("notebook_uuid")
+                    val notebooks = container.repo.allNotebooks()
+                    val target = app.superbook.notes.domain.NotesWidgetMath.notebookForNewNote(
+                        selectedUuid = requested,
+                        notebooks = notebooks,
+                        unlockedIds = container.session.unlockedNotebookIds(),
+                    )
+                    val note = container.repo.createNote(notebookUuid = target)
+                    nav.navigate("editor/${note.uuid}") { launchSingleTop = true }
+                }
             }
         }
     }
@@ -310,6 +325,7 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
                 notebookId = id,
                 onBack = { nav.popBackStack() },
                 onOpen = { nav.navigate("editor/$it") },
+                onOpenNotebook = { nav.navigate("notebook/$it") },
                 onNew = {
                     scope.launch {
                         val note = container.repo.createNote(notebookUuid = id)

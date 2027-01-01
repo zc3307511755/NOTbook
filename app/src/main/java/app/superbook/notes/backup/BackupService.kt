@@ -569,6 +569,7 @@ private fun NotebookEntity.toBackup() = BackupNotebook(
     recoveryWrappedDek?.let { Base64.getEncoder().encodeToString(it) },
     recoveryKdfIterations,
     pinnedAt,
+    color,
 )
 private fun ReminderEntity.toBackup() = BackupReminder(uuid, noteUuid, type, eventAt, leadTimeMinutes, repeatRule, enabled, requestCode, updatedAt)
 private fun CountdownEntity.toBackup() = BackupCountdown(uuid, title, eventAt, countDown, repeatYearly, backgroundPath, createdAt, updatedAt, pinned)
@@ -586,6 +587,7 @@ private fun BackupNotebook.toEntity() = NotebookEntity(
     recoveryWrappedDek = recoveryWrappedDekB64?.let { Base64.getDecoder().decode(it) },
     recoveryKdfIterations = recoveryKdfIterations,
     pinnedAt = pinnedAt,
+    color = color,
 )
 private fun BackupAttachment.toEntity() = AttachmentEntity(uuid, noteUuid, kind, relativePath, mimeType, sizeBytes, createdAt, encrypted)
 private fun BackupReminder.toEntity() = ReminderEntity(uuid, noteUuid, type, eventAt, leadTimeMinutes, repeatRule, enabled, requestCode, updatedAt)

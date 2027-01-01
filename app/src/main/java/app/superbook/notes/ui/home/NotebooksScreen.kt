@@ -3,14 +3,22 @@ package app.superbook.notes.ui.home
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -39,9 +47,12 @@ import app.superbook.notes.ui.components.BlackPlusButton
 import app.superbook.notes.ui.components.EmptyStateMotion
 import app.superbook.notes.ui.components.GlassSurface
 import app.superbook.notes.domain.MarkdownCodec
+import app.superbook.notes.domain.NotebookColors
+import app.superbook.notes.domain.NotebookDuplicate
 import app.superbook.notes.domain.NotebookOrder
 import app.superbook.notes.domain.NotebookPin
 import app.superbook.notes.domain.RecoveryKeys
+import app.superbook.notes.ui.components.TagColorDot
 import app.superbook.notes.export.MarkdownExporter
 import app.superbook.notes.export.PdfExporter
 import androidx.compose.material3.Checkbox
@@ -71,6 +82,8 @@ fun NotebooksScreen(
     }
     var creating by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
+    var coloringId by remember { mutableStateOf<String?>(null) }
+    var actionError by remember { mutableStateOf<String?>(null) }
     var unlockId by remember { mutableStateOf<String?>(null) }
     var password by remember { mutableStateOf("") }
     var recoveryInput by remember { mutableStateOf("") }
@@ -81,6 +94,13 @@ fun NotebooksScreen(
     }
 
     Column(Modifier.fillMaxSize()) {
+        if (actionError != null) {
+            Text(
+                actionError!!,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
+            )
+        }
         if (notebooks.isEmpty()) {
             EmptyStateMotion("还没有笔记本", "点右下角按钮新建一个。", Modifier.weight(1f))
         } else LazyColumn(contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.weight(1f)) {
@@ -101,6 +121,17 @@ fun NotebooksScreen(
                     },
                 ) {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val accent = NotebookColors.option(nb.color)?.let { Color(it.argb) }
+                        if (accent != null) {
+                            Box(
+                                Modifier
+                                    .padding(end = 12.dp)
+                                    .width(6.dp)
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(accent),
+                            )
+                        }
                         Column(Modifier.weight(1f)) {
                             Text(nb.name, style = MaterialTheme.typography.titleMedium)
                             Text(
@@ -129,6 +160,23 @@ fun NotebooksScreen(
                                 onClick = { scope.launch { container.repo.moveNotebook(nb.uuid, 1) } },
                                 enabled = NotebookOrder.canMoveDown(ids, nb.uuid),
                             ) { Text(NotebookOrder.DOWN) }
+                            TextButton(
+                                onClick = {
+                                    if (nb.encrypted && !container.session.isNotebookUnlocked(nb.uuid)) {
+                                        actionError = NotebookDuplicate.LOCKED
+                                    } else {
+                                        scope.launch {
+                                            runCatching { container.repo.duplicateNotebook(nb.uuid) }
+                                                .onSuccess { copy ->
+                                                    actionError = null
+                                                    onOpenNotebook(copy.uuid)
+                                                }
+                                                .onFailure { actionError = it.message ?: "无法复制笔记本" }
+                                        }
+                                    }
+                                },
+                            ) { Text(NotebookDuplicate.ACTION) }
+                            TextButton(onClick = { coloringId = nb.uuid; actionError = null }) { Text(NotebookColors.PICK) }
                         }
                     }
                 }
@@ -190,6 +238,53 @@ fun NotebooksScreen(
             dismissButton = { TextButton(onClick = { unlockId = null }) { Text("取消") } },
         )
     }
+
+    val coloring = notebooks.firstOrNull { it.uuid == coloringId }
+    if (coloring != null) {
+        NotebookColorDialog(
+            selected = coloring.color,
+            onPick = { color ->
+                scope.launch {
+                    container.repo.setNotebookColor(coloring.uuid, color)
+                    coloringId = null
+                }
+            },
+            onDismiss = { coloringId = null },
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NotebookColorDialog(
+    selected: String?,
+    onPick: (String?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(NotebookColors.PICK) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(NotebookColors.HINT, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TagColorDot(
+                        colorId = null,
+                        selected = selected.isNullOrBlank(),
+                        onClick = { onPick(null) },
+                    )
+                    NotebookColors.palette.forEach { option ->
+                        TagColorDot(
+                            colorId = option.id,
+                            selected = selected == option.id,
+                            onClick = { onPick(option.id) },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("完成") } },
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
@@ -199,6 +294,7 @@ fun NotebookNotesScreen(
     notebookId: String,
     onBack: () -> Unit,
     onOpen: (String) -> Unit,
+    onOpenNotebook: (String) -> Unit,
     onNew: () -> Unit,
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
@@ -236,6 +332,8 @@ fun NotebookNotesScreen(
     var confirmDelete by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var rename by remember { mutableStateOf("") }
+    var coloring by remember { mutableStateOf(false) }
+    var duplicateError by remember { mutableStateOf<String?>(null) }
     var encryptError by remember { mutableStateOf<String?>(null) }
     var password by remember { mutableStateOf("") }
     var pdfPreview by remember { mutableStateOf<String?>(null) }
@@ -313,6 +411,17 @@ fun NotebookNotesScreen(
                 rename = notebook?.name.orEmpty()
                 renaming = true
             }) { Text("重命名") }
+            TextButton(onClick = {
+                scope.launch {
+                    runCatching { container.repo.duplicateNotebook(notebookId) }
+                        .onSuccess { copy ->
+                            duplicateError = null
+                            onOpenNotebook(copy.uuid)
+                        }
+                        .onFailure { duplicateError = it.message ?: "无法复制笔记本" }
+                }
+            }) { Text(NotebookDuplicate.ACTION) }
+            TextButton(onClick = { coloring = true }) { Text(NotebookColors.PICK) }
             TextButton(onClick = { encryptError = null; encryptDialog = true }) { Text(if (notebook?.encrypted == true) "加密设置" else "加密") }
             TextButton(onClick = {
                 scope.launch {
@@ -427,6 +536,13 @@ fun NotebookNotesScreen(
                         }
                     }
                 }
+            }
+            if (duplicateError != null) {
+                Text(
+                    duplicateError!!,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.align(Alignment.TopCenter).padding(12.dp),
+                )
             }
             NoteSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
         }
@@ -574,6 +690,18 @@ fun NotebookNotesScreen(
                 }) { Text("保存") }
             },
             dismissButton = { TextButton(onClick = { renaming = false }) { Text("取消") } },
+        )
+    }
+    if (coloring) {
+        NotebookColorDialog(
+            selected = notebook?.color,
+            onPick = { color ->
+                scope.launch {
+                    container.repo.setNotebookColor(notebookId, color)
+                    coloring = false
+                }
+            },
+            onDismiss = { coloring = false },
         )
     }
     if (pdfPreview != null) {
