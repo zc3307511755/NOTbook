@@ -58,6 +58,7 @@ import app.superbook.notes.data.repo.RepeatRules
 import app.superbook.notes.domain.AppLockPolicy
 import app.superbook.notes.domain.BackupReminder
 import app.superbook.notes.domain.Limits
+import app.superbook.notes.domain.CountdownWidgetMath
 import app.superbook.notes.domain.ListDensity
 import app.superbook.notes.domain.LocalBackupNotice
 import app.superbook.notes.domain.ReminderMath
@@ -96,6 +97,7 @@ fun SettingsScreen(
     onImportedNote: (String) -> Unit = {},
 ) {
     val settings by container.settings.settings.collectAsState(initial = AppSettings())
+    val countdowns by container.repo.countdowns().collectAsState(initial = emptyList())
     val account by container.account.state.collectAsState(initial = app.superbook.notes.account.AccountState())
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -220,6 +222,7 @@ fun SettingsScreen(
                                         SettingsSearchTarget.TAGS -> onTags()
                                         SettingsSearchTarget.TEMPLATES -> onTemplates()
                                         SettingsSearchTarget.UPDATE -> settingsQuery = ""
+                                        SettingsSearchTarget.WIDGETS -> settingsQuery = ""
                                     }
                                 }
                             }
@@ -365,6 +368,37 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.error,
                             modifier = Modifier.padding(16.dp),
                         )
+                    }
+                    SettingsRowDivider()
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("倒数日小部件", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "选择小部件显示哪一个倒数日。不选时，会优先显示已置顶的日子，再显示最近即将到来的日子。应用锁定时，小部件只显示已锁定。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        FilterChip(
+                            selected = settings.countdownWidgetDefault.isEmpty(),
+                            onClick = {
+                                scope.launch {
+                                    container.settings.setCountdownWidgetDefault(null)
+                                    container.refreshWidgets()
+                                }
+                            },
+                            label = { Text("自动选择") },
+                        )
+                        countdowns.forEach { item ->
+                            FilterChip(
+                                selected = settings.countdownWidgetDefault == item.uuid,
+                                onClick = {
+                                    scope.launch {
+                                        container.settings.setCountdownWidgetDefault(item.uuid)
+                                        container.refreshWidgets()
+                                    }
+                                },
+                                label = { Text(item.title.ifBlank { "未命名日子" }) },
+                            )
+                        }
                     }
                 }
             }

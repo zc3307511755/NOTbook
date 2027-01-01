@@ -11,6 +11,7 @@ enum class SettingsSearchTarget {
     TAGS,
     TEMPLATES,
     UPDATE,
+    WIDGETS,
 }
 
 data class SettingsSearchItem(
@@ -34,6 +35,7 @@ object SettingsSearch {
         SettingsSearchItem("tags", "标签", "管理笔记标签。", listOf("标签"), SettingsSearchTarget.TAGS),
         SettingsSearchItem("templates", "笔记模板", "使用或编辑模板。", listOf("模板"), SettingsSearchTarget.TEMPLATES),
         SettingsSearchItem("update", "软件更新", "检查并安装新版本。", listOf("更新", "版本"), SettingsSearchTarget.UPDATE),
+        SettingsSearchItem("widgets", "倒数日小部件", "选择小部件显示的倒数日。不选时优先置顶，再选最近即将到来的日子。", listOf("小部件", "小组件", "倒数日", "桌面"), SettingsSearchTarget.WIDGETS),
     )
 
     fun search(query: String): List<SettingsSearchItem> {
