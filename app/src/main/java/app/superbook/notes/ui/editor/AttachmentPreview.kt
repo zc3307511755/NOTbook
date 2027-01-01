@@ -22,6 +22,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.superbook.notes.AppContainer
+import app.superbook.notes.domain.AttachmentDisplay
 import app.superbook.notes.domain.model.AttachmentKind
 import app.superbook.notes.domain.model.NoteBlock
 import coil.compose.AsyncImage
@@ -35,19 +36,51 @@ fun AttachmentPreview(
     block: NoteBlock.Attachment,
 ) {
     var file by remember(block.attachmentId) { mutableStateOf<File?>(null) }
+    var sizeBytes by remember(block.attachmentId) { mutableStateOf<Long?>(null) }
+    var missing by remember(block.attachmentId) { mutableStateOf(false) }
+    var recordMissing by remember(block.attachmentId) { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(block.attachmentId, notebookUuid) {
-        runCatching {
+        file = null
+        missing = false
+        recordMissing = false
+        error = null
+        val loaded = runCatching {
             val att = container.repo.attachmentsFor(noteId).firstOrNull { it.uuid == block.attachmentId }
                 ?: container.repo.findAttachment(block.attachmentId)
-                ?: error("附件不存在")
+            if (att == null) {
+                recordMissing = true
+                missing = true
+                sizeBytes = null
+                return@runCatching null
+            }
+            sizeBytes = att.sizeBytes
+            val stored = runCatching { container.files.fileFor(att.relativePath) }.getOrNull()
+            if (stored == null || !stored.isFile) {
+                missing = true
+                return@runCatching null
+            }
             val key = notebookUuid?.let { container.session.notebookKey(it) }
             container.files.readableFile(att.relativePath, if (att.encrypted) key else null, att.uuid)
-        }.onSuccess { file = it }.onFailure { error = it.message }
+        }
+        loaded.onSuccess { file = it }.onFailure {
+            missing = true
+            error = it.message
+        }
     }
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        Text(
+            AttachmentDisplay.rowSummary(block.kind, sizeBytes, missing),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         when {
-            error != null -> Text(error!!, color = MaterialTheme.colorScheme.error)
+            missing -> Text(
+                error?.takeIf { it.isNotBlank() && !it.contains("附件文件缺失") }
+                    ?: AttachmentDisplay.missingMessage(recordMissing),
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(top = 4.dp),
+            )
             file == null -> Text("正在加载附件…", color = MaterialTheme.colorScheme.onSurfaceVariant)
             block.kind == AttachmentKind.IMAGE || block.kind == AttachmentKind.SIGNATURE -> {
                 AsyncImage(

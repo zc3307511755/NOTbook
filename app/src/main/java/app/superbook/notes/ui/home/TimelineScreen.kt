@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -37,6 +38,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -44,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import app.superbook.notes.AppContainer
 import app.superbook.notes.data.db.NoteEntity
 import app.superbook.notes.data.db.NotebookEntity
+import app.superbook.notes.domain.AccessibilityCopy
 import app.superbook.notes.domain.TimelineChip
 import app.superbook.notes.domain.TimelineFilterMath
 import app.superbook.notes.domain.TimelineFilterNote
@@ -158,10 +163,24 @@ fun TimelineScreen(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 TimelineChip.entries.forEach { item ->
+                    val selected = chip == item
                     FilterChip(
-                        selected = chip == item,
+                        selected = selected,
                         onClick = { chip = item },
-                        label = { Text(item.label) },
+                        label = {
+                            Text(
+                                if (selected) "${AccessibilityCopy.selectedCue()} ${item.label}" else item.label,
+                            )
+                        },
+                        leadingIcon = if (selected) {
+                            { Icon(Icons.Filled.Check, contentDescription = null) }
+                        } else {
+                            null
+                        },
+                        modifier = Modifier.semantics {
+                            contentDescription = AccessibilityCopy.chipContentDescription(item.label, selected)
+                            stateDescription = if (selected) "已选中" else "未选中"
+                        },
                     )
                 }
             }

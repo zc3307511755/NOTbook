@@ -104,6 +104,7 @@ class AttachmentStore(private val context: Context) {
 
     fun readableFile(relativePath: String, decryptKey: SecretKey?, cacheName: String): File {
         val src = fileFor(relativePath)
+        if (!src.isFile) error("附件文件缺失")
         if (!relativePath.endsWith(".sbx")) return src
         val key = decryptKey ?: error("请先解锁笔记本")
         val cache = File(context.cacheDir, "plain/$cacheName").apply { parentFile?.mkdirs() }
