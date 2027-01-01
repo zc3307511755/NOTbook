@@ -49,9 +49,11 @@ import app.superbook.notes.ui.components.GlassSurface
 import app.superbook.notes.domain.MarkdownCodec
 import app.superbook.notes.domain.NotebookColors
 import app.superbook.notes.domain.NotebookDuplicate
+import app.superbook.notes.domain.NotebookNameSearch
 import app.superbook.notes.domain.NotebookOrder
 import app.superbook.notes.domain.NotebookPin
 import app.superbook.notes.domain.RecoveryKeys
+import app.superbook.notes.ui.components.SearchBarField
 import app.superbook.notes.ui.components.TagColorDot
 import app.superbook.notes.export.MarkdownExporter
 import app.superbook.notes.export.PdfExporter
@@ -82,6 +84,9 @@ fun NotebooksScreen(
     }
     var creating by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
+    var query by remember { mutableStateOf("") }
+    val visibleNotebooks = NotebookNameSearch.filter(notebooks, query)
+    val searching = query.isNotBlank()
     var coloringId by remember { mutableStateOf<String?>(null) }
     var actionError by remember { mutableStateOf<String?>(null) }
     var unlockId by remember { mutableStateOf<String?>(null) }
@@ -101,10 +106,33 @@ fun NotebooksScreen(
                 modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
             )
         }
+        SearchBarField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = NotebookNameSearch.PLACEHOLDER,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        )
+        if (searching) {
+            TextButton(onClick = { query = "" }, modifier = Modifier.padding(horizontal = 8.dp)) {
+                Text(NotebookNameSearch.CLEAR)
+            }
+        }
         if (notebooks.isEmpty()) {
             EmptyStateMotion("还没有笔记本", "点右下角按钮新建一个。", Modifier.weight(1f))
+        } else if (visibleNotebooks.isEmpty()) {
+            Column(Modifier.weight(1f).fillMaxWidth()) {
+                EmptyStateMotion(
+                    NotebookNameSearch.EMPTY_TITLE,
+                    NotebookNameSearch.EMPTY_BODY,
+                    Modifier.weight(1f),
+                )
+                TextButton(
+                    onClick = { query = "" },
+                    modifier = Modifier.align(Alignment.CenterHorizontally).padding(bottom = 16.dp),
+                ) { Text(NotebookNameSearch.CLEAR) }
+            }
         } else LazyColumn(contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.weight(1f)) {
-            items(notebooks, key = { it.uuid }) { nb ->
+            items(visibleNotebooks, key = { it.uuid }) { nb ->
                 val pinnedIds = notebooks.filter { it.pinnedAt != null }.map { it.uuid }
                 val unpinnedIds = notebooks.filter { it.pinnedAt == null }.map { it.uuid }
                 val ids = NotebookOrder.groupFor(nb.uuid, pinnedIds, unpinnedIds)

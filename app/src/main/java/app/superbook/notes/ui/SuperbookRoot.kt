@@ -32,7 +32,9 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.superbook.notes.AppContainer
 import app.superbook.notes.data.prefs.AppSettings
+import app.superbook.notes.domain.DefaultNewNoteNotebook
 import app.superbook.notes.domain.FileOpenIntake
+import app.superbook.notes.domain.LastMainTab
 import app.superbook.notes.domain.LocalBackupNotice
 import app.superbook.notes.domain.ShareIntake
 import app.superbook.notes.domain.model.NoteDocument
@@ -95,6 +97,13 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
     var focusCountdown by remember { mutableStateOf<String?>(null) }
     var shareError by remember { mutableStateOf<String?>(null) }
     var fileOpenError by remember { mutableStateOf<String?>(null) }
+    var pendingDefaultUnlockId by remember { mutableStateOf<String?>(null) }
+    var pendingDefaultUnlockName by remember { mutableStateOf("") }
+    var defaultUnlockPassword by remember { mutableStateOf("") }
+    var defaultUnlockRecovery by remember { mutableStateOf("") }
+    var defaultUnlockWithRecovery by remember { mutableStateOf(false) }
+    var defaultUnlockError by remember { mutableStateOf<String?>(null) }
+    var defaultNotebookNotice by remember { mutableStateOf<String?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val nav = rememberNavController()
     val wallpaper = remember(settings.appBackgroundPath) {
@@ -197,6 +206,12 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
             HomeScaffold(
                 settings = settings,
                 requestedTab = requestedTab,
+                lastMainTab = settings.lastMainTab,
+                onRememberTab = { tab ->
+                    if (LastMainTab.shouldRemember(tab)) {
+                        scope.launch { container.settings.setLastMainTab(tab) }
+                    }
+                },
                 onDismissBackupNotice = { scope.launch { container.settings.dismissLocalBackupNotice() } },
                 onSearch = { nav.navigate("search") },
                 onSettings = { nav.navigate("settings") },
@@ -205,8 +220,36 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
                 onRecent = { nav.navigate("recent") },
                 onNew = {
                     scope.launch {
-                        val note = container.repo.createNote()
-                        nav.navigate("editor/${note.uuid}")
+                        val current = container.settings.current()
+                        val notebooks = container.repo.allNotebooks()
+                        val destination = DefaultNewNoteNotebook.resolve(
+                            selectedUuid = current.defaultNewNoteNotebook,
+                            notebooks = notebooks,
+                            unlockedIds = container.session.unlockedNotebookIds(),
+                        )
+                        if (current.defaultNewNoteNotebook.isNotBlank() &&
+                            destination == DefaultNewNoteNotebook.Destination.Uncategorized
+                        ) {
+                            container.settings.setDefaultNewNoteNotebook(null)
+                        }
+                        when (destination) {
+                            DefaultNewNoteNotebook.Destination.Uncategorized -> {
+                                val note = container.repo.createNote()
+                                nav.navigate("editor/${note.uuid}")
+                            }
+                            is DefaultNewNoteNotebook.Destination.Ready -> {
+                                val note = container.repo.createNote(notebookUuid = destination.uuid)
+                                nav.navigate("editor/${note.uuid}")
+                            }
+                            is DefaultNewNoteNotebook.Destination.NeedsUnlock -> {
+                                pendingDefaultUnlockId = destination.uuid
+                                pendingDefaultUnlockName = destination.name
+                                defaultUnlockPassword = ""
+                                defaultUnlockRecovery = ""
+                                defaultUnlockWithRecovery = false
+                                defaultUnlockError = null
+                            }
+                        }
                     }
                 },
                 timeline = {
@@ -363,6 +406,107 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
         }
     }
     }
+    if (pendingDefaultUnlockId != null && !locked) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = {
+                pendingDefaultUnlockId = null
+                defaultUnlockPassword = ""
+                defaultUnlockRecovery = ""
+                defaultUnlockError = null
+            },
+            title = { androidx.compose.material3.Text(DefaultNewNoteNotebook.ASK_UNLOCK_TITLE) },
+            text = {
+                androidx.compose.foundation.layout.Column {
+                    androidx.compose.material3.Text(
+                        DefaultNewNoteNotebook.ASK_UNLOCK_BODY +
+                            if (pendingDefaultUnlockName.isNotBlank()) "\n笔记本：${pendingDefaultUnlockName}" else "",
+                    )
+                    if (!defaultUnlockWithRecovery) {
+                        androidx.compose.material3.OutlinedTextField(
+                            value = defaultUnlockPassword,
+                            onValueChange = { defaultUnlockPassword = it; defaultUnlockError = null },
+                            label = { androidx.compose.material3.Text("密码") },
+                            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        )
+                    } else {
+                        androidx.compose.material3.OutlinedTextField(
+                            value = defaultUnlockRecovery,
+                            onValueChange = { defaultUnlockRecovery = it; defaultUnlockError = null },
+                            label = { androidx.compose.material3.Text("恢复密钥") },
+                        )
+                    }
+                    androidx.compose.material3.TextButton(onClick = {
+                        defaultUnlockWithRecovery = !defaultUnlockWithRecovery
+                        defaultUnlockError = null
+                    }) {
+                        androidx.compose.material3.Text(
+                            if (defaultUnlockWithRecovery) "改用笔记本密码" else "使用恢复密钥",
+                        )
+                    }
+                    if (defaultUnlockError != null) {
+                        androidx.compose.material3.Text(
+                            defaultUnlockError!!,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    val id = pendingDefaultUnlockId ?: return@TextButton
+                    scope.launch {
+                        val ok = if (defaultUnlockWithRecovery) {
+                            container.repo.unlockNotebookWithRecovery(id, defaultUnlockRecovery)
+                        } else {
+                            container.repo.unlockNotebook(id, defaultUnlockPassword.toCharArray())
+                        }
+                        if (!ok) {
+                            defaultUnlockError = if (defaultUnlockWithRecovery) "恢复密钥不正确" else "密码不正确"
+                        } else {
+                            pendingDefaultUnlockId = null
+                            defaultUnlockPassword = ""
+                            defaultUnlockRecovery = ""
+                            val note = container.repo.createNote(notebookUuid = id)
+                            nav.navigate("editor/${note.uuid}")
+                        }
+                    }
+                }) { androidx.compose.material3.Text(DefaultNewNoteNotebook.UNLOCK) }
+            },
+            dismissButton = {
+                androidx.compose.foundation.layout.Row {
+                    androidx.compose.material3.TextButton(onClick = {
+                        pendingDefaultUnlockId = null
+                        defaultUnlockPassword = ""
+                        defaultUnlockRecovery = ""
+                        defaultUnlockError = null
+                    }) { androidx.compose.material3.Text("取消") }
+                    androidx.compose.material3.TextButton(onClick = {
+                        pendingDefaultUnlockId = null
+                        defaultUnlockPassword = ""
+                        defaultUnlockRecovery = ""
+                        defaultUnlockError = null
+                        scope.launch {
+                            val note = container.repo.createNote()
+                            defaultNotebookNotice = DefaultNewNoteNotebook.FALLBACK_UNCATEGORIZED
+                            nav.navigate("editor/${note.uuid}")
+                        }
+                    }) { androidx.compose.material3.Text(DefaultNewNoteNotebook.USE_UNCATEGORIZED) }
+                }
+            },
+        )
+    }
+    if (defaultNotebookNotice != null && !locked) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { defaultNotebookNotice = null },
+            title = { androidx.compose.material3.Text("已放进未分类") },
+            text = { androidx.compose.material3.Text(defaultNotebookNotice!!) },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { defaultNotebookNotice = null }) {
+                    androidx.compose.material3.Text("知道了")
+                }
+            },
+        )
+    }
     if (shareError != null && !locked) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { shareError = null },
@@ -428,6 +572,8 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
 private fun HomeScaffold(
     settings: AppSettings,
     requestedTab: String?,
+    lastMainTab: String,
+    onRememberTab: (String) -> Unit,
     onDismissBackupNotice: () -> Unit,
     onSearch: () -> Unit,
     onSettings: () -> Unit,
@@ -444,10 +590,19 @@ private fun HomeScaffold(
         if (settings.showNotebooks) add("notebooks")
         if (settings.showCountdown || requestedTab == "countdown") add("countdown")
     }.ifEmpty { listOf("timeline") }
-    var tab by remember { mutableStateOf(requestedTab?.takeIf { it in tabs } ?: tabs.first()) }
+    var tab by remember {
+        mutableStateOf(
+            requestedTab?.takeIf { it in tabs } ?: LastMainTab.resolve(lastMainTab, tabs),
+        )
+    }
+    var userPickedTab by remember { mutableStateOf(false) }
     if (tab !in tabs) tab = tabs.first()
     LaunchedEffect(requestedTab) {
         if (requestedTab != null && requestedTab in tabs) tab = requestedTab
+    }
+    LaunchedEffect(lastMainTab, tabs, requestedTab) {
+        if (requestedTab != null && requestedTab in tabs) return@LaunchedEffect
+        if (!userPickedTab) tab = LastMainTab.resolve(lastMainTab, tabs)
     }
 
     val title = when (tab) {
@@ -510,7 +665,11 @@ private fun HomeScaffold(
                         "countdown" -> "倒数日"
                         else -> "时间线"
                     },
-                    onClick = { tab = item },
+                    onClick = {
+                        tab = item
+                        userPickedTab = true
+                        onRememberTab(item)
+                    },
                     modifier = Modifier.weight(1f),
                     icon = { tint ->
                         when (item) {
