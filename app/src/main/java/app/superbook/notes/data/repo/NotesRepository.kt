@@ -21,6 +21,7 @@ import app.superbook.notes.domain.SearchableNote
 import app.superbook.notes.domain.TagNames
 import app.superbook.notes.data.files.AttachmentStore
 import app.superbook.notes.data.prefs.SettingsStore
+import app.superbook.notes.domain.BatchArchiveResult
 import app.superbook.notes.domain.Limits
 import app.superbook.notes.domain.NoteDuplicate
 import app.superbook.notes.domain.NotebookOrder
@@ -425,6 +426,28 @@ class NotesRepository(
             ),
         )
         changed()
+    }
+
+    suspend fun archiveMany(ids: List<String>): BatchArchiveResult {
+        val archived = mutableListOf<String>()
+        var skippedLocked = 0
+        ids.distinct().forEach { id ->
+            val note = db.notes().get(id) ?: return@forEach
+            if (note.deletedAt != null || note.archivedAt != null) return@forEach
+            if (isNoteLocked(note)) {
+                skippedLocked++
+                return@forEach
+            }
+            archive(id)
+            archived += id
+        }
+        return BatchArchiveResult(archivedIds = archived, skippedLocked = skippedLocked)
+    }
+
+    suspend fun unarchiveMany(ids: List<String>) {
+        ids.distinct().forEach { id ->
+            runCatching { unarchive(id) }
+        }
     }
 
     suspend fun unarchive(uuid: String) {

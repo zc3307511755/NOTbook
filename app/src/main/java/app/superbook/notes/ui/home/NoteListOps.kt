@@ -1,12 +1,14 @@
 package app.superbook.notes.ui.home
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -29,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import app.superbook.notes.AppContainer
 import app.superbook.notes.data.db.NoteEntity
 import app.superbook.notes.data.db.NotebookEntity
+import app.superbook.notes.domain.BatchArchive
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -73,6 +76,7 @@ fun MultiSelectBar(
     count: Int,
     onPin: () -> Unit,
     onMove: () -> Unit,
+    onArchive: () -> Unit,
     onDelete: () -> Unit,
     onCancel: () -> Unit,
 ) {
@@ -85,9 +89,10 @@ fun MultiSelectBar(
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Text("已选 $count 条", style = MaterialTheme.typography.titleSmall)
-        Row {
+        Row(Modifier.horizontalScroll(rememberScrollState())) {
             TextButton(onClick = onPin, enabled = count > 0) { Text("置顶") }
             TextButton(onClick = onMove, enabled = count > 0) { Text("移动") }
+            TextButton(onClick = onArchive, enabled = count > 0) { Text(BatchArchive.ACTION) }
             TextButton(onClick = onDelete, enabled = count > 0) { Text("删除") }
             TextButton(onClick = onCancel) { Text("取消") }
         }
@@ -105,6 +110,21 @@ fun TrashConfirmDialog(
         title = { Text(if (count > 1) "删除 $count 条笔记" else "删除笔记") },
         text = { Text("笔记会移到回收站，提醒会先停掉。") },
         confirmButton = { TextButton(onClick = onConfirm) { Text("删除") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+    )
+}
+
+@Composable
+fun ArchiveConfirmDialog(
+    count: Int,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(BatchArchive.confirmTitle(count)) },
+        text = { Text(BatchArchive.CONFIRM_BODY) },
+        confirmButton = { TextButton(onClick = onConfirm) { Text(BatchArchive.CONFIRM) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
     )
 }
@@ -150,6 +170,22 @@ suspend fun trashWithUndo(
     )
     if (result == SnackbarResult.ActionPerformed) {
         ids.forEach { container.restoreNote(it) }
+    }
+}
+
+suspend fun archiveWithUndo(
+    container: AppContainer,
+    ids: List<String>,
+    snackbar: SnackbarHostState,
+) {
+    val result = container.repo.archiveMany(ids)
+    val snack = snackbar.showSnackbar(
+        message = BatchArchive.snackbarMessage(result),
+        actionLabel = if (result.archivedIds.isNotEmpty()) BatchArchive.UNDO else null,
+        withDismissAction = true,
+    )
+    if (snack == SnackbarResult.ActionPerformed) {
+        container.repo.unarchiveMany(result.archivedIds)
     }
 }
 

@@ -203,6 +203,7 @@ fun NotebookNotesScreen(
     var selecting by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf(setOf<String>()) }
     var pendingDelete by remember { mutableStateOf<List<String>?>(null) }
+    var pendingArchive by remember { mutableStateOf<List<String>?>(null) }
     var moving by remember { mutableStateOf(false) }
     val snackbar = rememberNoteSnackbar()
     androidx.compose.runtime.LaunchedEffect(notes) {
@@ -335,6 +336,7 @@ fun NotebookNotesScreen(
                             }
                         },
                         onMove = { moving = true },
+                        onArchive = { pendingArchive = selected.toList() },
                         onDelete = { pendingDelete = selected.toList() },
                         onCancel = {
                             selecting = false
@@ -399,6 +401,19 @@ fun NotebookNotesScreen(
                 scope.launch { trashWithUndo(container, deleting, snackbar) }
             },
             onDismiss = { pendingDelete = null },
+        )
+    }
+    val archiving = pendingArchive
+    if (archiving != null) {
+        ArchiveConfirmDialog(
+            count = archiving.size,
+            onConfirm = {
+                pendingArchive = null
+                selecting = false
+                selected = emptySet()
+                scope.launch { archiveWithUndo(container, archiving, snackbar) }
+            },
+            onDismiss = { pendingArchive = null },
         )
     }
     if (moving) {

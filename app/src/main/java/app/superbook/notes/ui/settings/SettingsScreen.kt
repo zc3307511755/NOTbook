@@ -61,6 +61,7 @@ import app.superbook.notes.domain.Limits
 import app.superbook.notes.domain.CountdownWidgetMath
 import app.superbook.notes.domain.EditorLineSpacing
 import app.superbook.notes.domain.EditorTextSize
+import app.superbook.notes.domain.KeepScreenOn
 import app.superbook.notes.domain.ListDensity
 import app.superbook.notes.domain.ReminderSnooze
 import app.superbook.notes.domain.LocalBackupNotice
@@ -390,6 +391,16 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    SettingsRowDivider()
+                    SettingSwitch(KeepScreenOn.TITLE, settings.keepScreenOnWhileWriting) {
+                        scope.launch { container.settings.setKeepScreenOnWhileWriting(it) }
+                    }
+                    Text(
+                        KeepScreenOn.HINT,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
                     SettingsRowDivider()
                     SettingSwitch("使用自定义签名", settings.useCustomSignature) { scope.launch { container.settings.setUseSignature(it) } }
                     SettingsRowDivider()

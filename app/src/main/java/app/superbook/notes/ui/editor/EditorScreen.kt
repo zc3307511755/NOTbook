@@ -1,12 +1,16 @@
 package app.superbook.notes.ui.editor
 
 import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Paint
 import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -69,6 +73,7 @@ import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -84,8 +89,10 @@ import app.superbook.notes.AppContainer
 import app.superbook.notes.data.db.ReminderEntity
 import app.superbook.notes.data.prefs.AppSettings
 import app.superbook.notes.data.repo.RepeatRules
+import app.superbook.notes.domain.BlockOrder
 import app.superbook.notes.domain.EditorLineSpacing
 import app.superbook.notes.domain.EditorTextSize
+import app.superbook.notes.domain.KeepScreenOn
 import app.superbook.notes.domain.Limits
 import app.superbook.notes.domain.MarkdownLink
 import app.superbook.notes.domain.MarkdownLinks
@@ -354,6 +361,29 @@ fun EditorScreen(
 
     BackHandler(enabled = !leaving) { leave() }
 
+    val sessionRev by container.session.revision.collectAsState()
+    val view = LocalView.current
+    val appLocked = sessionRev >= 0 && settings.lockEnabled && !container.session.appUnlocked
+    val keepAwake = KeepScreenOn.shouldKeepAwake(
+        enabled = settings.keepScreenOnWhileWriting,
+        editorOpen = true,
+        noteReady = state.note != null,
+        noteLocked = state.locked,
+        noteMissing = state.missing,
+        appLocked = appLocked,
+    )
+    DisposableEffect(keepAwake, view) {
+        val window = view.context.findActivity()?.window
+        if (keepAwake) {
+            window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val shared = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
         with(sharedTransitionScope) {
@@ -616,6 +646,10 @@ fun EditorScreen(
                         indentDefault = settings.indentFirstLine,
                         editorTextSize = settings.editorTextSize,
                         editorLineSpacing = settings.editorLineSpacing,
+                        canMoveUp = BlockOrder.canMoveUp(state.document.blocks, block.id),
+                        canMoveDown = BlockOrder.canMoveDown(state.document.blocks, block.id),
+                        onMoveUp = { vm.moveBlock(block.id, -1) },
+                        onMoveDown = { vm.moveBlock(block.id, 1) },
                         onChange = { vm.updateBlock(block.id, it) },
                         onToggle = { vm.toggleTodo(block.id) },
                         onLinkClick = { pendingLink = it },
@@ -935,6 +969,10 @@ private fun BlockEditor(
     indentDefault: Boolean,
     editorTextSize: String,
     editorLineSpacing: String,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
     onChange: ((NoteBlock) -> NoteBlock) -> Unit,
     onToggle: () -> Unit,
     onLinkClick: (MarkdownLink) -> Unit,
@@ -1099,10 +1137,27 @@ private fun BlockEditor(
         }
     }
         MarkdownLinkButtons(text = block.plainText(), onLinkClick = onLinkClick)
-        if (onDelete != null) {
-            TextButton(onClick = onDelete, modifier = Modifier.align(Alignment.End)) { Text("删除这段") }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TextButton(onClick = onMoveUp, enabled = canMoveUp) { Text(BlockOrder.UP) }
+            TextButton(onClick = onMoveDown, enabled = canMoveDown) { Text(BlockOrder.DOWN) }
+            if (onDelete != null) {
+                TextButton(onClick = onDelete) { Text("删除这段") }
+            }
         }
     }
+}
+
+private fun Context.findActivity(): Activity? {
+    var current: Context = this
+    while (current is ContextWrapper) {
+        if (current is Activity) return current
+        current = current.baseContext
+    }
+    return null
 }
 
 private fun blockDecorations(underline: Boolean, strikethrough: Boolean): TextDecoration {

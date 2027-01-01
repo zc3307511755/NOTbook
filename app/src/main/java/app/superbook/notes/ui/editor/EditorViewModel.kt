@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import app.superbook.notes.AppContainer
 import app.superbook.notes.data.db.NoteEntity
 import app.superbook.notes.data.repo.ReminderTypes
+import app.superbook.notes.domain.BlockOrder
 import app.superbook.notes.domain.Limits
 import app.superbook.notes.domain.MarkdownLinks
 import app.superbook.notes.domain.ReminderMath
@@ -138,6 +139,19 @@ class EditorViewModel(
         val remaining = current.document.blocks.filterNot { it.id == id }
         val nextBlocks = remaining.ifEmpty { listOf(NoteBlock.Paragraph()) }
         commit(current.document.copy(blocks = nextBlocks))
+    }
+
+    fun moveBlock(id: String, delta: Int) {
+        val current = _state.value
+        if (current.locked || current.missing) {
+            if (current.locked) {
+                _state.value = current.copy(message = BlockOrder.LOCKED)
+            }
+            return
+        }
+        val next = BlockOrder.move(current.document.blocks, id, delta)
+        if (next == current.document.blocks) return
+        commit(current.document.copy(blocks = next))
     }
 
     fun indentFirstLine() {
