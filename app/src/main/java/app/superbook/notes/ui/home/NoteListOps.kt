@@ -23,6 +23,8 @@ import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import app.superbook.notes.AppContainer
 import app.superbook.notes.data.db.NoteEntity
@@ -40,8 +43,13 @@ import app.superbook.notes.domain.BatchArchive
 import app.superbook.notes.domain.BatchFavorite
 import app.superbook.notes.domain.BatchTag
 import app.superbook.notes.domain.NoteMerge
+import app.superbook.notes.domain.SelectedNotesMarkdownExport
 import app.superbook.notes.domain.TagNames
+import app.superbook.notes.export.MarkdownExporter
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -89,6 +97,7 @@ fun MultiSelectBar(
     onMove: () -> Unit,
     onArchive: () -> Unit,
     onMerge: () -> Unit,
+    onExport: () -> Unit,
     onDelete: () -> Unit,
     onCancel: () -> Unit,
 ) {
@@ -108,6 +117,7 @@ fun MultiSelectBar(
             TextButton(onClick = onMove, enabled = count > 0) { Text("移动") }
             TextButton(onClick = onArchive, enabled = count > 0) { Text(BatchArchive.ACTION) }
             TextButton(onClick = onMerge, enabled = count > 0) { Text(app.superbook.notes.domain.NoteMerge.ACTION) }
+            TextButton(onClick = onExport, enabled = count > 0) { Text(SelectedNotesMarkdownExport.ACTION) }
             TextButton(onClick = onDelete, enabled = count > 0) { Text("删除") }
             TextButton(onClick = onCancel) { Text("取消") }
         }
@@ -268,6 +278,87 @@ suspend fun archiveWithUndo(
     if (snack == SnackbarResult.ActionPerformed) {
         container.repo.unarchiveMany(result.archivedIds)
     }
+}
+
+class SelectedNotesExportController(
+    val start: (List<String>) -> Unit,
+)
+
+@Composable
+fun rememberSelectedNotesExport(
+    container: AppContainer,
+    snackbar: SnackbarHostState,
+    onFinished: () -> Unit,
+): SelectedNotesExportController {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var pendingIds by remember { mutableStateOf<List<String>?>(null) }
+    var confirmBody by remember { mutableStateOf<String?>(null) }
+    val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        val ids = pendingIds
+        pendingIds = null
+        if (uri == null || ids == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                val tmp = File(container.files.exportDir, "superbook-selected-notes.zip")
+                val result = withContext(Dispatchers.IO) {
+                    MarkdownExporter.writeSelectedNotesZip(container, ids, tmp)
+                }
+                if (result.exported <= 0) {
+                    if (tmp.exists()) tmp.delete()
+                    return@runCatching result
+                }
+                context.contentResolver.openOutputStream(uri)?.use { out -> tmp.inputStream().use { it.copyTo(out) } }
+                    ?: error("无法写入所选位置")
+                result
+            }.onSuccess { result ->
+                snackbar.showSnackbar(SelectedNotesMarkdownExport.resultMessage(result.exported, result.skippedLocked))
+                onFinished()
+            }.onFailure {
+                snackbar.showSnackbar(it.message ?: "无法导出所选笔记")
+            }
+        }
+    }
+    val body = confirmBody
+    if (body != null) {
+        AlertDialog(
+            onDismissRequest = {
+                confirmBody = null
+                pendingIds = null
+            },
+            title = { Text(SelectedNotesMarkdownExport.TITLE) },
+            text = { Text(body) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmBody = null
+                    saver.launch("superbook-selected-notes.zip")
+                }) { Text(SelectedNotesMarkdownExport.CONFIRM) }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    confirmBody = null
+                    pendingIds = null
+                }) { Text("取消") }
+            },
+        )
+    }
+    return SelectedNotesExportController(
+        start = { ids ->
+            scope.launch {
+                val plan = MarkdownExporter.previewSelectedNotes(container, ids)
+                if (plan.exported <= 0 && plan.skippedLocked > 0) {
+                    snackbar.showSnackbar(SelectedNotesMarkdownExport.ALL_LOCKED)
+                    return@launch
+                }
+                if (plan.exported <= 0) {
+                    snackbar.showSnackbar(SelectedNotesMarkdownExport.EMPTY)
+                    return@launch
+                }
+                pendingIds = ids
+                confirmBody = SelectedNotesMarkdownExport.confirmBody(plan.exported, plan.skippedLocked)
+            }
+        },
+    )
 }
 
 @Composable

@@ -1,11 +1,13 @@
 package app.superbook.notes.ui.templates
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
@@ -23,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.superbook.notes.AppContainer
+import app.superbook.notes.domain.TemplateDuplicate
 import app.superbook.notes.domain.model.NoteBlock
 import app.superbook.notes.domain.model.NoteDocument
 import app.superbook.notes.ui.components.SecondaryScaffold
@@ -39,6 +42,9 @@ fun TemplatesScreen(
     var renameId by remember { mutableStateOf<String?>(null) }
     var name by remember { mutableStateOf("") }
     var body by remember { mutableStateOf("") }
+    var copiedName by remember { mutableStateOf<String?>(null) }
+    var copiedBody by remember { mutableStateOf("") }
+    var copyError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     SecondaryScaffold(
         title = "模板",
@@ -52,6 +58,13 @@ fun TemplatesScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(vertical = 8.dp),
             )
+            if (copyError != null) {
+                Text(
+                    copyError!!,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+            }
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(templates, key = { it.uuid }) { item ->
                     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
@@ -61,8 +74,21 @@ fun TemplatesScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Row {
+                        Row(Modifier.horizontalScroll(rememberScrollState())) {
                             TextButton(onClick = { onUse(item.uuid) }) { Text("用此模板新建") }
+                            TextButton(onClick = {
+                                scope.launch {
+                                    runCatching { container.repo.duplicateTemplate(item.uuid) }
+                                        .onSuccess { copy ->
+                                            copyError = null
+                                            copiedName = copy.name
+                                            copiedBody = runCatching {
+                                                NoteDocument.parse(copy.bodyJson).plainText()
+                                            }.getOrDefault("")
+                                        }
+                                        .onFailure { copyError = it.message ?: "无法复制模板" }
+                                }
+                            }) { Text(TemplateDuplicate.ACTION) }
                             TextButton(onClick = { renameId = item.uuid; name = item.name }) { Text("重命名") }
                             TextButton(onClick = { scope.launch { container.repo.deleteTemplate(item.uuid) } }) { Text("删除") }
                         }
@@ -107,6 +133,23 @@ fun TemplatesScreen(
                 }) { Text("保存") }
             },
             dismissButton = { TextButton(onClick = { renameId = null }) { Text("取消") } },
+        )
+    }
+    val shownCopy = copiedName
+    if (shownCopy != null) {
+        AlertDialog(
+            onDismissRequest = { copiedName = null },
+            title = { Text(TemplateDuplicate.ACTION) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(TemplateDuplicate.confirmation(shownCopy))
+                    Text(shownCopy, style = MaterialTheme.typography.titleMedium)
+                    if (copiedBody.isNotBlank()) {
+                        Text(copiedBody.take(400), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { copiedName = null }) { Text("完成") } },
         )
     }
 }

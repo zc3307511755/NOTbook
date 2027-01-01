@@ -63,6 +63,7 @@ import app.superbook.notes.domain.EditorLineSpacing
 import app.superbook.notes.domain.EditorTextSize
 import app.superbook.notes.domain.KeepScreenOn
 import app.superbook.notes.domain.ListDensity
+import app.superbook.notes.domain.ListTextSize
 import app.superbook.notes.domain.ReminderSnooze
 import app.superbook.notes.domain.LocalBackupNotice
 import app.superbook.notes.domain.ReminderMath
@@ -342,6 +343,25 @@ fun SettingsScreen(
                     }
                     Text(
                         "舒适是当前默认间距。紧凑会让时间线和笔记本里的笔记卡片更紧一些。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text("列表文字大小", style = MaterialTheme.typography.bodyMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(
+                            ListTextSize.SMALL to "小",
+                            ListTextSize.STANDARD to "标准",
+                            ListTextSize.LARGE to "大",
+                        ).forEach { (id, label) ->
+                            FilterChip(
+                                selected = ListTextSize.normalize(settings.listTextSize) == id,
+                                onClick = { scope.launch { container.settings.setListTextSize(id) } },
+                                label = { Text(label) },
+                            )
+                        }
+                    }
+                    Text(
+                        "默认是标准，也就是当前列表文字大小。这项选择只影响时间线和笔记本里的笔记卡片，不改编辑器正文，并留在这台手机。锁定笔记的标题仍然隐藏。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
