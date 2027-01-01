@@ -337,6 +337,25 @@ fun NotebookNotesScreen(
                         },
                         onMove = { moving = true },
                         onArchive = { pendingArchive = selected.toList() },
+                        onMerge = {
+                            scope.launch {
+                                val ordered = app.superbook.notes.domain.NoteMerge.orderedSelection(
+                                    visible.map { it.uuid },
+                                    selected,
+                                )
+                                if (ordered.size < 2) {
+                                    snackbar.showSnackbar(app.superbook.notes.domain.NoteMerge.NEED_TWO)
+                                    return@launch
+                                }
+                                runCatching { container.repo.mergeNotes(ordered) }
+                                    .onSuccess { merged ->
+                                        selecting = false
+                                        selected = emptySet()
+                                        onOpen(merged.uuid)
+                                    }
+                                    .onFailure { snackbar.showSnackbar(it.message ?: "无法合并笔记") }
+                            }
+                        },
                         onDelete = { pendingDelete = selected.toList() },
                         onCancel = {
                             selecting = false

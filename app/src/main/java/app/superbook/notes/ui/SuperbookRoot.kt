@@ -70,6 +70,7 @@ import app.superbook.notes.ui.search.SearchScreen
 import app.superbook.notes.ui.settings.SettingsScreen
 import app.superbook.notes.ui.tags.TagsScreen
 import app.superbook.notes.ui.templates.TemplatesScreen
+import app.superbook.notes.ui.todos.UnfinishedTodosScreen
 import app.superbook.notes.ui.trash.TrashScreen
 import kotlinx.coroutines.launch
 
@@ -221,7 +222,19 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
             FavoritesScreen(container, onBack = { nav.popBackStack() }, onOpen = { nav.navigate("editor/$it") })
         }
         composable("recent") {
-            RecentOpenScreen(container, onBack = { nav.popBackStack() }, onOpen = { nav.navigate("editor/$it") })
+            RecentOpenScreen(
+                container,
+                onBack = { nav.popBackStack() },
+                onOpen = { nav.navigate("editor/$it") },
+                onUnfinishedTodos = { nav.navigate("unfinished-todos") },
+            )
+        }
+        composable("unfinished-todos") {
+            UnfinishedTodosScreen(
+                container = container,
+                onBack = { nav.popBackStack() },
+                onOpen = { nav.navigate("editor/$it") },
+            )
         }
         composable("tags") { TagsScreen(container, onBack = { nav.popBackStack() }) }
         composable("templates") {
@@ -257,6 +270,7 @@ fun SuperbookRoot(container: AppContainer, launchRequest: LaunchRequest) {
                 onTags = { nav.navigate("tags") },
                 onTemplates = { nav.navigate("templates") },
                 onImportedNote = { nav.navigate("editor/$it") },
+                onUnfinishedTodos = { nav.navigate("unfinished-todos") },
             )
         }
         composable("account") { AccountScreen(container, onBack = { nav.popBackStack() }) }

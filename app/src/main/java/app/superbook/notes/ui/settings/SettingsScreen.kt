@@ -66,8 +66,10 @@ import app.superbook.notes.domain.ListDensity
 import app.superbook.notes.domain.ReminderSnooze
 import app.superbook.notes.domain.LocalBackupNotice
 import app.superbook.notes.domain.ReminderMath
+import app.superbook.notes.domain.AllNotesMarkdownExport
 import app.superbook.notes.domain.MarkdownCodec
 import app.superbook.notes.domain.SettingsSearch
+import app.superbook.notes.domain.UnfinishedTodos
 import app.superbook.notes.domain.SettingsSearchTarget
 import app.superbook.notes.domain.WallpaperImages
 import app.superbook.notes.export.MarkdownExporter
@@ -100,6 +102,7 @@ fun SettingsScreen(
     onTags: () -> Unit = {},
     onTemplates: () -> Unit = {},
     onImportedNote: (String) -> Unit = {},
+    onUnfinishedTodos: () -> Unit = {},
 ) {
     val settings by container.settings.settings.collectAsState(initial = AppSettings())
     val countdowns by container.repo.countdowns().collectAsState(initial = emptyList())
@@ -126,6 +129,27 @@ fun SettingsScreen(
     var themeDialog by remember { mutableStateOf(false) }
     var reminderDialog by remember { mutableStateOf(false) }
     var markdownImportError by remember { mutableStateOf<String?>(null) }
+    var exportAllConfirm by remember { mutableStateOf(false) }
+    var exportAllPreview by remember { mutableStateOf("") }
+    var exportAllStatus by remember { mutableStateOf<String?>(null) }
+    val exportAllSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                val tmp = java.io.File(container.files.exportDir, "superbook-all-notes.zip")
+                val result = withContext(Dispatchers.IO) {
+                    MarkdownExporter.writeAllNotesZip(container, tmp)
+                }
+                context.contentResolver.openOutputStream(uri)?.use { out -> tmp.inputStream().use { it.copyTo(out) } }
+                    ?: error("无法写入所选位置")
+                result
+            }.onSuccess { result ->
+                exportAllStatus = AllNotesMarkdownExport.resultMessage(result.exported, result.skippedLocked)
+            }.onFailure {
+                exportAllStatus = it.message ?: "无法导出全部笔记"
+            }
+        }
+    }
     val markdownPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
@@ -225,6 +249,8 @@ fun SettingsScreen(
                                         SettingsSearchTarget.REMINDERS -> reminderDialog = true
                                         SettingsSearchTarget.TRASH -> onTrash()
                                         SettingsSearchTarget.ARCHIVE -> onArchive()
+                                        SettingsSearchTarget.UNFINISHED_TODOS -> onUnfinishedTodos()
+                                        SettingsSearchTarget.EXPORT_ALL_MARKDOWN -> settingsQuery = ""
                                         SettingsSearchTarget.MIGRATE -> onMigrate()
                                         SettingsSearchTarget.TAGS -> onTags()
                                         SettingsSearchTarget.TEMPLATES -> onTemplates()
@@ -605,6 +631,8 @@ fun SettingsScreen(
                     SettingsRowDivider()
                     SettingsNavRow("已归档", onArchive)
                     SettingsRowDivider()
+                    SettingsNavRow(UnfinishedTodos.TITLE, onUnfinishedTodos)
+                    SettingsRowDivider()
                     SettingsNavRow("标签", onTags)
                     SettingsRowDivider()
                     SettingsNavRow("笔记模板", onTemplates)
@@ -618,6 +646,28 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     )
+                    SettingsRowDivider()
+                    SettingsNavRow(AllNotesMarkdownExport.ACTION) {
+                        scope.launch {
+                            val plan = MarkdownExporter.previewAllNotes(container)
+                            exportAllPreview = AllNotesMarkdownExport.confirmBody(plan.skippedLocked)
+                            exportAllConfirm = true
+                        }
+                    }
+                    Text(
+                        AllNotesMarkdownExport.LIVE_ONLY + " " + AllNotesMarkdownExport.NOT_BACKUP + " " + AllNotesMarkdownExport.LOCAL_ONLY + " " + AllNotesMarkdownExport.EXISTING_STAY,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                    if (exportAllStatus != null) {
+                        Text(
+                            exportAllStatus!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
+                    }
                     if (markdownImportError != null) {
                         Text(
                             markdownImportError!!,
@@ -817,6 +867,20 @@ fun SettingsScreen(
                 }) { Text("保存") }
             },
             dismissButton = { TextButton(onClick = { showDailyTime = false }) { Text("取消") } },
+        )
+    }
+    if (exportAllConfirm) {
+        AlertDialog(
+            onDismissRequest = { exportAllConfirm = false },
+            title = { Text(AllNotesMarkdownExport.ACTION) },
+            text = { Text(exportAllPreview) },
+            confirmButton = {
+                TextButton(onClick = {
+                    exportAllConfirm = false
+                    exportAllSaver.launch("superbook-notes-markdown.zip")
+                }) { Text(AllNotesMarkdownExport.CONFIRM) }
+            },
+            dismissButton = { TextButton(onClick = { exportAllConfirm = false }) { Text("取消") } },
         )
     }
 }

@@ -30,7 +30,12 @@ import app.superbook.notes.ui.home.notePreview
 import kotlinx.coroutines.launch
 
 @Composable
-fun RecentOpenScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String) -> Unit) {
+fun RecentOpenScreen(
+    container: AppContainer,
+    onBack: () -> Unit,
+    onOpen: (String) -> Unit,
+    onUnfinishedTodos: () -> Unit = {},
+) {
     val settings by container.settings.settings.collectAsState(initial = AppSettings())
     val notebooks by container.repo.notebooks().collectAsState(initial = emptyList())
     val names = notebooks.associate { it.uuid to it.name }
@@ -67,6 +72,7 @@ fun RecentOpenScreen(container: AppContainer, onBack: () -> Unit, onOpen: (Strin
         title = "最近打开",
         onBack = onBack,
         actions = {
+            TextButton(onClick = onUnfinishedTodos) { Text("未完成待办") }
             if (settings.recentOpens.isNotEmpty()) {
                 TextButton(onClick = { scope.launch { container.settings.clearRecentOpens() } }) {
                     Text("清除")

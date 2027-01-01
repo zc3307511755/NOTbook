@@ -1,0 +1,96 @@
+package app.superbook.notes.ui.todos
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.superbook.notes.AppContainer
+import app.superbook.notes.domain.UnfinishedTodoItem
+import app.superbook.notes.domain.UnfinishedTodos
+import app.superbook.notes.ui.components.EmptyStateMotion
+import app.superbook.notes.ui.components.GlassSurface
+import app.superbook.notes.ui.components.SecondaryScaffold
+import androidx.compose.runtime.DisposableEffect
+
+@Composable
+fun UnfinishedTodosScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String) -> Unit) {
+    val sessionRev by container.session.revision.collectAsState()
+    var items by remember { mutableStateOf<List<UnfinishedTodoItem>>(emptyList()) }
+    var lockedLive by remember { mutableIntStateOf(0) }
+    var resumeTick by remember { mutableIntStateOf(0) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) resumeTick++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(sessionRev, resumeTick) {
+        items = container.repo.unfinishedTodos()
+        lockedLive = container.repo.lockedLiveNoteCount()
+    }
+
+    SecondaryScaffold(title = UnfinishedTodos.TITLE, onBack = onBack) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            Text(
+                "这里只列出还留在本机、并且至少有一项未勾选待办的笔记。归档和回收站里的笔记不会出现。",
+                modifier = Modifier.padding(16.dp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (lockedLive > 0) {
+                Text(
+                    UnfinishedTodos.SKIPPED_LOCKED,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (items.isEmpty()) {
+                EmptyStateMotion(UnfinishedTodos.EMPTY_TITLE, UnfinishedTodos.EMPTY_BODY, Modifier.weight(1f))
+            } else {
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    items(items, key = { it.uuid }) { item ->
+                        GlassSurface(
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = { onOpen(item.uuid) },
+                        ) {
+                            Column(Modifier.padding(16.dp)) {
+                                Text(item.title, style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "${item.notebookName} · ${UnfinishedTodos.uncheckedLabel(item.unchecked)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

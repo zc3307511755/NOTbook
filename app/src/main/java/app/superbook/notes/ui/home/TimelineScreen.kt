@@ -257,6 +257,25 @@ fun TimelineScreen(
                     },
                     onMove = { moving = true },
                     onArchive = { pendingArchive = selected.toList() },
+                    onMerge = {
+                        scope.launch {
+                            val titles = filtered.orEmpty().associate { it.uuid to container.repo.displayTitle(it) }
+                            val listOrder = groupTimelineNotes(filtered.orEmpty(), sort = sort, titles = titles)
+                                .flatMap { section -> section.notes.map { it.uuid } }
+                            val ordered = app.superbook.notes.domain.NoteMerge.orderedSelection(listOrder, selected)
+                            if (ordered.size < 2) {
+                                snackbar.showSnackbar(app.superbook.notes.domain.NoteMerge.NEED_TWO)
+                                return@launch
+                            }
+                            runCatching { container.repo.mergeNotes(ordered) }
+                                .onSuccess { merged ->
+                                    selecting = false
+                                    selected = emptySet()
+                                    onOpen(merged.uuid)
+                                }
+                                .onFailure { snackbar.showSnackbar(it.message ?: "无法合并笔记") }
+                        }
+                    },
                     onDelete = { pendingDelete = selected.toList() },
                     onCancel = {
                         selecting = false

@@ -27,7 +27,11 @@ import app.superbook.notes.domain.Limits
 import app.superbook.notes.domain.ArchiveSearch
 import app.superbook.notes.domain.NoteDuplicate
 import app.superbook.notes.domain.NoteHistory
+import app.superbook.notes.domain.NoteMerge
+import app.superbook.notes.domain.NoteMergeSource
 import app.superbook.notes.domain.NotePlainCopy
+import app.superbook.notes.domain.UnfinishedTodoItem
+import app.superbook.notes.domain.UnfinishedTodos
 import app.superbook.notes.domain.NoteWordCount
 import app.superbook.notes.domain.NotebookOrder
 import app.superbook.notes.domain.RecoveryKeys
@@ -351,6 +355,102 @@ class NotesRepository(
             created?.uuid?.let { id -> runCatching { permanentlyDelete(id) } }
             throw t
         }
+    }
+
+    suspend fun mergeNotes(orderedIds: List<String>): NoteEntity = withContext(Dispatchers.IO) {
+        val ids = orderedIds.distinct()
+        if (ids.size < 2) error(NoteMerge.NEED_TWO)
+        val notes = ids.map { uuid ->
+            val note = db.notes().get(uuid) ?: error("笔记不存在")
+            require(note.deletedAt == null) { "这条笔记在回收站里，请先恢复再操作" }
+            require(note.archivedAt == null) { "归档的笔记不能合并，请先取消归档" }
+            if (isNoteLocked(note)) error(NoteMerge.LOCKED)
+            note
+        }
+        val sources = notes.map { note ->
+            NoteMergeSource(title = displayTitle(note), document = decodeDocument(note))
+        }
+        val combined = NoteMerge.combine(sources)
+        if (combined.charCount() > Limits.MAX_NOTE_CHARS) error(NoteMerge.TOO_LONG)
+        val totalAttachments = notes.sumOf { db.attachments().forNote(it.uuid).size }
+        if (totalAttachments > Limits.MAX_ATTACHMENTS || combined.attachmentCount() > Limits.MAX_ATTACHMENTS) {
+            error(NoteMerge.TOO_MANY_ATTACHMENTS)
+        }
+        val notebookUuid = NoteMerge.sharedNotebook(notes.map { it.notebookUuid })
+        val paperId = notes.first().paperId
+        var created: NoteEntity? = null
+        try {
+            val copy = createNote(
+                notebookUuid = notebookUuid,
+                document = NoteDocument(combined.blocks.filterNot { it is NoteBlock.Attachment }.ifEmpty { listOf(NoteBlock.Paragraph()) }),
+                paperId = paperId,
+            )
+            created = copy
+            val remapped = mutableMapOf<String, String>()
+            notes.forEach { source ->
+                val decryptKey = if (source.encrypted) {
+                    val notebookId = source.notebookUuid ?: error(NoteMerge.LOCKED)
+                    session.notebookKey(notebookId) ?: error(NoteMerge.LOCKED)
+                } else {
+                    null
+                }
+                db.attachments().forNote(source.uuid).forEach { attachment ->
+                    val bytes = files.readBytes(attachment.relativePath, decryptKey)
+                    val ext = attachment.relativePath.removeSuffix(".sbx").substringAfterLast('.', "bin")
+                    val kind = runCatching { AttachmentKind.valueOf(attachment.kind) }.getOrDefault(AttachmentKind.IMAGE)
+                    val stored = addAttachment(copy.uuid, kind, ext, attachment.mimeType, bytes)
+                    remapped[attachment.uuid] = stored.uuid
+                }
+            }
+            val mergedBlocks = combined.blocks.map { block ->
+                if (block is NoteBlock.Attachment) {
+                    block.copy(attachmentId = remapped[block.attachmentId] ?: error("附件缺失，无法合并笔记"))
+                } else {
+                    block
+                }
+            }.toMutableList()
+            notes.forEach { source ->
+                val documentIds = decodeDocument(source).attachmentIds().toSet()
+                db.attachments().forNote(source.uuid).filter { it.uuid !in documentIds }.forEach { attachment ->
+                    val kind = runCatching { AttachmentKind.valueOf(attachment.kind) }.getOrDefault(AttachmentKind.IMAGE)
+                    mergedBlocks += NoteBlock.Attachment(
+                        attachmentId = remapped[attachment.uuid] ?: error("附件缺失，无法合并笔记"),
+                        kind = kind,
+                    )
+                }
+            }
+            saveNote(copy.uuid, NoteDocument(mergedBlocks), notebookUuid, paperId)
+            getNote(copy.uuid) ?: copy
+        } catch (t: Throwable) {
+            created?.uuid?.let { id -> runCatching { permanentlyDelete(id) } }
+            throw t
+        }
+    }
+
+    suspend fun unfinishedTodos(): List<UnfinishedTodoItem> = withContext(Dispatchers.IO) {
+        val notebooks = db.notebooks().all().associateBy { it.uuid }
+        db.notes().all()
+            .filter { UnfinishedTodos.isLive(it.deletedAt, it.archivedAt) }
+            .sortedByDescending { it.updatedAt }
+            .mapNotNull { note ->
+                val locked = isNoteLocked(note)
+                if (locked) return@mapNotNull null
+                val unchecked = UnfinishedTodos.uncheckedCount(decodeDocument(note))
+                if (!UnfinishedTodos.shouldList(note.deletedAt, note.archivedAt, locked = false, unchecked = unchecked)) {
+                    return@mapNotNull null
+                }
+                UnfinishedTodoItem(
+                    uuid = note.uuid,
+                    title = displayTitle(note),
+                    notebookName = note.notebookUuid?.let { notebooks[it]?.name } ?: "未分类",
+                    unchecked = unchecked,
+                    locked = false,
+                )
+            }
+    }
+
+    suspend fun lockedLiveNoteCount(): Int = withContext(Dispatchers.IO) {
+        db.notes().all().count { UnfinishedTodos.isLive(it.deletedAt, it.archivedAt) && isNoteLocked(it) }
     }
 
     suspend fun saveNote(
