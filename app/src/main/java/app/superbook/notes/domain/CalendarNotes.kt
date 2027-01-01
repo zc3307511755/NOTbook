@@ -19,7 +19,23 @@ data class CalendarDayMark(
     val count: Int,
 )
 
+data class CalendarToday(
+    val year: Int,
+    val month: Int,
+    val day: Int,
+)
+
 object CalendarNotes {
+    const val TODAY = "今天"
+
+    fun today(
+        now: Long = System.currentTimeMillis(),
+        zone: TimeZone = TimeZone.getDefault(),
+    ): CalendarToday {
+        val key = localDayKey(now, zone)
+        return CalendarToday(key.first, key.second, key.third)
+    }
+
     fun localDayKey(
         millis: Long,
         zone: TimeZone = TimeZone.getDefault(),

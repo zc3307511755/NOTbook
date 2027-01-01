@@ -112,6 +112,12 @@ fun CalendarScreen(
                     modifier = Modifier.weight(1f),
                 )
                 TextButton(onClick = {
+                    val current = CalendarNotes.today(zone = zone)
+                    year = current.year
+                    month = current.month
+                    selectedDay = current.day
+                }) { Text(CalendarNotes.TODAY) }
+                TextButton(onClick = {
                     if (month == 12) {
                         month = 1
                         year += 1
