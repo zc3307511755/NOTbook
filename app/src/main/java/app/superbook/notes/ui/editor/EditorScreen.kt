@@ -84,6 +84,7 @@ import app.superbook.notes.AppContainer
 import app.superbook.notes.data.db.ReminderEntity
 import app.superbook.notes.data.prefs.AppSettings
 import app.superbook.notes.data.repo.RepeatRules
+import app.superbook.notes.domain.EditorTextSize
 import app.superbook.notes.domain.Limits
 import app.superbook.notes.domain.MarkdownLink
 import app.superbook.notes.domain.MarkdownLinks
@@ -482,6 +483,8 @@ fun EditorScreen(
                 FilterChip(selected = false, onClick = { vm.toggleHeading() }, label = { Text("标题") })
                 FilterChip(selected = false, onClick = { vm.toggleBold() }, label = { Text("粗体") })
                 FilterChip(selected = false, onClick = { vm.toggleItalic() }, label = { Text("斜体") })
+                FilterChip(selected = false, onClick = { vm.toggleUnderline() }, label = { Text("下划线") })
+                FilterChip(selected = false, onClick = { vm.toggleStrikethrough() }, label = { Text("删除线") })
                 FilterChip(selected = false, onClick = { linkDialog = true }, label = { Text("链接") })
                 FilterChip(selected = false, onClick = { vm.indentFirstLine() }, label = { Text("首行缩进") })
                 if (speechAvailable) {
@@ -573,6 +576,7 @@ fun EditorScreen(
                         block = block,
                         highlight = highlight,
                         indentDefault = settings.indentFirstLine,
+                        editorTextSize = settings.editorTextSize,
                         onChange = { vm.updateBlock(block.id, it) },
                         onToggle = { vm.toggleTodo(block.id) },
                         onLinkClick = { pendingLink = it },
@@ -871,12 +875,16 @@ private fun BlockEditor(
     block: NoteBlock,
     highlight: Boolean,
     indentDefault: Boolean,
+    editorTextSize: String,
     onChange: ((NoteBlock) -> NoteBlock) -> Unit,
     onToggle: () -> Unit,
     onLinkClick: (MarkdownLink) -> Unit,
     onDelete: (() -> Unit)?,
 ) {
     val bg = if (highlight) MaterialTheme.colorScheme.secondary.copy(alpha = 0.15f) else Color.Transparent
+    val bodySp = EditorTextSize.bodySp(editorTextSize).sp
+    val headingSp = EditorTextSize.headingSp(editorTextSize).sp
+    val compactSp = EditorTextSize.compactSp(editorTextSize).sp
     val fieldColors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
         focusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
         unfocusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.62f),
@@ -889,9 +897,10 @@ private fun BlockEditor(
             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).background(bg),
             colors = fieldColors,
             textStyle = TextStyle(
-                fontSize = if (block.heading) 22.sp else 17.sp,
+                fontSize = if (block.heading) headingSp else bodySp,
                 fontWeight = if (block.heading || block.bold) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Normal,
                 fontStyle = if (block.italic) androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal,
+                textDecoration = blockDecorations(block.underline, block.strikethrough),
                 textIndent = if (block.firstLineIndent || indentDefault) TextIndent(firstLine = 28.sp) else TextIndent.None,
             ),
             placeholder = { Text(if (block.heading) "标题" else "写点什么…") },
@@ -904,7 +913,8 @@ private fun BlockEditor(
                 modifier = Modifier.weight(1f),
                 colors = fieldColors,
                 textStyle = TextStyle(
-                    textDecoration = if (block.checked) TextDecoration.LineThrough else TextDecoration.None,
+                    fontSize = bodySp,
+                    textDecoration = blockDecorations(block.underline, block.strikethrough || block.checked),
                     fontWeight = if (block.bold) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Normal,
                     fontStyle = if (block.italic) androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal,
                 ),
@@ -919,8 +929,10 @@ private fun BlockEditor(
                 modifier = Modifier.weight(1f),
                 colors = fieldColors,
                 textStyle = TextStyle(
+                    fontSize = bodySp,
                     fontWeight = if (block.bold) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Normal,
                     fontStyle = if (block.italic) androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal,
+                    textDecoration = blockDecorations(block.underline, block.strikethrough),
                 ),
             )
         }
@@ -932,8 +944,10 @@ private fun BlockEditor(
                 modifier = Modifier.weight(1f),
                 colors = fieldColors,
                 textStyle = TextStyle(
+                    fontSize = bodySp,
                     fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
                     fontWeight = if (block.bold) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Normal,
+                    textDecoration = blockDecorations(block.underline, block.strikethrough),
                 ),
                 placeholder = { Text("引用") },
             )
@@ -943,7 +957,7 @@ private fun BlockEditor(
             onValueChange = { text -> onChange { block -> (block as? NoteBlock.Code)?.copy(text = text) ?: block } },
             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).background(bg),
             colors = fieldColors,
-            textStyle = TextStyle(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 15.sp),
+            textStyle = TextStyle(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = compactSp),
             placeholder = { Text("代码") },
         )
         is NoteBlock.Attachment -> Box(Modifier.fillMaxWidth().background(bg)) {
@@ -974,7 +988,7 @@ private fun BlockEditor(
                             colors = fieldColors,
                             textStyle = TextStyle(
                                 fontWeight = if (rowIndex == 0) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Normal,
-                                fontSize = 15.sp,
+                                fontSize = compactSp,
                             ),
                             singleLine = true,
                         )
@@ -1020,6 +1034,14 @@ private fun BlockEditor(
             TextButton(onClick = onDelete, modifier = Modifier.align(Alignment.End)) { Text("删除这段") }
         }
     }
+}
+
+private fun blockDecorations(underline: Boolean, strikethrough: Boolean): TextDecoration {
+    val marks = buildList {
+        if (underline) add(TextDecoration.Underline)
+        if (strikethrough) add(TextDecoration.LineThrough)
+    }
+    return if (marks.isEmpty()) TextDecoration.None else TextDecoration.combine(marks)
 }
 
 @Composable

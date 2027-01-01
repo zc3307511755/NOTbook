@@ -44,20 +44,31 @@ data class NoteDocument(
         return copy(blocks = blocks.toMutableList().also { it[index] = paragraph.copy(heading = !paragraph.heading) })
     }
 
-    fun toggleBoldOnLastTextBlock(): NoteDocument = toggleStyleOnLastTextBlock(bold = true)
+    fun toggleBoldOnLastTextBlock(): NoteDocument = toggleStyleOnLastTextBlock(BlockTextStyle.BOLD)
 
-    fun toggleItalicOnLastTextBlock(): NoteDocument = toggleStyleOnLastTextBlock(bold = false)
+    fun toggleItalicOnLastTextBlock(): NoteDocument = toggleStyleOnLastTextBlock(BlockTextStyle.ITALIC)
 
-    private fun toggleStyleOnLastTextBlock(bold: Boolean): NoteDocument {
+    fun toggleUnderlineOnLastTextBlock(): NoteDocument = toggleStyleOnLastTextBlock(BlockTextStyle.UNDERLINE)
+
+    fun toggleStrikethroughOnLastTextBlock(): NoteDocument = toggleStyleOnLastTextBlock(BlockTextStyle.STRIKETHROUGH)
+
+    private fun toggleStyleOnLastTextBlock(style: BlockTextStyle): NoteDocument {
         val index = blocks.indexOfLast { it is NoteBlock.Paragraph || it is NoteBlock.Todo || it is NoteBlock.Bullet || it is NoteBlock.Quote }
         if (index < 0) {
-            return copy(blocks = blocks + NoteBlock.Paragraph(bold = bold, italic = !bold))
+            return copy(
+                blocks = blocks + NoteBlock.Paragraph(
+                    bold = style == BlockTextStyle.BOLD,
+                    italic = style == BlockTextStyle.ITALIC,
+                    underline = style == BlockTextStyle.UNDERLINE,
+                    strikethrough = style == BlockTextStyle.STRIKETHROUGH,
+                ),
+            )
         }
         val next = when (val block = blocks[index]) {
-            is NoteBlock.Paragraph -> if (bold) block.copy(bold = !block.bold) else block.copy(italic = !block.italic)
-            is NoteBlock.Todo -> if (bold) block.copy(bold = !block.bold) else block.copy(italic = !block.italic)
-            is NoteBlock.Bullet -> if (bold) block.copy(bold = !block.bold) else block.copy(italic = !block.italic)
-            is NoteBlock.Quote -> if (bold) block.copy(bold = !block.bold) else block.copy(italic = !block.italic)
+            is NoteBlock.Paragraph -> block.toggle(style)
+            is NoteBlock.Todo -> block.toggle(style)
+            is NoteBlock.Bullet -> block.toggle(style)
+            is NoteBlock.Quote -> block.toggle(style)
             else -> block
         }
         return copy(blocks = blocks.toMutableList().also { it[index] = next })
@@ -98,8 +109,16 @@ sealed class NoteBlock {
         val heading: Boolean = false,
         val bold: Boolean = false,
         val italic: Boolean = false,
+        val underline: Boolean = false,
+        val strikethrough: Boolean = false,
     ) : NoteBlock() {
         override fun plainText(): String = text
+        fun toggle(style: BlockTextStyle): Paragraph = when (style) {
+            BlockTextStyle.BOLD -> copy(bold = !bold)
+            BlockTextStyle.ITALIC -> copy(italic = !italic)
+            BlockTextStyle.UNDERLINE -> copy(underline = !underline)
+            BlockTextStyle.STRIKETHROUGH -> copy(strikethrough = !strikethrough)
+        }
     }
 
     @Serializable
@@ -110,8 +129,16 @@ sealed class NoteBlock {
         val checked: Boolean = false,
         val bold: Boolean = false,
         val italic: Boolean = false,
+        val underline: Boolean = false,
+        val strikethrough: Boolean = false,
     ) : NoteBlock() {
         override fun plainText(): String = text
+        fun toggle(style: BlockTextStyle): Todo = when (style) {
+            BlockTextStyle.BOLD -> copy(bold = !bold)
+            BlockTextStyle.ITALIC -> copy(italic = !italic)
+            BlockTextStyle.UNDERLINE -> copy(underline = !underline)
+            BlockTextStyle.STRIKETHROUGH -> copy(strikethrough = !strikethrough)
+        }
     }
 
     @Serializable
@@ -122,8 +149,16 @@ sealed class NoteBlock {
         val indent: Boolean = false,
         val bold: Boolean = false,
         val italic: Boolean = false,
+        val underline: Boolean = false,
+        val strikethrough: Boolean = false,
     ) : NoteBlock() {
         override fun plainText(): String = text
+        fun toggle(style: BlockTextStyle): Bullet = when (style) {
+            BlockTextStyle.BOLD -> copy(bold = !bold)
+            BlockTextStyle.ITALIC -> copy(italic = !italic)
+            BlockTextStyle.UNDERLINE -> copy(underline = !underline)
+            BlockTextStyle.STRIKETHROUGH -> copy(strikethrough = !strikethrough)
+        }
     }
 
     @Serializable
@@ -133,8 +168,16 @@ sealed class NoteBlock {
         val text: String = "",
         val bold: Boolean = false,
         val italic: Boolean = false,
+        val underline: Boolean = false,
+        val strikethrough: Boolean = false,
     ) : NoteBlock() {
         override fun plainText(): String = text
+        fun toggle(style: BlockTextStyle): Quote = when (style) {
+            BlockTextStyle.BOLD -> copy(bold = !bold)
+            BlockTextStyle.ITALIC -> copy(italic = !italic)
+            BlockTextStyle.UNDERLINE -> copy(underline = !underline)
+            BlockTextStyle.STRIKETHROUGH -> copy(strikethrough = !strikethrough)
+        }
     }
 
     @Serializable
@@ -195,3 +238,5 @@ sealed class NoteBlock {
 
 @Serializable
 enum class AttachmentKind { IMAGE, VIDEO, AUDIO, SIGNATURE }
+
+enum class BlockTextStyle { BOLD, ITALIC, UNDERLINE, STRIKETHROUGH }

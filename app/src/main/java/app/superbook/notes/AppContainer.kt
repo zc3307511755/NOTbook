@@ -40,7 +40,7 @@ class AppContainer(context: Context) {
     }
 
     suspend fun trashNote(uuid: String) {
-        repo.moveToTrash(uuid)?.let { scheduler.cancel(it) }
+        repo.moveToTrash(uuid)?.let { scheduler.cancelWithSnooze(it) }
     }
 
     suspend fun restoreNote(uuid: String) {
@@ -56,23 +56,23 @@ class AppContainer(context: Context) {
     }
 
     suspend fun permanentlyDeleteNotebook(uuid: String) {
-        repo.permanentlyDeleteNotebook(uuid).forEach { scheduler.cancel(it) }
+        repo.permanentlyDeleteNotebook(uuid).forEach { scheduler.cancelWithSnooze(it) }
     }
 
     suspend fun emptyTrash() {
-        repo.emptyTrash().forEach { scheduler.cancel(it) }
+        repo.emptyTrash().forEach { scheduler.cancelWithSnooze(it) }
     }
 
     suspend fun deleteNotebook(uuid: String) {
-        repo.deleteNotebook(uuid).forEach { scheduler.cancel(it) }
+        repo.deleteNotebook(uuid).forEach { scheduler.cancelWithSnooze(it) }
     }
 
     suspend fun permanentlyDelete(uuid: String) {
-        repo.permanentlyDelete(uuid)?.let { scheduler.cancel(it) }
+        repo.permanentlyDelete(uuid)?.let { scheduler.cancelWithSnooze(it) }
     }
 
     suspend fun purgeExpiredTrash() {
-        repo.expiredTrashRequestCodes().forEach { scheduler.cancel(it) }
+        repo.expiredTrashRequestCodes().forEach { scheduler.cancelWithSnooze(it) }
         repo.purgeExpiredTrash()
     }
 }

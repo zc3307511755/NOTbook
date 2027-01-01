@@ -13,6 +13,8 @@ import app.superbook.notes.data.repo.NotesRepository
 import app.superbook.notes.data.repo.ReminderTypes
 import app.superbook.notes.domain.CountdownReminderMath
 import app.superbook.notes.domain.ReminderMath
+import app.superbook.notes.domain.ReminderSnooze
+import app.superbook.notes.domain.ReminderSnoozeRecord
 
 class ReminderScheduler(
     private val context: Context,
@@ -42,6 +44,110 @@ class ReminderScheduler(
             "已安排 $scheduled 条提醒，$failed 条未能登记。系统省电策略可能影响送达。"
         }
         settings?.recordScheduleResult(result)
+        rescheduleSnoozes()
+    }
+
+    suspend fun rescheduleSnoozes() {
+        val store = settings ?: return
+        val now = System.currentTimeMillis()
+        store.reminderSnoozes().forEach { record ->
+            val reminder = repo.allReminders().firstOrNull { it.uuid == record.reminderUuid }
+            val note = record.noteUuid?.let { repo.getNote(it) }
+            val trashed = record.noteUuid != null && (note == null || note.deletedAt != null)
+            val countdownMissing = record.type == ReminderTypes.COUNTDOWN &&
+                (record.countdownUuid == null || repo.getCountdown(record.countdownUuid) == null)
+            if (reminder == null || trashed || countdownMissing || record.fireAt <= now) {
+                cancelSnoozeAlarm(record.reminderUuid)
+                store.removeReminderSnooze(record.reminderUuid)
+            } else {
+                scheduleSnoozeAlarm(record)
+            }
+        }
+    }
+
+    suspend fun scheduleSnooze(reminderUuid: String, delayMinutes: Int, notifyId: Int): Boolean {
+        if (!ReminderSnooze.isSupportedDelay(delayMinutes)) return false
+        val reminder = repo.allReminders().firstOrNull { it.uuid == reminderUuid } ?: return false
+        val note = reminder.noteUuid?.let { repo.getNote(it) }
+        if (reminder.noteUuid != null && (note == null || note.deletedAt != null)) return false
+        if (reminder.type == ReminderTypes.DAILY_WRITE && settings?.current()?.dailyReminderEnabled == false) {
+            return false
+        }
+        val countdownUuid = if (reminder.type == ReminderTypes.COUNTDOWN) {
+            CountdownReminderMath.countdownUuid(reminder.uuid)
+        } else {
+            null
+        }
+        if (reminder.type == ReminderTypes.COUNTDOWN && countdownUuid?.let { repo.getCountdown(it) } == null) {
+            return false
+        }
+        val record = ReminderSnoozeRecord(
+            reminderUuid = reminder.uuid,
+            fireAt = ReminderSnooze.fireAt(System.currentTimeMillis(), delayMinutes),
+            originalRequestCode = reminder.requestCode,
+            notifyId = notifyId,
+            type = reminder.type,
+            noteUuid = reminder.noteUuid,
+            countdownUuid = countdownUuid,
+        )
+        settings?.saveReminderSnooze(record)
+        val ok = scheduleSnoozeAlarm(record)
+        if (ok) settings?.recordScheduleResult(ReminderSnooze.SCHEDULE_NOTICE)
+        return ok
+    }
+
+    private fun scheduleSnoozeAlarm(record: ReminderSnoozeRecord): Boolean {
+        val intent = Intent(context, ReminderAlarmReceiver::class.java).apply {
+            action = ACTION_FIRE
+            putExtra(EXTRA_REMINDER_ID, record.reminderUuid)
+            putExtra(EXTRA_NOTE_ID, record.noteUuid)
+            putExtra(EXTRA_TYPE, record.type)
+            putExtra(EXTRA_SNOOZE, true)
+            putExtra(EXTRA_NOTIFY_ID, record.notifyId)
+        }
+        val pi = PendingIntent.getBroadcast(
+            context,
+            ReminderSnooze.snoozeRequestCode(record.reminderUuid),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val whenAt = record.fireAt.coerceAtLeast(System.currentTimeMillis() + 1_000L)
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, whenAt, pi)
+            } else {
+                alarmManager.setExact(AlarmManager.RTC_WAKEUP, whenAt, pi)
+            }
+            true
+        } catch (_: SecurityException) {
+            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, whenAt, pi)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun cancelSnoozeAlarm(reminderUuid: String) {
+        val intent = Intent(context, ReminderAlarmReceiver::class.java).apply { action = ACTION_FIRE }
+        val pi = PendingIntent.getBroadcast(
+            context,
+            ReminderSnooze.snoozeRequestCode(reminderUuid),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        alarmManager.cancel(pi)
+    }
+
+    suspend fun cancelWithSnooze(requestCode: Int) {
+        cancel(requestCode)
+        settings?.removeReminderSnoozesByRequestCode(requestCode)?.forEach { record ->
+            cancelSnoozeAlarm(record.reminderUuid)
+        }
+    }
+
+    suspend fun clearSnooze(reminderUuid: String) {
+        cancelSnoozeAlarm(reminderUuid)
+        settings?.removeReminderSnooze(reminderUuid)
     }
 
     suspend fun scheduleTestReminder(delayMs: Long = 60_000L): String {
@@ -183,5 +289,8 @@ class ReminderScheduler(
         const val EXTRA_REMINDER_ID = "reminder_id"
         const val EXTRA_NOTE_ID = "note_id"
         const val EXTRA_TYPE = "type"
+        const val EXTRA_SNOOZE = "snooze"
+        const val EXTRA_NOTIFY_ID = "notify_id"
+        const val EXTRA_SNOOZE_MINUTES = "snooze_minutes"
     }
 }

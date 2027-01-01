@@ -29,13 +29,67 @@ object ShareNote {
             typeface = Typeface.DEFAULT_BOLD
         }
         val blocks = mutableListOf<ShareBlock>()
-        blocks += ShareBlock.Text(doc.titleFromFirstLine(), title = true)
+        blocks += ShareBlock.Text(doc.titleFromFirstLine(), title = true, bold = true)
         ShareLayout.bodyBlocks(doc).forEach { block ->
             when (block) {
-                is NoteBlock.Todo -> wrap(paint, (if (block.checked) "☑ " else "☐ ") + block.text, width - 128)
-                    .forEach { blocks += ShareBlock.Text(it, title = false) }
-                is NoteBlock.Bullet -> wrap(paint, "• " + block.text, width - 128)
-                    .forEach { blocks += ShareBlock.Text(it, title = false) }
+                is NoteBlock.Todo -> {
+                    val styled = styledPaint(paint, block.bold, block.italic, block.underline, block.strikethrough || block.checked)
+                    wrap(styled, (if (block.checked) "☑ " else "☐ ") + block.text, width - 128)
+                        .forEach {
+                            blocks += ShareBlock.Text(
+                                it,
+                                title = false,
+                                bold = block.bold,
+                                italic = block.italic,
+                                underline = block.underline,
+                                strikethrough = block.strikethrough || block.checked,
+                            )
+                        }
+                }
+                is NoteBlock.Bullet -> {
+                    val styled = styledPaint(paint, block.bold, block.italic, block.underline, block.strikethrough)
+                    wrap(styled, "• " + block.text, width - 128)
+                        .forEach {
+                            blocks += ShareBlock.Text(
+                                it,
+                                title = false,
+                                bold = block.bold,
+                                italic = block.italic,
+                                underline = block.underline,
+                                strikethrough = block.strikethrough,
+                            )
+                        }
+                }
+                is NoteBlock.Paragraph -> {
+                    val styled = styledPaint(paint, block.bold || block.heading, block.italic, block.underline, block.strikethrough)
+                    block.text.lines().forEach { line ->
+                        wrap(styled, line, width - 128).forEach {
+                            blocks += ShareBlock.Text(
+                                it,
+                                title = false,
+                                bold = block.bold || block.heading,
+                                italic = block.italic,
+                                underline = block.underline,
+                                strikethrough = block.strikethrough,
+                            )
+                        }
+                    }
+                }
+                is NoteBlock.Quote -> {
+                    val styled = styledPaint(paint, block.bold, italic = true, block.underline, block.strikethrough)
+                    block.text.lines().forEach { line ->
+                        wrap(styled, line, width - 128).forEach {
+                            blocks += ShareBlock.Text(
+                                it,
+                                title = false,
+                                bold = block.bold,
+                                italic = true,
+                                underline = block.underline,
+                                strikethrough = block.strikethrough,
+                            )
+                        }
+                    }
+                }
                 is NoteBlock.Attachment -> {
                     val image = if (block.kind == AttachmentKind.IMAGE || block.kind == AttachmentKind.SIGNATURE) {
                         loadImage(container, noteId, note.notebookUuid, block.attachmentId)
@@ -71,7 +125,12 @@ object ShareNote {
         blocks.forEach { block ->
             when (block) {
                 is ShareBlock.Text -> {
-                    canvas.drawText(block.text, 64f, y, if (block.title) titlePaint else paint)
+                    val drawPaint = if (block.title) {
+                        titlePaint
+                    } else {
+                        styledPaint(paint, block.bold, block.italic, block.underline, block.strikethrough)
+                    }
+                    canvas.drawText(block.text, 64f, y, drawPaint)
                     y += if (block.title) 80f else 64f
                 }
                 is ShareBlock.Image -> {
@@ -134,6 +193,23 @@ object ShareNote {
         return Bitmap.createScaledBitmap(decoded, width, height, true)
     }
 
+    private fun styledPaint(
+        base: Paint,
+        bold: Boolean,
+        italic: Boolean,
+        underline: Boolean,
+        strikethrough: Boolean,
+    ): Paint = Paint(base).apply {
+        typeface = when {
+            bold && italic -> Typeface.create(Typeface.DEFAULT, Typeface.BOLD_ITALIC)
+            bold -> Typeface.DEFAULT_BOLD
+            italic -> Typeface.create(Typeface.DEFAULT, Typeface.ITALIC)
+            else -> Typeface.DEFAULT
+        }
+        isUnderlineText = underline
+        isStrikeThruText = strikethrough
+    }
+
     private fun wrap(paint: Paint, text: String, maxWidth: Int): List<String> {
         if (text.isEmpty()) return listOf("")
         val lines = mutableListOf<String>()
@@ -148,7 +224,14 @@ object ShareNote {
     }
 
     private sealed class ShareBlock {
-        data class Text(val text: String, val title: Boolean) : ShareBlock()
+        data class Text(
+            val text: String,
+            val title: Boolean,
+            val bold: Boolean = false,
+            val italic: Boolean = false,
+            val underline: Boolean = false,
+            val strikethrough: Boolean = false,
+        ) : ShareBlock()
         data class Image(val bitmap: Bitmap) : ShareBlock()
     }
 }

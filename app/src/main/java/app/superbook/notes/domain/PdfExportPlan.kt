@@ -13,6 +13,8 @@ data class PdfExportItem(
     val heading: Boolean = false,
     val bold: Boolean = false,
     val italic: Boolean = false,
+    val underline: Boolean = false,
+    val strikethrough: Boolean = false,
     val checked: Boolean = false,
 )
 
@@ -40,6 +42,8 @@ object PdfExportPlan {
                         heading = block.heading,
                         bold = block.bold || block.heading,
                         italic = block.italic,
+                        underline = block.underline,
+                        strikethrough = block.strikethrough,
                     )
                 }
                 is NoteBlock.Todo -> items += PdfExportItem(
@@ -47,6 +51,8 @@ object PdfExportPlan {
                     text = block.text,
                     bold = block.bold,
                     italic = block.italic,
+                    underline = block.underline,
+                    strikethrough = block.strikethrough,
                     checked = block.checked,
                 )
                 is NoteBlock.Bullet -> items += PdfExportItem(
@@ -54,6 +60,8 @@ object PdfExportPlan {
                     text = block.text,
                     bold = block.bold,
                     italic = block.italic,
+                    underline = block.underline,
+                    strikethrough = block.strikethrough,
                 )
                 is NoteBlock.Quote -> if (block.text.isNotBlank()) {
                     items += PdfExportItem(
@@ -61,6 +69,8 @@ object PdfExportPlan {
                         text = block.text,
                         bold = block.bold,
                         italic = true,
+                        underline = block.underline,
+                        strikethrough = block.strikethrough,
                     )
                 }
                 is NoteBlock.Code -> if (block.text.isNotBlank()) {

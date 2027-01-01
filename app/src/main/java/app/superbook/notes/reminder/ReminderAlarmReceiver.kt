@@ -18,6 +18,7 @@ import app.superbook.notes.SuperbookApp
 import app.superbook.notes.data.repo.ReminderTypes
 import app.superbook.notes.domain.CountdownReminderMath
 import app.superbook.notes.domain.ReminderMath
+import app.superbook.notes.domain.ReminderSnooze
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -34,6 +35,11 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
                     return@launch
                 }
                 val reminder = app.container.repo.allReminders().firstOrNull { it.uuid == reminderId } ?: return@launch
+                val snoozeFire = intent.getBooleanExtra(ReminderScheduler.EXTRA_SNOOZE, false)
+                if (snoozeFire) {
+                    handleSnoozeFire(context, app, reminder)
+                    return@launch
+                }
                 if (!reminder.enabled) return@launch
                 if (reminder.type == ReminderTypes.DAILY_WRITE && !app.container.settings.current().dailyReminderEnabled) {
                     return@launch
@@ -48,10 +54,10 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
                 val countdown = countdownId?.let { app.container.repo.getCountdown(it) }
                 if (reminder.type == ReminderTypes.COUNTDOWN && countdown == null) {
                     app.container.repo.deleteReminder(reminder.uuid)
-                    app.container.scheduler.cancel(reminder.requestCode)
+                    app.container.scheduler.cancelWithSnooze(reminder.requestCode)
                     return@launch
                 }
-                val notified = show(context, app, reminder.noteUuid, reminder.type, countdownId)
+                val notified = show(context, app, reminder.uuid, reminder.noteUuid, reminder.type, countdownId)
                 if (!notified && reminder.type != ReminderTypes.DAILY_WRITE && reminder.repeatRule == "NONE") {
                     return@launch
                 }
@@ -120,9 +126,32 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
         return true
     }
 
+    private suspend fun handleSnoozeFire(
+        context: Context,
+        app: SuperbookApp,
+        reminder: app.superbook.notes.data.db.ReminderEntity,
+    ) {
+        app.container.scheduler.clearSnooze(reminder.uuid)
+        if (reminder.type == ReminderTypes.DAILY_WRITE && !app.container.settings.current().dailyReminderEnabled) {
+            return
+        }
+        val note = reminder.noteUuid?.let { app.container.repo.getNote(it) }
+        if (reminder.noteUuid != null && (note == null || note.deletedAt != null)) return
+        val countdownId = if (reminder.type == ReminderTypes.COUNTDOWN) {
+            CountdownReminderMath.countdownUuid(reminder.uuid)
+        } else {
+            null
+        }
+        if (reminder.type == ReminderTypes.COUNTDOWN && countdownId?.let { app.container.repo.getCountdown(it) } == null) {
+            return
+        }
+        show(context, app, reminder.uuid, reminder.noteUuid, reminder.type, countdownId)
+    }
+
     private suspend fun show(
         context: Context,
         app: SuperbookApp,
+        reminderUuid: String,
         noteUuid: String?,
         type: String,
         countdownUuid: String? = null,
@@ -156,15 +185,15 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
             notifyId = CountdownReminderMath.requestCode(countdownUuid ?: "countdown")
         } else {
             val note = noteUuid?.let { app.container.repo.getNote(it) }
-            val appLocked = app.container.settings.lockEnabled() && !app.container.session.appUnlocked
+            val appLockOn = app.container.settings.lockEnabled()
             val notebookLocked = note?.encrypted == true &&
                 note.notebookUuid?.let { !app.container.session.isNotebookUnlocked(it) } != false
-            title = if (note == null || appLocked || notebookLocked) {
-                "笔记提醒"
-            } else {
-                app.container.repo.displayTitle(note).take(16)
-            }
-            text = "点击打开这条笔记"
+            val hideContent = ReminderSnooze.hidesNoteContent(appLockOn, notebookLocked)
+            title = ReminderSnooze.noteTitle(
+                note?.let { app.container.repo.displayTitle(it) },
+                hideContent || note == null,
+            )
+            text = ReminderSnooze.noteText(hideContent)
             notifyId = (noteUuid ?: "daily").hashCode()
         }
         val pi = PendingIntent.getActivity(
@@ -173,17 +202,44 @@ class ReminderAlarmReceiver : BroadcastReceiver() {
             open,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val notification = NotificationCompat.Builder(context, CHANNEL)
+        val builder = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_shortcut_todo)
             .setContentTitle(title)
             .setContentText(text)
             .setAutoCancel(true)
             .setContentIntent(pi)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .build()
+        addSnoozeActions(context, builder, reminderUuid, notifyId)
+        val notification = builder.build()
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.notify(notifyId, notification)
         return true
+    }
+
+    private fun addSnoozeActions(
+        context: Context,
+        builder: NotificationCompat.Builder,
+        reminderUuid: String,
+        notifyId: Int,
+    ) {
+        listOf(
+            ReminderSnooze.TEN_MINUTES to ReminderSnooze.ACTION_LABEL_TEN,
+            ReminderSnooze.ONE_HOUR to ReminderSnooze.ACTION_LABEL_HOUR,
+        ).forEach { (minutes, label) ->
+            val intent = Intent(context, ReminderSnoozeReceiver::class.java).apply {
+                action = ReminderSnoozeReceiver.ACTION_SNOOZE
+                putExtra(ReminderScheduler.EXTRA_REMINDER_ID, reminderUuid)
+                putExtra(ReminderScheduler.EXTRA_SNOOZE_MINUTES, minutes)
+                putExtra(ReminderScheduler.EXTRA_NOTIFY_ID, notifyId)
+            }
+            val pi = PendingIntent.getBroadcast(
+                context,
+                ReminderSnooze.actionRequestCode(notifyId, minutes),
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            builder.addAction(0, label, pi)
+        }
     }
 
     companion object {

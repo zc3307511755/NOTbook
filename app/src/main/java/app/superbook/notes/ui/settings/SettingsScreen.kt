@@ -59,7 +59,9 @@ import app.superbook.notes.domain.AppLockPolicy
 import app.superbook.notes.domain.BackupReminder
 import app.superbook.notes.domain.Limits
 import app.superbook.notes.domain.CountdownWidgetMath
+import app.superbook.notes.domain.EditorTextSize
 import app.superbook.notes.domain.ListDensity
+import app.superbook.notes.domain.ReminderSnooze
 import app.superbook.notes.domain.LocalBackupNotice
 import app.superbook.notes.domain.ReminderMath
 import app.superbook.notes.domain.MarkdownCodec
@@ -223,6 +225,7 @@ fun SettingsScreen(
                                         SettingsSearchTarget.TEMPLATES -> onTemplates()
                                         SettingsSearchTarget.UPDATE -> settingsQuery = ""
                                         SettingsSearchTarget.WIDGETS -> settingsQuery = ""
+                                        SettingsSearchTarget.EDITOR -> settingsQuery = ""
                                     }
                                 }
                             }
@@ -340,6 +343,28 @@ fun SettingsScreen(
                 Column {
                     SettingSwitch("首行缩进", settings.indentFirstLine) { scope.launch { container.settings.setIndent(it) } }
                     SettingsRowDivider()
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("编辑器文字大小", style = MaterialTheme.typography.bodyMedium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(
+                                EditorTextSize.SMALL to "小",
+                                EditorTextSize.STANDARD to "标准",
+                                EditorTextSize.LARGE to "大",
+                            ).forEach { (id, label) ->
+                                FilterChip(
+                                    selected = EditorTextSize.normalize(settings.editorTextSize) == id,
+                                    onClick = { scope.launch { container.settings.setEditorTextSize(id) } },
+                                    label = { Text(label) },
+                                )
+                            }
+                        }
+                        Text(
+                            "默认是标准，也就是当前正文大小。这项选择只影响编辑器正文，并留在这台手机。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    SettingsRowDivider()
                     SettingSwitch("使用自定义签名", settings.useCustomSignature) { scope.launch { container.settings.setUseSignature(it) } }
                     SettingsRowDivider()
                     SettingSwitch("时间线", settings.showTimeline) { checked ->
@@ -446,7 +471,7 @@ fun SettingsScreen(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     )
                     Text(
-                        reminderDiag ?: "点下面的按钮查看通知权限、提醒渠道、精确闹钟和下一条提醒时间。提醒安排成功也不保证一定送达。",
+                        reminderDiag ?: "点下面的按钮查看通知权限、提醒渠道、精确闹钟和下一条提醒时间。通知上可以选「${ReminderSnooze.ACTION_LABEL_TEN}」或「${ReminderSnooze.ACTION_LABEL_HOUR}」。稍后提醒安排成功也不保证一定送达。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
@@ -614,7 +639,7 @@ fun SettingsScreen(
             title = { Text("提醒") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("每日写作提醒、通知权限和精确闹钟都在设置页的提醒分组里。")
+                    Text("每日写作提醒、通知权限和精确闹钟都在设置页的提醒分组里。通知上可以稍后提醒，安排成功也不保证一定送达。")
                     SettingSwitch("每日写作提醒", settings.dailyReminderEnabled) { enabled ->
                         scope.launch { applyDailyReminder(container, enabled, settings.dailyReminderHour, settings.dailyReminderMinute) }
                     }
@@ -755,7 +780,7 @@ private suspend fun applyDailyReminder(container: AppContainer, enabled: Boolean
         container.scheduler.schedule(reminder)
     } else if (existing != null) {
         container.repo.upsertReminder(existing.copy(enabled = false, updatedAt = System.currentTimeMillis()))
-        container.scheduler.cancel(existing.requestCode)
+        container.scheduler.cancelWithSnooze(existing.requestCode)
     }
 }
 
