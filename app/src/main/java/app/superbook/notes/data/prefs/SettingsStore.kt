@@ -22,7 +22,10 @@ import app.superbook.notes.domain.CalendarWeekStart
 import app.superbook.notes.domain.CountdownListSort
 import app.superbook.notes.domain.FavoriteSort
 import app.superbook.notes.domain.NotebookListSort
+import app.superbook.notes.domain.RecentOpenSort
+import app.superbook.notes.domain.TagListSort
 import app.superbook.notes.domain.TagNotesSort
+import app.superbook.notes.domain.TemplateListSort
 import app.superbook.notes.domain.TimelineSort
 import app.superbook.notes.domain.TrashSort
 import app.superbook.notes.domain.UnfinishedTodoSort
@@ -90,6 +93,9 @@ data class AppSettings(
     val countdownListSort: String = CountdownListSort.DEFAULT,
     val unfinishedTodoSort: String = UnfinishedTodoSort.DEFAULT,
     val upcomingReminderSort: String = UpcomingReminderSort.DEFAULT,
+    val tagListSort: String = TagListSort.DEFAULT,
+    val templateListSort: String = TemplateListSort.DEFAULT,
+    val recentOpenSort: String = RecentOpenSort.DEFAULT,
 )
 
 class SettingsStore(private val context: Context) {
@@ -147,6 +153,9 @@ class SettingsStore(private val context: Context) {
         val countdownListSort = stringPreferencesKey("countdown_list_sort")
         val unfinishedTodoSort = stringPreferencesKey("unfinished_todo_sort")
         val upcomingReminderSort = stringPreferencesKey("upcoming_reminder_sort")
+        val tagListSort = stringPreferencesKey("tag_list_sort")
+        val templateListSort = stringPreferencesKey("template_list_sort")
+        val recentOpenSort = stringPreferencesKey("recent_open_sort")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -202,6 +211,9 @@ class SettingsStore(private val context: Context) {
             countdownListSort = CountdownListSort.normalize(p[Keys.countdownListSort]),
             unfinishedTodoSort = UnfinishedTodoSort.normalize(p[Keys.unfinishedTodoSort]),
             upcomingReminderSort = UpcomingReminderSort.normalize(p[Keys.upcomingReminderSort]),
+            tagListSort = TagListSort.normalize(p[Keys.tagListSort]),
+            templateListSort = TemplateListSort.normalize(p[Keys.templateListSort]),
+            recentOpenSort = RecentOpenSort.normalize(p[Keys.recentOpenSort]),
         )
     }
 
@@ -401,6 +413,18 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setUpcomingReminderSort(value: String) = context.dataStore.edit {
         it[Keys.upcomingReminderSort] = UpcomingReminderSort.normalize(value)
+    }
+
+    suspend fun setTagListSort(value: String) = context.dataStore.edit {
+        it[Keys.tagListSort] = TagListSort.normalize(value)
+    }
+
+    suspend fun setTemplateListSort(value: String) = context.dataStore.edit {
+        it[Keys.templateListSort] = TemplateListSort.normalize(value)
+    }
+
+    suspend fun setRecentOpenSort(value: String) = context.dataStore.edit {
+        it[Keys.recentOpenSort] = RecentOpenSort.normalize(value)
     }
 
     suspend fun rememberRecentOpen(uuid: String, openedAt: Long = System.currentTimeMillis()) {

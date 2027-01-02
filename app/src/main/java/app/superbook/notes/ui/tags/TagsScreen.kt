@@ -1,5 +1,6 @@
 package app.superbook.notes.ui.tags
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -10,13 +11,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -24,10 +31,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import app.superbook.notes.AppContainer
 import app.superbook.notes.data.db.TagEntity
+import app.superbook.notes.data.prefs.AppSettings
+import app.superbook.notes.domain.AccessibilityCopy
 import app.superbook.notes.domain.TagColors
+import app.superbook.notes.domain.TagListSort
+import app.superbook.notes.domain.TagListSortItem
 import app.superbook.notes.domain.TagNameSearch
 import app.superbook.notes.ui.components.EmptyStateMotion
 import app.superbook.notes.ui.components.SearchBarField
@@ -39,20 +53,39 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TagsScreen(container: AppContainer, onBack: () -> Unit, onOpenTag: (String) -> Unit) {
+    val settings by container.settings.settings.collectAsState(initial = AppSettings())
+    val sessionRev by container.session.revision.collectAsState()
+    val sort = TagListSort.normalize(settings.tagListSort)
     var tags by remember { mutableStateOf<List<TagEntity>>(emptyList()) }
+    var counts by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     var creating by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     var renameId by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
     val searching = query.isNotBlank()
-    val visibleTags = TagNameSearch.filter(tags, query) { it.name }
+    val searchedTags = TagNameSearch.filter(tags, query) { it.name }
+    val visibleTags = remember(searchedTags, counts, sort) {
+        val arranged = TagListSort.arrange(
+            searchedTags.map { tag ->
+                TagListSortItem(
+                    uuid = tag.uuid,
+                    name = tag.name,
+                    visibleCount = counts[tag.uuid] ?: 0,
+                )
+            },
+            sort,
+        )
+        val byId = searchedTags.associateBy { it.uuid }
+        arranged.mapNotNull { byId[it.uuid] }
+    }
     val noSearchHits = searching && visibleTags.isEmpty() && tags.isNotEmpty()
     val scope = rememberCoroutineScope()
     suspend fun reload() {
         tags = container.repo.visibleTags()
+        counts = container.repo.visibleTagNoteCounts()
     }
-    LaunchedEffect(Unit) { reload() }
+    LaunchedEffect(sessionRev) { reload() }
     SecondaryScaffold(
         title = "标签",
         onBack = onBack,
@@ -75,6 +108,31 @@ fun TagsScreen(container: AppContainer, onBack: () -> Unit, onOpenTag: (String) 
                 )
                 if (searching) {
                     TextButton(onClick = { query = "" }) { Text(TagNameSearch.CLEAR) }
+                }
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    listOf(TagListSort.NAME, TagListSort.COUNT).forEach { mode ->
+                        val selectedSort = sort == mode
+                        val label = TagListSort.label(mode)
+                        FilterChip(
+                            selected = selectedSort,
+                            onClick = { scope.launch { container.settings.setTagListSort(mode) } },
+                            label = {
+                                Text(if (selectedSort) "${AccessibilityCopy.selectedCue()} $label" else label)
+                            },
+                            leadingIcon = if (selectedSort) {
+                                { Icon(Icons.Filled.Check, contentDescription = null) }
+                            } else {
+                                null
+                            },
+                            modifier = Modifier.semantics {
+                                contentDescription = AccessibilityCopy.chipContentDescription("排序$label", selectedSort)
+                                stateDescription = if (selectedSort) "已选中" else "未选中"
+                            },
+                        )
+                    }
                 }
             }
             if (tags.isEmpty() && !searching) {
@@ -107,6 +165,11 @@ fun TagsScreen(container: AppContainer, onBack: () -> Unit, onOpenTag: (String) 
                                     }) { Text("删除") }
                                 }
                             }
+                            Text(
+                                TagListSort.countLabel(counts[tag.uuid] ?: 0),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                             Text(TagColors.PICK, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 TagColorDot(
