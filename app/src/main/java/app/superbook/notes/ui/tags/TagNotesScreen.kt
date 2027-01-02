@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -37,6 +38,7 @@ import app.superbook.notes.data.db.NoteEntity
 import app.superbook.notes.data.db.TagEntity
 import app.superbook.notes.data.prefs.AppSettings
 import app.superbook.notes.domain.AccessibilityCopy
+import app.superbook.notes.domain.BatchRemoveTag
 import app.superbook.notes.domain.TagNotes
 import app.superbook.notes.domain.TagNotesSearch
 import app.superbook.notes.domain.TagNotesSort
@@ -66,9 +68,13 @@ fun TagNotesScreen(
     var loaded by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var searchedNotes by remember { mutableStateOf(notes) }
+    var lockedIds by remember { mutableStateOf(setOf<String>()) }
+    var selectedIds by remember { mutableStateOf(setOf<String>()) }
+    var status by remember { mutableStateOf<String?>(null) }
+    var statusError by remember { mutableStateOf(true) }
     val searching = query.isNotBlank()
     val source = if (searching) searchedNotes else notes
-    val visibleNotes = remember(source, sort) {
+    val visibleNotes = remember(source, sort, lockedIds, sessionRev) {
         val arranged = TagNotesSort.arrange(
             source.map { note ->
                 TagNotesSortNote(
@@ -83,15 +89,26 @@ fun TagNotesScreen(
         val byId = source.associateBy { it.uuid }
         arranged.mapNotNull { byId[it.uuid] }
     }
+    val visibleIds = visibleNotes.map { it.uuid }
+    val selectableIds = BatchRemoveTag.selectableIds(visibleIds, lockedIds)
+    val selecting = selectedIds.isNotEmpty()
     val noSearchHits = searching && visibleNotes.isEmpty()
 
-    LaunchedEffect(tagId, sessionRev) {
+    suspend fun reload() {
         tag = container.repo.getTag(tagId)
         notes = container.repo.liveNotesForTag(tagId)
+        lockedIds = notes.filter { container.repo.isNoteLocked(it) }.map { it.uuid }.toSet()
         loaded = true
+    }
+
+    LaunchedEffect(tagId, sessionRev) {
+        reload()
     }
     LaunchedEffect(query, notes, sessionRev, tagId) {
         searchedNotes = if (query.isBlank()) notes else container.repo.searchLiveNotesForTag(tagId, query)
+    }
+    LaunchedEffect(visibleIds, lockedIds) {
+        selectedIds = BatchRemoveTag.pruneSelection(selectedIds, visibleIds, lockedIds)
     }
 
     val title = tag?.name ?: "标签"
@@ -105,7 +122,7 @@ fun TagNotesScreen(
                 )
             }
             Text(
-                "这里只列出使用这个标签、且未归档、未删除的笔记。锁定笔记本未解锁时，不会显示其中的标题或正文。",
+                "这里只列出使用这个标签、且未归档、未删除的笔记。锁定笔记本未解锁时，不会显示其中的标题或正文。${BatchRemoveTag.KEEP_NOTES}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(bottom = 8.dp),
@@ -146,6 +163,42 @@ fun TagNotesScreen(
                     }
                 }
             }
+            if (notes.isNotEmpty()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = {
+                        selectedIds = if (selecting) emptySet() else selectableIds.toSet()
+                    }) { Text(if (selecting) BatchRemoveTag.CLEAR_SELECTION else BatchRemoveTag.SELECT_ALL) }
+                    TextButton(onClick = {
+                        scope.launch {
+                            if (selectedIds.isEmpty()) {
+                                statusError = true
+                                status = BatchRemoveTag.NONE_SELECTED
+                                return@launch
+                            }
+                            val ids = selectedIds.toList()
+                            runCatching { container.repo.removeTagFromSelected(tagId, ids) }
+                                .onSuccess { result ->
+                                    selectedIds = emptySet()
+                                    statusError = result.changedCount == 0
+                                    status = BatchRemoveTag.successMessage(result)
+                                    reload()
+                                }
+                                .onFailure {
+                                    statusError = true
+                                    status = it.message ?: "无法从所选笔记移除标签"
+                                }
+                        }
+                    }) { Text(BatchRemoveTag.ACTION) }
+                }
+            }
+            if (status != null) {
+                Text(
+                    status!!,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (statusError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 4.dp),
+                )
+            }
             if (loaded && notes.isEmpty() && !searching) {
                 EmptyStateMotion(TagNotes.EMPTY_TITLE, TagNotes.EMPTY_BODY, Modifier.weight(1f))
             } else if (noSearchHits) {
@@ -163,20 +216,38 @@ fun TagNotesScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     items(visibleNotes, key = { it.uuid }) { note ->
+                        val locked = note.uuid in lockedIds
                         GlassSurface(
                             modifier = Modifier.fillMaxWidth(),
                             onClick = { onOpen(note.uuid) },
                         ) {
-                            Column(Modifier.padding(16.dp)) {
-                                Text(
-                                    container.repo.displayTitle(note),
-                                    style = MaterialTheme.typography.titleMedium,
+                            Row(
+                                Modifier.padding(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Checkbox(
+                                    checked = note.uuid in selectedIds,
+                                    onCheckedChange = { checked ->
+                                        if (locked) {
+                                            statusError = true
+                                            status = BatchRemoveTag.LOCKED_HINT
+                                        } else {
+                                            selectedIds = if (checked) selectedIds + note.uuid else selectedIds - note.uuid
+                                        }
+                                    },
+                                    enabled = !locked,
                                 )
-                                Text(
-                                    TagNotes.notebookLabel(names[note.notebookUuid]),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                                Column(Modifier.padding(8.dp).weight(1f)) {
+                                    Text(
+                                        container.repo.displayTitle(note),
+                                        style = MaterialTheme.typography.titleMedium,
+                                    )
+                                    Text(
+                                        TagNotes.notebookLabel(names[note.notebookUuid]),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
                         }
                     }

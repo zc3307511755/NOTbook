@@ -75,6 +75,7 @@ import app.superbook.notes.domain.CalendarWeekStart
 import app.superbook.notes.domain.CountdownExport
 import app.superbook.notes.domain.CountdownExportItem
 import app.superbook.notes.domain.CountdownImport
+import app.superbook.notes.domain.FavoriteExport
 import app.superbook.notes.domain.MarkdownCodec
 import app.superbook.notes.domain.TemplateExport
 import app.superbook.notes.domain.TemplateExportItem
@@ -162,6 +163,9 @@ fun SettingsScreen(
     var exportTagConfirm by remember { mutableStateOf(false) }
     var exportTagPreview by remember { mutableStateOf("") }
     var exportTagStatus by remember { mutableStateOf<String?>(null) }
+    var exportFavoriteConfirm by remember { mutableStateOf(false) }
+    var exportFavoritePreview by remember { mutableStateOf("") }
+    var exportFavoriteStatus by remember { mutableStateOf<String?>(null) }
     var importTagStatus by remember { mutableStateOf<String?>(null) }
     var importTagError by remember { mutableStateOf<String?>(null) }
     val exportAllSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
@@ -292,6 +296,30 @@ fun SettingsScreen(
             }.onFailure {
                 importTemplateStatus = null
                 importTemplateError = it.message ?: TemplateImport.UNREADABLE
+            }
+        }
+    }
+    val exportFavoriteSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(FavoriteExport.MIME)) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                FavoriteExport.refuseIfAppLocked(
+                    container.settings.lockEnabled(),
+                    container.session.appUnlocked,
+                )?.let { error(it) }
+                val plan = container.repo.favoriteExportPlan()
+                if (plan.items.isEmpty()) error(FavoriteExport.EMPTY)
+                val markdown = FavoriteExport.markdown(plan.items)
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(markdown.toByteArray(Charsets.UTF_8))
+                    } ?: error(FavoriteExport.WRITE_FAILED)
+                }
+                plan
+            }.onSuccess { plan ->
+                exportFavoriteStatus = FavoriteExport.resultMessage(plan.exported, plan.skippedLocked)
+            }.onFailure {
+                exportFavoriteStatus = it.message ?: "无法导出收藏"
             }
         }
     }
@@ -480,6 +508,7 @@ fun SettingsScreen(
                                         SettingsSearchTarget.IMPORT_TEMPLATES -> settingsQuery = ""
                                         SettingsSearchTarget.EXPORT_TAGS -> settingsQuery = ""
                                         SettingsSearchTarget.IMPORT_TAGS -> settingsQuery = ""
+                                        SettingsSearchTarget.EXPORT_FAVORITES -> settingsQuery = ""
                                         SettingsSearchTarget.CALENDAR_WEEK_START -> settingsQuery = ""
                                         SettingsSearchTarget.IMPORT_MARKDOWN_ZIP -> settingsQuery = ""
                                         SettingsSearchTarget.MIGRATE -> onMigrate()
@@ -936,6 +965,39 @@ fun SettingsScreen(
                     SettingsNavRow("回收站", onTrash)
                     SettingsRowDivider()
                     SettingsNavRow("已归档", onArchive)
+                    SettingsRowDivider()
+                    SettingsNavRow(FavoriteExport.ACTION) {
+                        scope.launch {
+                            FavoriteExport.refuseIfAppLocked(
+                                container.settings.lockEnabled(),
+                                container.session.appUnlocked,
+                            )?.let { message ->
+                                exportFavoriteStatus = message
+                                return@launch
+                            }
+                            val plan = container.repo.favoriteExportPlan()
+                            if (plan.items.isEmpty()) {
+                                exportFavoriteStatus = FavoriteExport.EMPTY
+                            } else {
+                                exportFavoritePreview = FavoriteExport.confirmBody(plan.exported, plan.skippedLocked)
+                                exportFavoriteConfirm = true
+                            }
+                        }
+                    }
+                    Text(
+                        FavoriteExport.notice(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                    if (exportFavoriteStatus != null) {
+                        Text(
+                            exportFavoriteStatus!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
+                    }
                     SettingsRowDivider()
                     SettingsNavRow(UnfinishedTodos.TITLE, onUnfinishedTodos)
                     SettingsRowDivider()
@@ -1454,6 +1516,20 @@ fun SettingsScreen(
                 }) { Text(TagExport.CONFIRM) }
             },
             dismissButton = { TextButton(onClick = { exportTagConfirm = false }) { Text("取消") } },
+        )
+    }
+    if (exportFavoriteConfirm) {
+        AlertDialog(
+            onDismissRequest = { exportFavoriteConfirm = false },
+            title = { Text(FavoriteExport.ACTION) },
+            text = { Text(exportFavoritePreview) },
+            confirmButton = {
+                TextButton(onClick = {
+                    exportFavoriteConfirm = false
+                    exportFavoriteSaver.launch(FavoriteExport.FILE_NAME)
+                }) { Text(FavoriteExport.CONFIRM) }
+            },
+            dismissButton = { TextButton(onClick = { exportFavoriteConfirm = false }) { Text("取消") } },
         )
     }
 }
