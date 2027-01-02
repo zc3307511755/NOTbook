@@ -22,6 +22,8 @@ enum class SettingsSearchTarget {
     IMPORT_COUNTDOWN,
     EXPORT_TEMPLATES,
     IMPORT_TEMPLATES,
+    EXPORT_TAGS,
+    IMPORT_TAGS,
     CALENDAR_WEEK_START,
 }
 
@@ -50,6 +52,8 @@ object SettingsSearch {
         SettingsSearchItem("import-countdown", "导入倒数日", "从 Markdown 或文本文件新建倒数日，不会覆盖或删除已有倒数日。导入只留在本机。", listOf("导入倒数日", "倒数日", "导入", "Markdown", "文本"), SettingsSearchTarget.IMPORT_COUNTDOWN),
         SettingsSearchItem("export-templates", "导出模板", "把本机模板的名称和正文写成 Markdown。这不是加密备份。", listOf("导出模板", "模板", "导出", "Markdown"), SettingsSearchTarget.EXPORT_TEMPLATES),
         SettingsSearchItem("import-templates", "导入模板", "从 Markdown 或文本文件新建自定义模板，不会覆盖、重命名或删除已有模板。导入只留在本机。", listOf("导入模板", "模板", "导入", "Markdown", "文本"), SettingsSearchTarget.IMPORT_TEMPLATES),
+        SettingsSearchItem("export-tags", "导出标签", "把可见标签的名称、颜色和当前能看到的笔记数量写成 Markdown。这不是加密备份。", listOf("导出标签", "标签", "导出", "Markdown"), SettingsSearchTarget.EXPORT_TAGS),
+        SettingsSearchItem("import-tags", "导入标签", "从 Markdown 或文本文件新建标签名称和颜色，不会改已有同名标签，也不会把标签挂到笔记上。导入只留在本机。", listOf("导入标签", "标签", "导入", "Markdown", "文本"), SettingsSearchTarget.IMPORT_TAGS),
         SettingsSearchItem("calendar-week-start", "一周从哪天开始", "日历可以从周一或周日开始。默认仍是周一。这项选择只留在这台手机。", listOf("一周从哪天开始", "一周", "周一", "周日", "日历", "星期"), SettingsSearchTarget.CALENDAR_WEEK_START),
         SettingsSearchItem("import-markdown-zip", "导入 Markdown 压缩包", "从 Markdown 压缩包新建笔记，不会覆盖已有笔记。导入只留在本机。", listOf("导入", "Markdown", "压缩包", "zip", "笔记本"), SettingsSearchTarget.IMPORT_MARKDOWN_ZIP),
         SettingsSearchItem("reminders", "提醒", "每日写作提醒、通知、精确闹钟和稍后提醒。", listOf("提醒", "通知", "闹钟", "每日", "稍后", "推迟", "10分钟", "1小时"), SettingsSearchTarget.REMINDERS),
@@ -59,7 +63,7 @@ object SettingsSearch {
         SettingsSearchItem("account-password", "修改账号密码", "已登录时可修改账号密码。登录不会同步笔记。", listOf("密码", "账号", "修改密码"), SettingsSearchTarget.ACCOUNT),
         SettingsSearchItem("trash", "回收站", "恢复或彻底删除笔记。也可在回收站里搜索标题和正文。", listOf("回收站", "删除", "搜索回收站"), SettingsSearchTarget.TRASH),
         SettingsSearchItem("migrate", "局域网迁移", "在同一网络里迁移加密备份。", listOf("迁移", "局域网", "二维码"), SettingsSearchTarget.MIGRATE),
-        SettingsSearchItem("tags", "标签", "管理笔记标签，并可选择标签颜色。可按名称或笔记数量排序。", listOf("标签", "颜色", "标签颜色", "标签排序", "笔记数量"), SettingsSearchTarget.TAGS),
+        SettingsSearchItem("tags", "标签", "管理笔记标签，并可选择标签颜色。可按名称或笔记数量排序。可导出、导入和复制标签。", listOf("标签", "颜色", "标签颜色", "标签排序", "笔记数量", "导出标签", "导入标签", "复制标签"), SettingsSearchTarget.TAGS),
         SettingsSearchItem("templates", "笔记模板", "使用或编辑模板。可按默认顺序或名称排序。", listOf("模板", "模板排序", "默认顺序"), SettingsSearchTarget.TEMPLATES),
         SettingsSearchItem("update", "软件更新", "检查并安装新版本。", listOf("更新", "版本"), SettingsSearchTarget.UPDATE),
         SettingsSearchItem("widgets", "倒数日小部件", "选择小部件显示的倒数日。不选时优先置顶，再选最近即将到来的日子。", listOf("小部件", "小组件", "倒数日", "桌面"), SettingsSearchTarget.WIDGETS),
