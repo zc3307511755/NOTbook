@@ -17,9 +17,11 @@ import app.superbook.notes.domain.RecentOpenEntry
 import app.superbook.notes.domain.RecentOpenMath
 import app.superbook.notes.domain.RecentSearchMath
 import app.superbook.notes.domain.ReminderSnoozeRecord
+import app.superbook.notes.domain.ArchiveSort
 import app.superbook.notes.domain.FavoriteSort
 import app.superbook.notes.domain.TagNotesSort
 import app.superbook.notes.domain.TimelineSort
+import app.superbook.notes.domain.TrashSort
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -76,6 +78,8 @@ data class AppSettings(
     val moveCompletedTodosDown: Boolean = false,
     val favoritesSort: String = FavoriteSort.DEFAULT,
     val tagNotesSort: String = TagNotesSort.DEFAULT,
+    val archiveSort: String = ArchiveSort.DEFAULT,
+    val trashSort: String = TrashSort.DEFAULT,
 )
 
 class SettingsStore(private val context: Context) {
@@ -126,6 +130,8 @@ class SettingsStore(private val context: Context) {
         val moveCompletedTodosDown = booleanPreferencesKey("move_completed_todos_down")
         val favoritesSort = stringPreferencesKey("favorites_sort")
         val tagNotesSort = stringPreferencesKey("tag_notes_sort")
+        val archiveSort = stringPreferencesKey("archive_sort")
+        val trashSort = stringPreferencesKey("trash_sort")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -174,6 +180,8 @@ class SettingsStore(private val context: Context) {
             moveCompletedTodosDown = p[Keys.moveCompletedTodosDown] ?: false,
             favoritesSort = FavoriteSort.normalize(p[Keys.favoritesSort]),
             tagNotesSort = TagNotesSort.normalize(p[Keys.tagNotesSort]),
+            archiveSort = ArchiveSort.normalize(p[Keys.archiveSort]),
+            trashSort = TrashSort.normalize(p[Keys.trashSort]),
         )
     }
 
@@ -345,6 +353,14 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setTagNotesSort(value: String) = context.dataStore.edit {
         it[Keys.tagNotesSort] = TagNotesSort.normalize(value)
+    }
+
+    suspend fun setArchiveSort(value: String) = context.dataStore.edit {
+        it[Keys.archiveSort] = ArchiveSort.normalize(value)
+    }
+
+    suspend fun setTrashSort(value: String) = context.dataStore.edit {
+        it[Keys.trashSort] = TrashSort.normalize(value)
     }
 
     suspend fun rememberRecentOpen(uuid: String, openedAt: Long = System.currentTimeMillis()) {

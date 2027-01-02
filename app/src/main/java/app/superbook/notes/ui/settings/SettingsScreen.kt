@@ -71,6 +71,8 @@ import app.superbook.notes.domain.LocalBackupNotice
 import app.superbook.notes.domain.ReminderMath
 import app.superbook.notes.domain.AllNotesMarkdownExport
 import app.superbook.notes.domain.AllNotesMarkdownImport
+import app.superbook.notes.domain.CountdownExport
+import app.superbook.notes.domain.CountdownExportItem
 import app.superbook.notes.domain.MarkdownCodec
 import app.superbook.notes.export.MarkdownZipImporter
 import app.superbook.notes.domain.SettingsSearch
@@ -139,6 +141,9 @@ fun SettingsScreen(
     var exportAllConfirm by remember { mutableStateOf(false) }
     var exportAllPreview by remember { mutableStateOf("") }
     var exportAllStatus by remember { mutableStateOf<String?>(null) }
+    var exportCountdownConfirm by remember { mutableStateOf(false) }
+    var exportCountdownPreview by remember { mutableStateOf("") }
+    var exportCountdownStatus by remember { mutableStateOf<String?>(null) }
     val exportAllSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
@@ -154,6 +159,37 @@ fun SettingsScreen(
                 exportAllStatus = AllNotesMarkdownExport.resultMessage(result.exported, result.skippedLocked)
             }.onFailure {
                 exportAllStatus = it.message ?: "无法导出全部笔记"
+            }
+        }
+    }
+    val exportCountdownSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(CountdownExport.MIME)) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                CountdownExport.refuseIfAppLocked(
+                    container.settings.lockEnabled(),
+                    container.session.appUnlocked,
+                )?.let { error(it) }
+                val items = container.repo.allCountdowns().map { item ->
+                    CountdownExportItem(
+                        title = item.title,
+                        eventAt = item.eventAt,
+                        repeatYearly = item.repeatYearly,
+                        pinned = item.pinned,
+                    )
+                }
+                if (items.isEmpty()) error(CountdownExport.EMPTY)
+                val markdown = CountdownExport.markdown(items)
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(markdown.toByteArray(Charsets.UTF_8))
+                    } ?: error(CountdownExport.WRITE_FAILED)
+                }
+                items.size
+            }.onSuccess { count ->
+                exportCountdownStatus = "${CountdownExport.SUCCESS} 共 $count 个。"
+            }.onFailure {
+                exportCountdownStatus = it.message ?: "无法导出倒数日"
             }
         }
     }
@@ -285,6 +321,7 @@ fun SettingsScreen(
                                         SettingsSearchTarget.ARCHIVE -> onArchive()
                                         SettingsSearchTarget.UNFINISHED_TODOS -> onUnfinishedTodos()
                                         SettingsSearchTarget.EXPORT_ALL_MARKDOWN -> settingsQuery = ""
+                                        SettingsSearchTarget.EXPORT_COUNTDOWN -> settingsQuery = ""
                                         SettingsSearchTarget.IMPORT_MARKDOWN_ZIP -> settingsQuery = ""
                                         SettingsSearchTarget.MIGRATE -> onMigrate()
                                         SettingsSearchTarget.TAGS -> onTags()
@@ -781,6 +818,39 @@ fun SettingsScreen(
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                         )
                     }
+                    SettingsRowDivider()
+                    SettingsNavRow(CountdownExport.ACTION) {
+                        scope.launch {
+                            CountdownExport.refuseIfAppLocked(
+                                container.settings.lockEnabled(),
+                                container.session.appUnlocked,
+                            )?.let { message ->
+                                exportCountdownStatus = message
+                                return@launch
+                            }
+                            val count = container.repo.allCountdowns().size
+                            if (count <= 0) {
+                                exportCountdownStatus = CountdownExport.EMPTY
+                            } else {
+                                exportCountdownPreview = CountdownExport.confirmBody(count)
+                                exportCountdownConfirm = true
+                            }
+                        }
+                    }
+                    Text(
+                        CountdownExport.notice(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                    if (exportCountdownStatus != null) {
+                        Text(
+                            exportCountdownStatus!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
+                    }
                     if (markdownImportError != null) {
                         Text(
                             markdownImportError!!,
@@ -994,6 +1064,20 @@ fun SettingsScreen(
                 }) { Text(AllNotesMarkdownExport.CONFIRM) }
             },
             dismissButton = { TextButton(onClick = { exportAllConfirm = false }) { Text("取消") } },
+        )
+    }
+    if (exportCountdownConfirm) {
+        AlertDialog(
+            onDismissRequest = { exportCountdownConfirm = false },
+            title = { Text(CountdownExport.ACTION) },
+            text = { Text(exportCountdownPreview) },
+            confirmButton = {
+                TextButton(onClick = {
+                    exportCountdownConfirm = false
+                    exportCountdownSaver.launch(CountdownExport.FILE_NAME)
+                }) { Text(CountdownExport.CONFIRM) }
+            },
+            dismissButton = { TextButton(onClick = { exportCountdownConfirm = false }) { Text("取消") } },
         )
     }
 }

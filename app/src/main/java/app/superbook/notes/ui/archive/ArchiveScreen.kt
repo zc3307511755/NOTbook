@@ -1,5 +1,6 @@
 package app.superbook.notes.ui.archive
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -9,6 +10,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -21,9 +27,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import app.superbook.notes.AppContainer
+import app.superbook.notes.data.prefs.AppSettings
+import app.superbook.notes.domain.AccessibilityCopy
 import app.superbook.notes.domain.ArchiveSearch
+import app.superbook.notes.domain.ArchiveSort
+import app.superbook.notes.domain.ArchiveSortNote
 import app.superbook.notes.domain.NoteArchive
 import app.superbook.notes.ui.components.EmptyStateMotion
 import app.superbook.notes.ui.components.GlassSurface
@@ -38,15 +51,32 @@ import java.util.Locale
 fun ArchiveScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String) -> Unit) {
     val notes by container.repo.observeArchived().collectAsState(initial = emptyList())
     val notebooks by container.repo.notebooks().collectAsState(initial = emptyList())
+    val settings by container.settings.settings.collectAsState(initial = AppSettings())
     val names = notebooks.associate { it.uuid to it.name }
     val sessionRev by container.session.revision.collectAsState()
+    val sort = ArchiveSort.normalize(settings.archiveSort)
     val scope = rememberCoroutineScope()
     var lockedIds by remember { mutableStateOf(setOf<String>()) }
     var status by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
     var searchedNotes by remember { mutableStateOf(notes) }
     val searching = query.isNotBlank()
-    val visibleNotes = if (query.isBlank()) notes else searchedNotes
+    val source = if (query.isBlank()) notes else searchedNotes
+    val visibleNotes = remember(source, sort, lockedIds, sessionRev) {
+        val arranged = ArchiveSort.arrange(
+            source.map { note ->
+                ArchiveSortNote(
+                    uuid = note.uuid,
+                    title = if (note.uuid in lockedIds) NoteArchive.LOCKED_TITLE else container.repo.displayTitle(note),
+                    updatedAt = note.updatedAt,
+                    archivedAt = note.archivedAt,
+                )
+            },
+            sort,
+        )
+        val byId = source.associateBy { it.uuid }
+        arranged.mapNotNull { byId[it.uuid] }
+    }
     val noSearchHits = searching && visibleNotes.isEmpty()
 
     LaunchedEffect(notes, sessionRev) {
@@ -73,6 +103,33 @@ fun ArchiveScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String) 
             if (searching) {
                 TextButton(onClick = { query = "" }, modifier = Modifier.padding(horizontal = 8.dp)) {
                     Text(ArchiveSearch.CLEAR)
+                }
+            }
+            if (notes.isNotEmpty() || searching) {
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    listOf(ArchiveSort.ARCHIVED, ArchiveSort.UPDATED, ArchiveSort.TITLE).forEach { mode ->
+                        val selectedSort = sort == mode
+                        val label = ArchiveSort.label(mode)
+                        FilterChip(
+                            selected = selectedSort,
+                            onClick = { scope.launch { container.settings.setArchiveSort(mode) } },
+                            label = {
+                                Text(if (selectedSort) "${AccessibilityCopy.selectedCue()} $label" else label)
+                            },
+                            leadingIcon = if (selectedSort) {
+                                { Icon(Icons.Filled.Check, contentDescription = null) }
+                            } else {
+                                null
+                            },
+                            modifier = Modifier.semantics {
+                                contentDescription = AccessibilityCopy.chipContentDescription("排序$label", selectedSort)
+                                stateDescription = if (selectedSort) "已选中" else "未选中"
+                            },
+                        )
+                    }
                 }
             }
             if (status != null) {
