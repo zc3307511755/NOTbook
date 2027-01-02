@@ -71,8 +71,10 @@ import app.superbook.notes.domain.LocalBackupNotice
 import app.superbook.notes.domain.ReminderMath
 import app.superbook.notes.domain.AllNotesMarkdownExport
 import app.superbook.notes.domain.AllNotesMarkdownImport
+import app.superbook.notes.domain.CalendarWeekStart
 import app.superbook.notes.domain.CountdownExport
 import app.superbook.notes.domain.CountdownExportItem
+import app.superbook.notes.domain.CountdownImport
 import app.superbook.notes.domain.MarkdownCodec
 import app.superbook.notes.export.MarkdownZipImporter
 import app.superbook.notes.domain.SettingsSearch
@@ -144,6 +146,8 @@ fun SettingsScreen(
     var exportCountdownConfirm by remember { mutableStateOf(false) }
     var exportCountdownPreview by remember { mutableStateOf("") }
     var exportCountdownStatus by remember { mutableStateOf<String?>(null) }
+    var importCountdownStatus by remember { mutableStateOf<String?>(null) }
+    var importCountdownError by remember { mutableStateOf<String?>(null) }
     val exportAllSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
@@ -190,6 +194,32 @@ fun SettingsScreen(
                 exportCountdownStatus = "${CountdownExport.SUCCESS} 共 $count 个。"
             }.onFailure {
                 exportCountdownStatus = it.message ?: "无法导出倒数日"
+            }
+        }
+    }
+    val importCountdownPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                CountdownImport.refuseIfAppLocked(
+                    container.settings.lockEnabled(),
+                    container.session.appUnlocked,
+                )?.let { error(it) }
+                val length = container.files.lengthOf(uri)
+                if (length > Limits.MAX_COUNTDOWN_IMPORT_BYTES) error(CountdownImport.TOO_LARGE)
+                val text = withContext(Dispatchers.IO) {
+                    container.files.readUriCapped(uri, Limits.MAX_COUNTDOWN_IMPORT_BYTES).toString(Charsets.UTF_8)
+                }
+                val parsed = CountdownImport.parse(text)
+                if (parsed.items.isEmpty()) error(CountdownImport.EMPTY)
+                val imported = container.repo.importCountdownDays(parsed.items)
+                CountdownImport.resultMessage(imported, parsed.skipped)
+            }.onSuccess { message ->
+                importCountdownError = null
+                importCountdownStatus = message
+            }.onFailure {
+                importCountdownStatus = null
+                importCountdownError = it.message ?: CountdownImport.UNREADABLE
             }
         }
     }
@@ -322,6 +352,8 @@ fun SettingsScreen(
                                         SettingsSearchTarget.UNFINISHED_TODOS -> onUnfinishedTodos()
                                         SettingsSearchTarget.EXPORT_ALL_MARKDOWN -> settingsQuery = ""
                                         SettingsSearchTarget.EXPORT_COUNTDOWN -> settingsQuery = ""
+                                        SettingsSearchTarget.IMPORT_COUNTDOWN -> settingsQuery = ""
+                                        SettingsSearchTarget.CALENDAR_WEEK_START -> settingsQuery = ""
                                         SettingsSearchTarget.IMPORT_MARKDOWN_ZIP -> settingsQuery = ""
                                         SettingsSearchTarget.MIGRATE -> onMigrate()
                                         SettingsSearchTarget.TAGS -> onTags()
@@ -401,6 +433,21 @@ fun SettingsScreen(
                     }
                     Text(
                         "默认是标准，也就是当前列表文字大小。这项选择只影响时间线和笔记本里的笔记卡片，不改编辑器正文，并留在这台手机。锁定笔记的标题仍然隐藏。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(CalendarWeekStart.TITLE, style = MaterialTheme.typography.bodyMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(CalendarWeekStart.MONDAY, CalendarWeekStart.SUNDAY).forEach { id ->
+                            FilterChip(
+                                selected = CalendarWeekStart.normalize(settings.calendarWeekStart) == id,
+                                onClick = { scope.launch { container.settings.setCalendarWeekStart(id) } },
+                                label = { Text(CalendarWeekStart.label(id)) },
+                            )
+                        }
+                    }
+                    Text(
+                        CalendarWeekStart.HINT,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -848,6 +895,42 @@ fun SettingsScreen(
                             exportCountdownStatus!!,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
+                    }
+                    SettingsRowDivider()
+                    SettingsNavRow(CountdownImport.ACTION) {
+                        scope.launch {
+                            CountdownImport.refuseIfAppLocked(
+                                container.settings.lockEnabled(),
+                                container.session.appUnlocked,
+                            )?.let { message ->
+                                importCountdownError = message
+                                importCountdownStatus = null
+                                return@launch
+                            }
+                            importCountdownError = null
+                            importCountdownPicker.launch(CountdownImport.PICKER_TYPES)
+                        }
+                    }
+                    Text(
+                        CountdownImport.NOTICE,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                    if (importCountdownStatus != null) {
+                        Text(
+                            importCountdownStatus!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
+                    }
+                    if (importCountdownError != null) {
+                        Text(
+                            importCountdownError!!,
+                            color = MaterialTheme.colorScheme.error,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                         )
                     }

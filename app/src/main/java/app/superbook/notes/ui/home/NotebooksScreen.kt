@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -49,6 +51,9 @@ import app.superbook.notes.ui.components.GlassSurface
 import app.superbook.notes.domain.MarkdownCodec
 import app.superbook.notes.domain.NotebookColors
 import app.superbook.notes.domain.NotebookDuplicate
+import app.superbook.notes.data.prefs.AppSettings
+import app.superbook.notes.domain.NotebookListSort
+import app.superbook.notes.domain.NotebookListSortItem
 import app.superbook.notes.domain.NotebookLiveCount
 import app.superbook.notes.domain.NotebookNameSearch
 import app.superbook.notes.domain.NotebookNoteSearch
@@ -60,6 +65,7 @@ import app.superbook.notes.ui.components.TagColorDot
 import app.superbook.notes.export.MarkdownExporter
 import app.superbook.notes.export.PdfExporter
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import app.superbook.notes.ui.components.SecondaryScaffold
@@ -78,13 +84,32 @@ fun NotebooksScreen(
     val notebooks by container.repo.notebooks().collectAsState(initial = emptyList())
     val liveNotes by container.repo.observeActiveNotes().collectAsState(initial = emptyList())
     val sessionRev by container.session.revision.collectAsState()
+    val settings by container.settings.settings.collectAsState(initial = AppSettings())
+    val sort = NotebookListSort.normalize(settings.notebookListSort)
     val counts = NotebookLiveCount.countsByNotebook(liveNotes)
     val uncategorizedCount = NotebookLiveCount.uncategorizedCount(liveNotes)
     val scope = rememberCoroutineScope()
     var creating by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
-    val visibleNotebooks = NotebookNameSearch.filter(notebooks, query)
+    val filteredNotebooks = NotebookNameSearch.filter(notebooks, query)
+    val visibleNotebooks = remember(filteredNotebooks, sort, counts, sessionRev) {
+        val arranged = NotebookListSort.arrange(
+            filteredNotebooks.mapIndexed { index, notebook ->
+                val unlocked = sessionRev >= 0 && container.session.isNotebookUnlocked(notebook.uuid)
+                NotebookListSortItem(
+                    uuid = notebook.uuid,
+                    name = notebook.name,
+                    pinned = notebook.pinnedAt != null,
+                    liveCount = if (NotebookLiveCount.revealsHiddenCount(notebook, unlocked)) null else (counts[notebook.uuid] ?: 0),
+                    manualIndex = index,
+                )
+            },
+            sort,
+        )
+        val byId = filteredNotebooks.associateBy { it.uuid }
+        arranged.mapNotNull { byId[it.uuid] }
+    }
     val showUncategorized = NotebookNameSearch.matches(NotebookLiveCount.UNCATEGORIZED_LABEL, query)
     val searching = query.isNotBlank()
     var coloringId by remember { mutableStateOf<String?>(null) }
@@ -116,6 +141,26 @@ fun NotebooksScreen(
             TextButton(onClick = { query = "" }, modifier = Modifier.padding(horizontal = 8.dp)) {
                 Text(NotebookNameSearch.CLEAR)
             }
+        }
+        Row(
+            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            listOf(NotebookListSort.MANUAL, NotebookListSort.NAME, NotebookListSort.COUNT).forEach { mode ->
+                FilterChip(
+                    selected = sort == mode,
+                    onClick = { scope.launch { container.settings.setNotebookListSort(mode) } },
+                    label = { Text(NotebookListSort.label(mode)) },
+                )
+            }
+        }
+        if (!NotebookListSort.showsManualMove(sort)) {
+            Text(
+                NotebookListSort.MANUAL_ONLY_MOVE,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp),
+            )
         }
         if (notebooks.isEmpty() && !showUncategorized) {
             EmptyStateMotion("还没有笔记本", "点右下角按钮新建一个。", Modifier.weight(1f))
@@ -192,14 +237,16 @@ fun NotebooksScreen(
                             TextButton(
                                 onClick = { scope.launch { container.repo.pinNotebook(nb.uuid, nb.pinnedAt == null) } },
                             ) { Text(NotebookPin.label(nb.pinnedAt != null)) }
-                            TextButton(
-                                onClick = { scope.launch { container.repo.moveNotebook(nb.uuid, -1) } },
-                                enabled = NotebookOrder.canMoveUp(ids, nb.uuid),
-                            ) { Text(NotebookOrder.UP) }
-                            TextButton(
-                                onClick = { scope.launch { container.repo.moveNotebook(nb.uuid, 1) } },
-                                enabled = NotebookOrder.canMoveDown(ids, nb.uuid),
-                            ) { Text(NotebookOrder.DOWN) }
+                            if (NotebookListSort.showsManualMove(sort)) {
+                                TextButton(
+                                    onClick = { scope.launch { container.repo.moveNotebook(nb.uuid, -1) } },
+                                    enabled = NotebookOrder.canMoveUp(ids, nb.uuid),
+                                ) { Text(NotebookOrder.UP) }
+                                TextButton(
+                                    onClick = { scope.launch { container.repo.moveNotebook(nb.uuid, 1) } },
+                                    enabled = NotebookOrder.canMoveDown(ids, nb.uuid),
+                                ) { Text(NotebookOrder.DOWN) }
+                            }
                             TextButton(
                                 onClick = {
                                     if (nb.encrypted && !container.session.isNotebookUnlocked(nb.uuid)) {

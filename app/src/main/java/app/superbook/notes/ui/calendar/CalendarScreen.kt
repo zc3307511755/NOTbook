@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -35,9 +36,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.superbook.notes.AppContainer
 import app.superbook.notes.data.db.NoteEntity
+import app.superbook.notes.data.prefs.AppSettings
 import app.superbook.notes.domain.CalendarNoteStamp
 import app.superbook.notes.domain.CalendarNotes
 import app.superbook.notes.domain.CalendarTimeMode
+import app.superbook.notes.domain.CalendarWeekStart
 import app.superbook.notes.ui.components.EmptyStateMotion
 import app.superbook.notes.ui.components.SecondaryScaffold
 import app.superbook.notes.ui.home.NoteCard
@@ -54,6 +57,8 @@ fun CalendarScreen(
     onCreated: (String) -> Unit,
 ) {
     val zone = remember { TimeZone.getDefault() }
+    val settings by container.settings.settings.collectAsState(initial = AppSettings())
+    val weekStart = CalendarWeekStart.normalize(settings.calendarWeekStart)
     val today = remember { Calendar.getInstance(zone) }
     var year by remember { mutableIntStateOf(today.get(Calendar.YEAR)) }
     var month by remember { mutableIntStateOf(today.get(Calendar.MONTH) + 1) }
@@ -83,7 +88,7 @@ fun CalendarScreen(
         CalendarNotes.monthMarks(stamps, year, month, mode, zone).associate { it.day to it.count }
     }
     val days = CalendarNotes.daysInMonth(year, month, zone)
-    val lead = CalendarNotes.weekdayOfFirst(year, month, zone)
+    val lead = CalendarNotes.weekdayOfFirst(year, month, zone, weekStart)
 
     SecondaryScaffold(
         title = "日历",
@@ -136,7 +141,7 @@ fun CalendarScreen(
                 modifier = Modifier.padding(vertical = 8.dp),
             )
             Row(Modifier.fillMaxWidth()) {
-                listOf("一", "二", "三", "四", "五", "六", "日").forEach { label ->
+                CalendarWeekStart.headerLabels(weekStart).forEach { label ->
                     Text(label, modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }

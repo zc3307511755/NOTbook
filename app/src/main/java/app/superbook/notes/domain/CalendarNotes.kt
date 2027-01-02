@@ -99,12 +99,21 @@ object CalendarNotes {
         }.getActualMaximum(Calendar.DAY_OF_MONTH)
     }
 
-    fun weekdayOfFirst(year: Int, month: Int, zone: TimeZone = TimeZone.getDefault()): Int {
+    fun weekdayOfFirst(
+        year: Int,
+        month: Int,
+        zone: TimeZone = TimeZone.getDefault(),
+        weekStart: String = CalendarWeekStart.MONDAY,
+    ): Int {
         val cal = Calendar.getInstance(zone).apply {
             clear()
             set(year, month - 1, 1)
         }
         val dow = cal.get(Calendar.DAY_OF_WEEK)
-        return if (dow == Calendar.SUNDAY) 6 else dow - Calendar.MONDAY
+        return if (CalendarWeekStart.normalize(weekStart) == CalendarWeekStart.SUNDAY) {
+            dow - Calendar.SUNDAY
+        } else {
+            if (dow == Calendar.SUNDAY) 6 else dow - Calendar.MONDAY
+        }
     }
 }

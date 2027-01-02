@@ -18,7 +18,9 @@ import app.superbook.notes.domain.RecentOpenMath
 import app.superbook.notes.domain.RecentSearchMath
 import app.superbook.notes.domain.ReminderSnoozeRecord
 import app.superbook.notes.domain.ArchiveSort
+import app.superbook.notes.domain.CalendarWeekStart
 import app.superbook.notes.domain.FavoriteSort
+import app.superbook.notes.domain.NotebookListSort
 import app.superbook.notes.domain.TagNotesSort
 import app.superbook.notes.domain.TimelineSort
 import app.superbook.notes.domain.TrashSort
@@ -80,6 +82,8 @@ data class AppSettings(
     val tagNotesSort: String = TagNotesSort.DEFAULT,
     val archiveSort: String = ArchiveSort.DEFAULT,
     val trashSort: String = TrashSort.DEFAULT,
+    val calendarWeekStart: String = CalendarWeekStart.DEFAULT,
+    val notebookListSort: String = NotebookListSort.DEFAULT,
 )
 
 class SettingsStore(private val context: Context) {
@@ -132,6 +136,8 @@ class SettingsStore(private val context: Context) {
         val tagNotesSort = stringPreferencesKey("tag_notes_sort")
         val archiveSort = stringPreferencesKey("archive_sort")
         val trashSort = stringPreferencesKey("trash_sort")
+        val calendarWeekStart = stringPreferencesKey("calendar_week_start")
+        val notebookListSort = stringPreferencesKey("notebook_list_sort")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -182,6 +188,8 @@ class SettingsStore(private val context: Context) {
             tagNotesSort = TagNotesSort.normalize(p[Keys.tagNotesSort]),
             archiveSort = ArchiveSort.normalize(p[Keys.archiveSort]),
             trashSort = TrashSort.normalize(p[Keys.trashSort]),
+            calendarWeekStart = CalendarWeekStart.normalize(p[Keys.calendarWeekStart]),
+            notebookListSort = NotebookListSort.normalize(p[Keys.notebookListSort]),
         )
     }
 
@@ -361,6 +369,14 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setTrashSort(value: String) = context.dataStore.edit {
         it[Keys.trashSort] = TrashSort.normalize(value)
+    }
+
+    suspend fun setCalendarWeekStart(value: String) = context.dataStore.edit {
+        it[Keys.calendarWeekStart] = CalendarWeekStart.normalize(value)
+    }
+
+    suspend fun setNotebookListSort(value: String) = context.dataStore.edit {
+        it[Keys.notebookListSort] = NotebookListSort.normalize(value)
     }
 
     suspend fun rememberRecentOpen(uuid: String, openedAt: Long = System.currentTimeMillis()) {
