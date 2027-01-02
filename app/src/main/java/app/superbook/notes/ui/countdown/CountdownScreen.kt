@@ -46,6 +46,8 @@ import app.superbook.notes.data.db.CountdownEntity
 import app.superbook.notes.domain.CountdownDuplicate
 import app.superbook.notes.domain.CountdownExport
 import app.superbook.notes.domain.CountdownExportItem
+import app.superbook.notes.domain.CountdownImport
+import app.superbook.notes.domain.Limits
 import app.superbook.notes.domain.CountdownMath
 import app.superbook.notes.domain.CountdownNameSearch
 import app.superbook.notes.domain.LocalDates
@@ -79,6 +81,8 @@ fun CountdownScreen(container: AppContainer, focusId: String? = null, createSign
     var exportConfirm by remember { mutableStateOf(false) }
     var exportPreview by remember { mutableStateOf("") }
     var exportStatus by remember { mutableStateOf<String?>(null) }
+    var importStatus by remember { mutableStateOf<String?>(null) }
+    var importError by remember { mutableStateOf<String?>(null) }
     val searching = query.isNotBlank()
     val visibleItems = CountdownNameSearch.filter(items, query) { it.title }
     val noSearchHits = searching && visibleItems.isEmpty() && items.isNotEmpty()
@@ -112,6 +116,32 @@ fun CountdownScreen(container: AppContainer, focusId: String? = null, createSign
                 exportStatus = "${CountdownExport.SUCCESS} 共 $count 个。"
             }.onFailure {
                 exportStatus = it.message ?: "无法导出倒数日"
+            }
+        }
+    }
+    val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                CountdownImport.refuseIfAppLocked(
+                    container.settings.lockEnabled(),
+                    container.session.appUnlocked,
+                )?.let { error(it) }
+                val length = container.files.lengthOf(uri)
+                if (length > Limits.MAX_COUNTDOWN_IMPORT_BYTES) error(CountdownImport.TOO_LARGE)
+                val text = withContext(Dispatchers.IO) {
+                    container.files.readUriCapped(uri, Limits.MAX_COUNTDOWN_IMPORT_BYTES).toString(Charsets.UTF_8)
+                }
+                val parsed = CountdownImport.parse(text)
+                if (parsed.items.isEmpty()) error(CountdownImport.EMPTY)
+                val imported = container.repo.importCountdownDays(parsed.items)
+                CountdownImport.resultMessage(imported, parsed.skipped)
+            }.onSuccess { message ->
+                importError = null
+                importStatus = message
+            }.onFailure {
+                importStatus = null
+                importError = it.message ?: CountdownImport.UNREADABLE
             }
         }
     }
@@ -169,6 +199,44 @@ fun CountdownScreen(container: AppContainer, focusId: String? = null, createSign
                 exportStatus!!,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
+            )
+        }
+        TextButton(
+            onClick = {
+                scope.launch {
+                    CountdownImport.refuseIfAppLocked(
+                        container.settings.lockEnabled(),
+                        container.session.appUnlocked,
+                    )?.let { message ->
+                        importError = message
+                        importStatus = null
+                        return@launch
+                    }
+                    importError = null
+                    importPicker.launch(CountdownImport.PICKER_TYPES)
+                }
+            },
+            modifier = Modifier.padding(horizontal = 8.dp),
+        ) { Text(CountdownImport.ACTION) }
+        Text(
+            CountdownImport.NOTICE,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp),
+        )
+        if (importStatus != null) {
+            Text(
+                importStatus!!,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
+            )
+        }
+        if (importError != null) {
+            Text(
+                importError!!,
+                color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
             )
         }

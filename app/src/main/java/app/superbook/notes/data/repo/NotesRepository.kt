@@ -1535,6 +1535,26 @@ class NotesRepository(
 
     suspend fun upsertReminder(reminder: ReminderEntity) = db.reminders().upsert(reminder)
     suspend fun deleteReminder(uuid: String) = db.reminders().delete(uuid)
+    suspend fun importCountdownDays(items: List<app.superbook.notes.domain.CountdownImportItem>): Int {
+        val now = System.currentTimeMillis()
+        items.forEachIndexed { index, item ->
+            upsertCountdown(
+                CountdownEntity(
+                    uuid = UUID.randomUUID().toString(),
+                    title = item.title.trim().ifBlank { "未命名日子" },
+                    eventAt = item.eventAt,
+                    countDown = true,
+                    repeatYearly = item.repeatYearly,
+                    backgroundPath = null,
+                    createdAt = now + index,
+                    updatedAt = now + index,
+                    pinned = item.pinned,
+                ),
+            )
+        }
+        return items.size
+    }
+
     suspend fun upsertCountdown(item: CountdownEntity) {
         val previous = db.countdowns().get(item.uuid)?.backgroundPath
         db.countdowns().upsert(item)
