@@ -19,11 +19,13 @@ import app.superbook.notes.domain.RecentSearchMath
 import app.superbook.notes.domain.ReminderSnoozeRecord
 import app.superbook.notes.domain.ArchiveSort
 import app.superbook.notes.domain.CalendarWeekStart
+import app.superbook.notes.domain.CountdownListSort
 import app.superbook.notes.domain.FavoriteSort
 import app.superbook.notes.domain.NotebookListSort
 import app.superbook.notes.domain.TagNotesSort
 import app.superbook.notes.domain.TimelineSort
 import app.superbook.notes.domain.TrashSort
+import app.superbook.notes.domain.UnfinishedTodoSort
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -84,6 +86,8 @@ data class AppSettings(
     val trashSort: String = TrashSort.DEFAULT,
     val calendarWeekStart: String = CalendarWeekStart.DEFAULT,
     val notebookListSort: String = NotebookListSort.DEFAULT,
+    val countdownListSort: String = CountdownListSort.DEFAULT,
+    val unfinishedTodoSort: String = UnfinishedTodoSort.DEFAULT,
 )
 
 class SettingsStore(private val context: Context) {
@@ -138,6 +142,8 @@ class SettingsStore(private val context: Context) {
         val trashSort = stringPreferencesKey("trash_sort")
         val calendarWeekStart = stringPreferencesKey("calendar_week_start")
         val notebookListSort = stringPreferencesKey("notebook_list_sort")
+        val countdownListSort = stringPreferencesKey("countdown_list_sort")
+        val unfinishedTodoSort = stringPreferencesKey("unfinished_todo_sort")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -190,6 +196,8 @@ class SettingsStore(private val context: Context) {
             trashSort = TrashSort.normalize(p[Keys.trashSort]),
             calendarWeekStart = CalendarWeekStart.normalize(p[Keys.calendarWeekStart]),
             notebookListSort = NotebookListSort.normalize(p[Keys.notebookListSort]),
+            countdownListSort = CountdownListSort.normalize(p[Keys.countdownListSort]),
+            unfinishedTodoSort = UnfinishedTodoSort.normalize(p[Keys.unfinishedTodoSort]),
         )
     }
 
@@ -377,6 +385,14 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setNotebookListSort(value: String) = context.dataStore.edit {
         it[Keys.notebookListSort] = NotebookListSort.normalize(value)
+    }
+
+    suspend fun setCountdownListSort(value: String) = context.dataStore.edit {
+        it[Keys.countdownListSort] = CountdownListSort.normalize(value)
+    }
+
+    suspend fun setUnfinishedTodoSort(value: String) = context.dataStore.edit {
+        it[Keys.unfinishedTodoSort] = UnfinishedTodoSort.normalize(value)
     }
 
     suspend fun rememberRecentOpen(uuid: String, openedAt: Long = System.currentTimeMillis()) {

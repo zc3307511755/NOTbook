@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,12 +17,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -40,13 +45,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import app.superbook.notes.AppContainer
 import app.superbook.notes.data.db.CountdownEntity
+import app.superbook.notes.data.prefs.AppSettings
+import app.superbook.notes.domain.AccessibilityCopy
 import app.superbook.notes.domain.CountdownDuplicate
 import app.superbook.notes.domain.CountdownExport
 import app.superbook.notes.domain.CountdownExportItem
 import app.superbook.notes.domain.CountdownImport
+import app.superbook.notes.domain.CountdownListSort
+import app.superbook.notes.domain.CountdownListSortItem
 import app.superbook.notes.domain.Limits
 import app.superbook.notes.domain.CountdownMath
 import app.superbook.notes.domain.CountdownNameSearch
@@ -68,6 +80,8 @@ import java.util.UUID
 @Composable
 fun CountdownScreen(container: AppContainer, focusId: String? = null, createSignal: Int = 0) {
     val items by container.repo.countdowns().collectAsState(initial = emptyList())
+    val settings by container.settings.settings.collectAsState(initial = AppSettings())
+    val sort = CountdownListSort.normalize(settings.countdownListSort)
     val listState = rememberLazyListState()
     var editing by remember { mutableStateOf<CountdownEntity?>(null) }
     var creating by remember { mutableStateOf(false) }
@@ -84,7 +98,22 @@ fun CountdownScreen(container: AppContainer, focusId: String? = null, createSign
     var importStatus by remember { mutableStateOf<String?>(null) }
     var importError by remember { mutableStateOf<String?>(null) }
     val searching = query.isNotBlank()
-    val visibleItems = CountdownNameSearch.filter(items, query) { it.title }
+    val filteredItems = CountdownNameSearch.filter(items, query) { it.title }
+    val visibleItems = remember(filteredItems, sort) {
+        val arranged = CountdownListSort.arrange(
+            filteredItems.map { item ->
+                CountdownListSortItem(
+                    uuid = item.uuid,
+                    title = item.title,
+                    eventAt = item.eventAt,
+                    pinned = item.pinned,
+                )
+            },
+            sort,
+        )
+        val byId = filteredItems.associateBy { it.uuid }
+        arranged.mapNotNull { byId[it.uuid] }
+    }
     val noSearchHits = searching && visibleItems.isEmpty() && items.isNotEmpty()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -250,6 +279,31 @@ fun CountdownScreen(container: AppContainer, focusId: String? = null, createSign
             if (searching) {
                 TextButton(onClick = { query = "" }, modifier = Modifier.padding(horizontal = 8.dp)) {
                     Text(CountdownNameSearch.CLEAR)
+                }
+            }
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                listOf(CountdownListSort.DATE, CountdownListSort.NAME).forEach { mode ->
+                    val selectedSort = sort == mode
+                    val label = CountdownListSort.label(mode)
+                    FilterChip(
+                        selected = selectedSort,
+                        onClick = { scope.launch { container.settings.setCountdownListSort(mode) } },
+                        label = {
+                            Text(if (selectedSort) "${AccessibilityCopy.selectedCue()} $label" else label)
+                        },
+                        leadingIcon = if (selectedSort) {
+                            { Icon(Icons.Filled.Check, contentDescription = null) }
+                        } else {
+                            null
+                        },
+                        modifier = Modifier.semantics {
+                            contentDescription = AccessibilityCopy.chipContentDescription("排序$label", selectedSort)
+                            stateDescription = if (selectedSort) "已选中" else "未选中"
+                        },
+                    )
                 }
             }
         }
