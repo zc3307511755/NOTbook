@@ -28,6 +28,12 @@ import app.superbook.notes.domain.BatchFavorite
 import app.superbook.notes.domain.BatchFavoriteResult
 import app.superbook.notes.domain.BatchTagResult
 import app.superbook.notes.domain.BatchUnarchiveResult
+import app.superbook.notes.domain.BatchUnfavoriteResult
+import app.superbook.notes.domain.BatchRemoveTagResult
+import app.superbook.notes.domain.FavoriteExportItem
+import app.superbook.notes.domain.FavoriteExportPlan
+import app.superbook.notes.domain.FavoriteSearch
+import app.superbook.notes.domain.MarkdownCodec
 import app.superbook.notes.domain.UnusedTags
 import app.superbook.notes.domain.Limits
 import app.superbook.notes.domain.ArchiveSearch
@@ -797,6 +803,82 @@ class NotesRepository(
             changed += note.uuid
         }
         return BatchFavoriteResult(changedIds = changed, skippedLocked = skippedLocked, favorited = favorited)
+    }
+
+    suspend fun unfavoriteSelected(ids: List<String>): BatchUnfavoriteResult {
+        val unfavorited = mutableListOf<String>()
+        var skippedLocked = 0
+        ids.distinct().forEach { id ->
+            val note = db.notes().get(id) ?: return@forEach
+            if (note.deletedAt != null || note.archivedAt != null || note.favoritedAt == null) return@forEach
+            if (isNoteLocked(note)) {
+                skippedLocked++
+                return@forEach
+            }
+            favorite(id, false)
+            unfavorited += id
+        }
+        return BatchUnfavoriteResult(unfavoritedIds = unfavorited, skippedLocked = skippedLocked)
+    }
+
+    suspend fun visibleFavoriteNotes(): List<NoteEntity> = withContext(Dispatchers.IO) {
+        db.notes().all()
+            .filter {
+                FavoriteSearch.isLiveFavorite(
+                    favoritedAt = it.favoritedAt,
+                    deletedAt = it.deletedAt,
+                    archivedAt = it.archivedAt,
+                )
+            }
+            .filterVisible()
+            .sortedByDescending { it.favoritedAt ?: 0L }
+    }
+
+    suspend fun favoriteExportPlan(): FavoriteExportPlan = withContext(Dispatchers.IO) {
+        val liveFavorites = db.notes().all().filter {
+            FavoriteSearch.isLiveFavorite(
+                favoritedAt = it.favoritedAt,
+                deletedAt = it.deletedAt,
+                archivedAt = it.archivedAt,
+            )
+        }
+        var skippedLocked = 0
+        val items = mutableListOf<FavoriteExportItem>()
+        liveFavorites.sortedByDescending { it.favoritedAt ?: 0L }.forEach { note ->
+            if (isNoteLocked(note)) {
+                skippedLocked++
+                return@forEach
+            }
+            val title = displayTitle(note)
+            val body = MarkdownCodec.exportDocument(decodeDocument(note))
+            items += FavoriteExportItem(title = title, body = body)
+        }
+        FavoriteExportPlan(items = items, skippedLocked = skippedLocked)
+    }
+
+    suspend fun removeTagFromNote(noteUuid: String, tagUuid: String) {
+        requireOpenNote(noteUuid)
+        db.noteTags().delete(noteUuid, tagUuid)
+        changed()
+    }
+
+    suspend fun removeTagFromSelected(tagUuid: String, ids: List<String>): BatchRemoveTagResult {
+        val tag = db.tags().get(tagUuid) ?: error("标签不存在")
+        val changedIds = mutableListOf<String>()
+        var skippedLocked = 0
+        ids.distinct().forEach { id ->
+            val note = db.notes().get(id) ?: return@forEach
+            if (note.deletedAt != null || note.archivedAt != null) return@forEach
+            if (isNoteLocked(note)) {
+                skippedLocked++
+                return@forEach
+            }
+            val current = db.noteTags().tagIdsForNote(id)
+            if (tagUuid !in current) return@forEach
+            removeTagFromNote(id, tagUuid)
+            changedIds += id
+        }
+        return BatchRemoveTagResult(changedIds = changedIds, skippedLocked = skippedLocked, tagName = tag.name)
     }
 
     suspend fun tagMany(ids: List<String>, raw: String): BatchTagResult {

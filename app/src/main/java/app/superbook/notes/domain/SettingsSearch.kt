@@ -24,6 +24,7 @@ enum class SettingsSearchTarget {
     IMPORT_TEMPLATES,
     EXPORT_TAGS,
     IMPORT_TAGS,
+    EXPORT_FAVORITES,
     CALENDAR_WEEK_START,
 }
 
@@ -46,6 +47,8 @@ object SettingsSearch {
         SettingsSearchItem("note-history", "历史版本", "查看、恢复或清除当前笔记保存在本机的历史版本。清除不会改当前标题和正文。", listOf("历史版本", "清除历史版本", "恢复历史", "编辑器"), SettingsSearchTarget.EDITOR),
         SettingsSearchItem("default-new-note-notebook", "新建笔记默认笔记本", "从主页新建笔记时放入未分类或指定笔记本。选择只留在这台手机。", listOf("新建笔记默认笔记本", "默认笔记本", "新建笔记", "未分类", "笔记本"), SettingsSearchTarget.EDITOR),
         SettingsSearchItem("archive", "已归档", "查看归档笔记，或取消归档回到原来的笔记本。可多选后取消归档所选。", listOf("归档", "已归档", "取消归档", "取消归档所选", "全选"), SettingsSearchTarget.ARCHIVE),
+        SettingsSearchItem("favorites", "收藏", "查看收藏笔记。可多选后取消收藏所选。打开收藏笔记仍然可用。", listOf("收藏", "取消收藏", "取消收藏所选", "全选"), SettingsSearchTarget.EDITOR),
+        SettingsSearchItem("export-favorites", "导出收藏", "把可见收藏笔记的标题和正文写成 Markdown。这不是加密备份。", listOf("导出收藏", "收藏", "导出", "Markdown"), SettingsSearchTarget.EXPORT_FAVORITES),
         SettingsSearchItem("unfinished-todos", "未完成待办", "查看还有未勾选待办的笔记，并可搜索标题、笔记本名称和未完成待办。锁定笔记本未解锁时不显示标题和待办。", listOf("待办", "未完成", "未完成待办", "勾选", "搜索未完成待办"), SettingsSearchTarget.UNFINISHED_TODOS),
         SettingsSearchItem("move-completed-todos", "已完成待办移到后面", "打开后，勾选待办并保存时会把这项待办移到未完成待办后面。默认关闭。", listOf("已完成待办移到后面", "已完成待办", "待办", "移到后面", "勾选"), SettingsSearchTarget.EDITOR),
         SettingsSearchItem("export-all-markdown", "导出全部笔记为 Markdown", "把未归档、未删除的笔记导出为 Markdown 压缩包。这不是加密备份。", listOf("导出", "Markdown", "全部笔记", "压缩包", "zip"), SettingsSearchTarget.EXPORT_ALL_MARKDOWN),
@@ -64,7 +67,7 @@ object SettingsSearch {
         SettingsSearchItem("account-password", "修改账号密码", "已登录时可修改账号密码。登录不会同步笔记。", listOf("密码", "账号", "修改密码"), SettingsSearchTarget.ACCOUNT),
         SettingsSearchItem("trash", "回收站", "恢复或彻底删除笔记。也可在回收站里搜索标题和正文。", listOf("回收站", "删除", "搜索回收站"), SettingsSearchTarget.TRASH),
         SettingsSearchItem("migrate", "局域网迁移", "在同一网络里迁移加密备份。", listOf("迁移", "局域网", "二维码"), SettingsSearchTarget.MIGRATE),
-        SettingsSearchItem("tags", "标签", "管理笔记标签，并可选择标签颜色。可按名称或笔记数量排序。可导出、导入、复制标签，也可删除未使用的标签。", listOf("标签", "颜色", "标签颜色", "标签排序", "笔记数量", "导出标签", "导入标签", "复制标签", "删除未使用的标签", "未使用"), SettingsSearchTarget.TAGS),
+        SettingsSearchItem("tags", "标签", "管理笔记标签，并可选择标签颜色。可按名称或笔记数量排序。可导出、导入、复制标签，也可删除未使用的标签。标签下的笔记可多选后从所选笔记移除标签。", listOf("标签", "颜色", "标签颜色", "标签排序", "笔记数量", "导出标签", "导入标签", "复制标签", "删除未使用的标签", "未使用", "从所选笔记移除标签", "移除标签"), SettingsSearchTarget.TAGS),
         SettingsSearchItem("templates", "笔记模板", "使用或编辑模板。可按默认顺序或名称排序。", listOf("模板", "模板排序", "默认顺序"), SettingsSearchTarget.TEMPLATES),
         SettingsSearchItem("update", "软件更新", "检查并安装新版本。", listOf("更新", "版本"), SettingsSearchTarget.UPDATE),
         SettingsSearchItem("widgets", "倒数日小部件", "选择小部件显示的倒数日。不选时优先置顶，再选最近即将到来的日子。", listOf("小部件", "小组件", "倒数日", "桌面"), SettingsSearchTarget.WIDGETS),
