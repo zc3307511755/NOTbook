@@ -71,6 +71,7 @@ import app.superbook.notes.domain.LocalBackupNotice
 import app.superbook.notes.domain.ReminderMath
 import app.superbook.notes.domain.AllNotesMarkdownExport
 import app.superbook.notes.domain.AllNotesMarkdownImport
+import app.superbook.notes.domain.ArchiveExport
 import app.superbook.notes.domain.CalendarWeekStart
 import app.superbook.notes.domain.CountdownExport
 import app.superbook.notes.domain.CountdownExportItem
@@ -166,6 +167,9 @@ fun SettingsScreen(
     var exportFavoriteConfirm by remember { mutableStateOf(false) }
     var exportFavoritePreview by remember { mutableStateOf("") }
     var exportFavoriteStatus by remember { mutableStateOf<String?>(null) }
+    var exportArchivedConfirm by remember { mutableStateOf(false) }
+    var exportArchivedPreview by remember { mutableStateOf("") }
+    var exportArchivedStatus by remember { mutableStateOf<String?>(null) }
     var importTagStatus by remember { mutableStateOf<String?>(null) }
     var importTagError by remember { mutableStateOf<String?>(null) }
     val exportAllSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
@@ -296,6 +300,38 @@ fun SettingsScreen(
             }.onFailure {
                 importTemplateStatus = null
                 importTemplateError = it.message ?: TemplateImport.UNREADABLE
+            }
+        }
+    }
+    val exportArchivedSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(ArchiveExport.MIME)) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                ArchiveExport.refuseIfAppLocked(
+                    container.settings.lockEnabled(),
+                    container.session.appUnlocked,
+                )?.let { error(it) }
+                val plan = container.repo.archiveExportPlan()
+                if (plan.items.isEmpty()) {
+                    error(
+                        if (plan.skippedLocked > 0) {
+                            ArchiveExport.resultMessage(0, plan.skippedLocked)
+                        } else {
+                            ArchiveExport.EMPTY
+                        },
+                    )
+                }
+                val markdown = ArchiveExport.markdown(plan.items)
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(markdown.toByteArray(Charsets.UTF_8))
+                    } ?: error(ArchiveExport.WRITE_FAILED)
+                }
+                plan
+            }.onSuccess { plan ->
+                exportArchivedStatus = ArchiveExport.resultMessage(plan.exported, plan.skippedLocked)
+            }.onFailure {
+                exportArchivedStatus = it.message ?: "无法导出已归档"
             }
         }
     }
@@ -509,6 +545,7 @@ fun SettingsScreen(
                                         SettingsSearchTarget.EXPORT_TAGS -> settingsQuery = ""
                                         SettingsSearchTarget.IMPORT_TAGS -> settingsQuery = ""
                                         SettingsSearchTarget.EXPORT_FAVORITES -> settingsQuery = ""
+                                        SettingsSearchTarget.EXPORT_ARCHIVED -> settingsQuery = ""
                                         SettingsSearchTarget.CALENDAR_WEEK_START -> settingsQuery = ""
                                         SettingsSearchTarget.IMPORT_MARKDOWN_ZIP -> settingsQuery = ""
                                         SettingsSearchTarget.MIGRATE -> onMigrate()
@@ -965,6 +1002,43 @@ fun SettingsScreen(
                     SettingsNavRow("回收站", onTrash)
                     SettingsRowDivider()
                     SettingsNavRow("已归档", onArchive)
+                    SettingsRowDivider()
+                    SettingsNavRow(ArchiveExport.ACTION) {
+                        scope.launch {
+                            ArchiveExport.refuseIfAppLocked(
+                                container.settings.lockEnabled(),
+                                container.session.appUnlocked,
+                            )?.let { message ->
+                                exportArchivedStatus = message
+                                return@launch
+                            }
+                            val plan = container.repo.archiveExportPlan()
+                            if (plan.items.isEmpty()) {
+                                exportArchivedStatus = if (plan.skippedLocked > 0) {
+                                    ArchiveExport.resultMessage(0, plan.skippedLocked)
+                                } else {
+                                    ArchiveExport.EMPTY
+                                }
+                            } else {
+                                exportArchivedPreview = ArchiveExport.confirmBody(plan.exported, plan.skippedLocked)
+                                exportArchivedConfirm = true
+                            }
+                        }
+                    }
+                    Text(
+                        ArchiveExport.notice(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                    if (exportArchivedStatus != null) {
+                        Text(
+                            exportArchivedStatus!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
+                    }
                     SettingsRowDivider()
                     SettingsNavRow(FavoriteExport.ACTION) {
                         scope.launch {
@@ -1530,6 +1604,20 @@ fun SettingsScreen(
                 }) { Text(FavoriteExport.CONFIRM) }
             },
             dismissButton = { TextButton(onClick = { exportFavoriteConfirm = false }) { Text("取消") } },
+        )
+    }
+    if (exportArchivedConfirm) {
+        AlertDialog(
+            onDismissRequest = { exportArchivedConfirm = false },
+            title = { Text(ArchiveExport.ACTION) },
+            text = { Text(exportArchivedPreview) },
+            confirmButton = {
+                TextButton(onClick = {
+                    exportArchivedConfirm = false
+                    exportArchivedSaver.launch(ArchiveExport.FILE_NAME)
+                }) { Text(ArchiveExport.CONFIRM) }
+            },
+            dismissButton = { TextButton(onClick = { exportArchivedConfirm = false }) { Text("取消") } },
         )
     }
 }

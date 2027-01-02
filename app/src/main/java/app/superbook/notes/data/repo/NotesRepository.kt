@@ -30,9 +30,14 @@ import app.superbook.notes.domain.BatchTagResult
 import app.superbook.notes.domain.BatchUnarchiveResult
 import app.superbook.notes.domain.BatchUnfavoriteResult
 import app.superbook.notes.domain.BatchRemoveTagResult
+import app.superbook.notes.domain.ArchiveExportItem
+import app.superbook.notes.domain.ArchiveExportPlan
+import app.superbook.notes.domain.BatchRemoveRecentResult
 import app.superbook.notes.domain.FavoriteExportItem
 import app.superbook.notes.domain.FavoriteExportPlan
 import app.superbook.notes.domain.FavoriteSearch
+import app.superbook.notes.domain.TagNotesExportItem
+import app.superbook.notes.domain.TagNotesExportPlan
 import app.superbook.notes.domain.MarkdownCodec
 import app.superbook.notes.domain.UnusedTags
 import app.superbook.notes.domain.Limits
@@ -854,6 +859,63 @@ class NotesRepository(
             items += FavoriteExportItem(title = title, body = body)
         }
         FavoriteExportPlan(items = items, skippedLocked = skippedLocked)
+    }
+
+    suspend fun archiveExportPlan(): ArchiveExportPlan = withContext(Dispatchers.IO) {
+        val archived = db.notes().all().filter {
+            ArchiveSearch.isArchivedCandidate(it.deletedAt, it.archivedAt)
+        }
+        var skippedLocked = 0
+        val items = mutableListOf<ArchiveExportItem>()
+        archived.sortedByDescending { it.archivedAt ?: 0L }.forEach { note ->
+            if (isNoteLocked(note)) {
+                skippedLocked++
+                return@forEach
+            }
+            val title = displayTitle(note)
+            val body = MarkdownCodec.exportDocument(decodeDocument(note))
+            items += ArchiveExportItem(title = title, body = body)
+        }
+        ArchiveExportPlan(items = items, skippedLocked = skippedLocked)
+    }
+
+    suspend fun tagNotesExportPlan(tagUuid: String): TagNotesExportPlan = withContext(Dispatchers.IO) {
+        val tag = db.tags().get(tagUuid) ?: error("标签不存在")
+        val ids = db.noteTags().noteIdsForTag(tagUuid).toSet()
+        val live = db.notes().all().filter {
+            it.uuid in ids && app.superbook.notes.domain.TagNotes.isLive(it.deletedAt, it.archivedAt)
+        }
+        var skippedLocked = 0
+        val items = mutableListOf<TagNotesExportItem>()
+        live.sortedByDescending { it.updatedAt }.forEach { note ->
+            if (isNoteLocked(note)) {
+                skippedLocked++
+                return@forEach
+            }
+            val title = displayTitle(note)
+            val body = MarkdownCodec.exportDocument(decodeDocument(note))
+            items += TagNotesExportItem(title = title, body = body)
+        }
+        TagNotesExportPlan(items = items, skippedLocked = skippedLocked, tagName = tag.name)
+    }
+
+    suspend fun removeSelectedRecentOpens(ids: List<String>): BatchRemoveRecentResult {
+        val removed = mutableListOf<String>()
+        var skippedLocked = 0
+        val recentIds = settings.current().recentOpens.map { it.uuid }.toSet()
+        ids.distinct().forEach { id ->
+            if (id !in recentIds) return@forEach
+            val note = db.notes().get(id)
+            if (note != null && isNoteLocked(note)) {
+                skippedLocked++
+                return@forEach
+            }
+            removed += id
+        }
+        if (removed.isNotEmpty()) {
+            settings.removeRecentOpens(removed)
+        }
+        return BatchRemoveRecentResult(removedIds = removed, skippedLocked = skippedLocked)
     }
 
     suspend fun removeTagFromNote(noteUuid: String, tagUuid: String) {

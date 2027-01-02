@@ -438,6 +438,19 @@ class SettingsStore(private val context: Context) {
         it.remove(Keys.recentOpens)
     }
 
+    suspend fun removeRecentOpens(ids: Collection<String>) {
+        val drop = ids.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        if (drop.isEmpty()) return
+        context.dataStore.edit { prefs ->
+            val next = RecentOpenMath.remove(decodeRecentOpens(prefs[Keys.recentOpens]), drop)
+            if (next.isEmpty()) {
+                prefs.remove(Keys.recentOpens)
+            } else {
+                prefs[Keys.recentOpens] = encodeRecentOpens(next)
+            }
+        }
+    }
+
     suspend fun setCountdownWidgetDefault(uuid: String?) = context.dataStore.edit { prefs ->
         val choice = CountdownWidgetMath.normalizeChoice(uuid)
         if (choice.isEmpty()) prefs.remove(Keys.countdownWidgetDefault) else prefs[Keys.countdownWidgetDefault] = choice

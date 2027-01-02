@@ -1,5 +1,7 @@
 package app.superbook.notes.ui.tags
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -29,6 +32,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -40,6 +44,7 @@ import app.superbook.notes.data.prefs.AppSettings
 import app.superbook.notes.domain.AccessibilityCopy
 import app.superbook.notes.domain.BatchRemoveTag
 import app.superbook.notes.domain.TagNotes
+import app.superbook.notes.domain.TagNotesExport
 import app.superbook.notes.domain.TagNotesSearch
 import app.superbook.notes.domain.TagNotesSort
 import app.superbook.notes.domain.TagNotesSortNote
@@ -48,7 +53,9 @@ import app.superbook.notes.ui.components.GlassSurface
 import app.superbook.notes.ui.components.SearchBarField
 import app.superbook.notes.ui.components.SecondaryScaffold
 import app.superbook.notes.ui.components.TagChip
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun TagNotesScreen(
@@ -63,6 +70,7 @@ fun TagNotesScreen(
     val sessionRev by container.session.revision.collectAsState()
     val sort = TagNotesSort.normalize(settings.tagNotesSort)
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var tag by remember { mutableStateOf<TagEntity?>(null) }
     var notes by remember { mutableStateOf<List<NoteEntity>>(emptyList()) }
     var loaded by remember { mutableStateOf(false) }
@@ -72,6 +80,8 @@ fun TagNotesScreen(
     var selectedIds by remember { mutableStateOf(setOf<String>()) }
     var status by remember { mutableStateOf<String?>(null) }
     var statusError by remember { mutableStateOf(true) }
+    var exportConfirm by remember { mutableStateOf(false) }
+    var exportPreview by remember { mutableStateOf("") }
     val searching = query.isNotBlank()
     val source = if (searching) searchedNotes else notes
     val visibleNotes = remember(source, sort, lockedIds, sessionRev) {
@@ -93,6 +103,41 @@ fun TagNotesScreen(
     val selectableIds = BatchRemoveTag.selectableIds(visibleIds, lockedIds)
     val selecting = selectedIds.isNotEmpty()
     val noSearchHits = searching && visibleNotes.isEmpty()
+
+    val exportSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(TagNotesExport.MIME)) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                TagNotesExport.refuseIfAppLocked(
+                    container.settings.lockEnabled(),
+                    container.session.appUnlocked,
+                )?.let { error(it) }
+                val plan = container.repo.tagNotesExportPlan(tagId)
+                if (plan.items.isEmpty()) {
+                    error(
+                        if (plan.skippedLocked > 0) {
+                            TagNotesExport.resultMessage(0, plan.skippedLocked)
+                        } else {
+                            TagNotesExport.EMPTY
+                        },
+                    )
+                }
+                val markdown = TagNotesExport.markdown(plan.items, plan.tagName)
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(markdown.toByteArray(Charsets.UTF_8))
+                    } ?: error(TagNotesExport.WRITE_FAILED)
+                }
+                plan
+            }.onSuccess { plan ->
+                statusError = false
+                status = TagNotesExport.resultMessage(plan.exported, plan.skippedLocked)
+            }.onFailure {
+                statusError = true
+                status = it.message ?: "无法导出该标签笔记"
+            }
+        }
+    }
 
     suspend fun reload() {
         tag = container.repo.getTag(tagId)
@@ -163,8 +208,8 @@ fun TagNotesScreen(
                     }
                 }
             }
-            if (notes.isNotEmpty()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (notes.isNotEmpty()) {
                     TextButton(onClick = {
                         selectedIds = if (selecting) emptySet() else selectableIds.toSet()
                     }) { Text(if (selecting) BatchRemoveTag.CLEAR_SELECTION else BatchRemoveTag.SELECT_ALL) }
@@ -190,7 +235,37 @@ fun TagNotesScreen(
                         }
                     }) { Text(BatchRemoveTag.ACTION) }
                 }
+                TextButton(onClick = {
+                    scope.launch {
+                        TagNotesExport.refuseIfAppLocked(
+                            container.settings.lockEnabled(),
+                            container.session.appUnlocked,
+                        )?.let { message ->
+                            statusError = true
+                            status = message
+                            return@launch
+                        }
+                        val plan = container.repo.tagNotesExportPlan(tagId)
+                        if (plan.items.isEmpty()) {
+                            statusError = true
+                            status = if (plan.skippedLocked > 0) {
+                                TagNotesExport.resultMessage(0, plan.skippedLocked)
+                            } else {
+                                TagNotesExport.EMPTY
+                            }
+                        } else {
+                            exportPreview = TagNotesExport.confirmBody(plan.exported, plan.skippedLocked)
+                            exportConfirm = true
+                        }
+                    }
+                }) { Text(TagNotesExport.ACTION) }
             }
+            Text(
+                TagNotesExport.notice(),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 4.dp),
+            )
             if (status != null) {
                 Text(
                     status!!,
@@ -254,5 +329,19 @@ fun TagNotesScreen(
                 }
             }
         }
+    }
+    if (exportConfirm) {
+        AlertDialog(
+            onDismissRequest = { exportConfirm = false },
+            title = { Text(TagNotesExport.ACTION) },
+            text = { Text(exportPreview) },
+            confirmButton = {
+                TextButton(onClick = {
+                    exportConfirm = false
+                    exportSaver.launch(TagNotesExport.FILE_NAME)
+                }) { Text(TagNotesExport.CONFIRM) }
+            },
+            dismissButton = { TextButton(onClick = { exportConfirm = false }) { Text("取消") } },
+        )
     }
 }
