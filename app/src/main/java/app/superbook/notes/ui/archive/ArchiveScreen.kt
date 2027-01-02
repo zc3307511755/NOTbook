@@ -1,5 +1,7 @@
 package app.superbook.notes.ui.archive
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -29,6 +32,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -36,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import app.superbook.notes.AppContainer
 import app.superbook.notes.data.prefs.AppSettings
 import app.superbook.notes.domain.AccessibilityCopy
+import app.superbook.notes.domain.ArchiveExport
 import app.superbook.notes.domain.ArchiveSearch
 import app.superbook.notes.domain.ArchiveSort
 import app.superbook.notes.domain.ArchiveSortNote
@@ -45,7 +50,9 @@ import app.superbook.notes.ui.components.EmptyStateMotion
 import app.superbook.notes.ui.components.GlassSurface
 import app.superbook.notes.ui.components.SearchBarField
 import app.superbook.notes.ui.components.SecondaryScaffold
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -59,12 +66,15 @@ fun ArchiveScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String) 
     val sessionRev by container.session.revision.collectAsState()
     val sort = ArchiveSort.normalize(settings.archiveSort)
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var lockedIds by remember { mutableStateOf(setOf<String>()) }
     var status by remember { mutableStateOf<String?>(null) }
     var statusError by remember { mutableStateOf(true) }
     var query by remember { mutableStateOf("") }
     var searchedNotes by remember { mutableStateOf(notes) }
     var selectedIds by remember { mutableStateOf(setOf<String>()) }
+    var exportConfirm by remember { mutableStateOf(false) }
+    var exportPreview by remember { mutableStateOf("") }
     val searching = query.isNotBlank()
     val source = if (query.isBlank()) notes else searchedNotes
     val visibleNotes = remember(source, sort, lockedIds, sessionRev) {
@@ -86,6 +96,41 @@ fun ArchiveScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String) 
     val selectableIds = BatchUnarchive.selectableIds(visibleIds, lockedIds)
     val selecting = selectedIds.isNotEmpty()
     val noSearchHits = searching && visibleNotes.isEmpty()
+
+    val exportSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(ArchiveExport.MIME)) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                ArchiveExport.refuseIfAppLocked(
+                    container.settings.lockEnabled(),
+                    container.session.appUnlocked,
+                )?.let { error(it) }
+                val plan = container.repo.archiveExportPlan()
+                if (plan.items.isEmpty()) {
+                    error(
+                        if (plan.skippedLocked > 0) {
+                            ArchiveExport.resultMessage(0, plan.skippedLocked)
+                        } else {
+                            ArchiveExport.EMPTY
+                        },
+                    )
+                }
+                val markdown = ArchiveExport.markdown(plan.items)
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(markdown.toByteArray(Charsets.UTF_8))
+                    } ?: error(ArchiveExport.WRITE_FAILED)
+                }
+                plan
+            }.onSuccess { plan ->
+                statusError = false
+                status = ArchiveExport.resultMessage(plan.exported, plan.skippedLocked)
+            }.onFailure {
+                statusError = true
+                status = it.message ?: "无法导出已归档"
+            }
+        }
+    }
 
     LaunchedEffect(notes, sessionRev) {
         lockedIds = notes.filter { container.repo.isNoteLocked(it) }.map { it.uuid }.toSet()
@@ -144,8 +189,8 @@ fun ArchiveScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String) 
                     }
                 }
             }
-            if (notes.isNotEmpty()) {
-                Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (notes.isNotEmpty()) {
                     TextButton(onClick = {
                         selectedIds = if (selecting) emptySet() else selectableIds.toSet()
                     }) { Text(if (selecting) BatchUnarchive.CLEAR_SELECTION else BatchUnarchive.SELECT_ALL) }
@@ -170,7 +215,37 @@ fun ArchiveScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String) 
                         }
                     }) { Text(BatchUnarchive.ACTION) }
                 }
+                TextButton(onClick = {
+                    scope.launch {
+                        ArchiveExport.refuseIfAppLocked(
+                            container.settings.lockEnabled(),
+                            container.session.appUnlocked,
+                        )?.let { message ->
+                            statusError = true
+                            status = message
+                            return@launch
+                        }
+                        val plan = container.repo.archiveExportPlan()
+                        if (plan.items.isEmpty()) {
+                            statusError = true
+                            status = if (plan.skippedLocked > 0) {
+                                ArchiveExport.resultMessage(0, plan.skippedLocked)
+                            } else {
+                                ArchiveExport.EMPTY
+                            }
+                        } else {
+                            exportPreview = ArchiveExport.confirmBody(plan.exported, plan.skippedLocked)
+                            exportConfirm = true
+                        }
+                    }
+                }) { Text(ArchiveExport.ACTION) }
             }
+            Text(
+                ArchiveExport.notice(),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+            )
             if (status != null) {
                 Text(
                     status!!,
@@ -259,5 +334,19 @@ fun ArchiveScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String) 
                 }
             }
         }
+    }
+    if (exportConfirm) {
+        AlertDialog(
+            onDismissRequest = { exportConfirm = false },
+            title = { Text(ArchiveExport.ACTION) },
+            text = { Text(exportPreview) },
+            confirmButton = {
+                TextButton(onClick = {
+                    exportConfirm = false
+                    exportSaver.launch(ArchiveExport.FILE_NAME)
+                }) { Text(ArchiveExport.CONFIRM) }
+            },
+            dismissButton = { TextButton(onClick = { exportConfirm = false }) { Text("取消") } },
+        )
     }
 }

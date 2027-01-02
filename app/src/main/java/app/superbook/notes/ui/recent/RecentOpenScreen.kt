@@ -14,8 +14,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -36,6 +38,7 @@ import app.superbook.notes.AppContainer
 import app.superbook.notes.data.db.NoteEntity
 import app.superbook.notes.data.prefs.AppSettings
 import app.superbook.notes.domain.AccessibilityCopy
+import app.superbook.notes.domain.BatchRemoveRecent
 import app.superbook.notes.domain.RecentOpenCandidate
 import app.superbook.notes.domain.RecentOpenMath
 import app.superbook.notes.domain.RecentOpenSearch
@@ -64,6 +67,10 @@ fun RecentOpenScreen(
     var query by remember { mutableStateOf("") }
     var searchedNotes by remember { mutableStateOf<List<NoteEntity>>(emptyList()) }
     var confirmClear by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf(setOf<String>()) }
+    var lockedIds by remember { mutableStateOf(setOf<String>()) }
+    var status by remember { mutableStateOf<String?>(null) }
+    var statusError by remember { mutableStateOf(true) }
     val searching = query.isNotBlank()
     val scope = rememberCoroutineScope()
 
@@ -74,8 +81,10 @@ fun RecentOpenScreen(
             loaded[note.uuid] = note
         }
         notesById = loaded
+        lockedIds = loaded.values.filter { container.repo.isNoteLocked(it) }.map { it.uuid }.toSet()
         previews = loaded.values.associate { note ->
-            val locked = note.encrypted && (note.notebookUuid == null || !container.session.isNotebookUnlocked(note.notebookUuid))
+            val locked = note.uuid in lockedIds ||
+                (note.encrypted && (note.notebookUuid == null || !container.session.isNotebookUnlocked(note.notebookUuid)))
             note.uuid to if (locked) "" else notePreview(container, note)
         }
     }
@@ -85,7 +94,8 @@ fun RecentOpenScreen(
 
     val visible = RecentOpenMath.visible(settings.recentOpens) { uuid ->
         val note = notesById[uuid] ?: return@visible null
-        val locked = note.encrypted && (note.notebookUuid == null || !container.session.isNotebookUnlocked(note.notebookUuid))
+        val locked = uuid in lockedIds ||
+            (note.encrypted && (note.notebookUuid == null || !container.session.isNotebookUnlocked(note.notebookUuid)))
         RecentOpenCandidate(
             title = if (locked) "" else container.repo.displayTitle(note),
             locked = locked,
@@ -99,7 +109,15 @@ fun RecentOpenScreen(
     val listed = remember(searching, searchedVisible, visible, sort) {
         RecentOpenSort.arrange(if (searching) searchedVisible else visible, sort)
     }
+    val visibleIds = listed.map { it.uuid }
+    val selectableIds = BatchRemoveRecent.selectableIds(visibleIds, lockedIds + listed.filter { it.locked }.map { it.uuid })
+    val selecting = selectedIds.isNotEmpty()
     val noSearchHits = searching && listed.isEmpty() && visible.isNotEmpty()
+
+    LaunchedEffect(visibleIds, lockedIds, listed) {
+        val hidden = lockedIds + listed.filter { it.locked }.map { it.uuid }.toSet()
+        selectedIds = BatchRemoveRecent.pruneSelection(selectedIds, visibleIds, hidden)
+    }
 
     SecondaryScaffold(
         title = "最近打开",
@@ -152,6 +170,46 @@ fun RecentOpenScreen(
                     }
                 }
             }
+            if (listed.isNotEmpty()) {
+                Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = {
+                        selectedIds = if (selecting) emptySet() else selectableIds.toSet()
+                    }) { Text(if (selecting) BatchRemoveRecent.CLEAR_SELECTION else BatchRemoveRecent.SELECT_ALL) }
+                    TextButton(onClick = {
+                        scope.launch {
+                            if (selectedIds.isEmpty()) {
+                                statusError = true
+                                status = BatchRemoveRecent.NONE_SELECTED
+                                return@launch
+                            }
+                            val ids = selectedIds.toList()
+                            runCatching { container.repo.removeSelectedRecentOpens(ids) }
+                                .onSuccess { result ->
+                                    selectedIds = emptySet()
+                                    statusError = result.removedCount == 0
+                                    status = BatchRemoveRecent.successMessage(result)
+                                }
+                                .onFailure {
+                                    statusError = true
+                                    status = it.message ?: "无法从最近打开移除"
+                                }
+                        }
+                    }) { Text(BatchRemoveRecent.ACTION) }
+                }
+                Text(
+                    BatchRemoveRecent.KEEP_NOTES,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                )
+            }
+            if (status != null) {
+                Text(
+                    status!!,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    color = if (statusError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             if (visible.isEmpty() && !searching) {
                 EmptyStateMotion("还没有最近打开的笔记", "打开一条笔记后，会出现在这里。最多保留 20 条。", Modifier.weight(1f))
             } else if (noSearchHits) {
@@ -172,24 +230,45 @@ fun RecentOpenScreen(
                 ) {
                     items(listed, key = { it.uuid }) { item ->
                         val note = notesById[item.uuid] ?: searchedNotes.firstOrNull { it.uuid == item.uuid } ?: return@items
-                        if (item.locked) {
-                            NoteCard(
-                                note = note,
-                                notebookName = names[note.notebookUuid],
-                                title = RecentOpenMath.LOCKED_TITLE,
-                                onOpen = onOpen,
-                                snippet = "解锁笔记本后才能看到标题。",
-                                container = container,
+                        val locked = item.locked
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = item.uuid in selectedIds,
+                                onCheckedChange = { checked ->
+                                    if (locked) {
+                                        statusError = true
+                                        status = BatchRemoveRecent.LOCKED_HINT
+                                    } else {
+                                        selectedIds = if (checked) selectedIds + item.uuid else selectedIds - item.uuid
+                                    }
+                                },
+                                enabled = !locked,
                             )
-                        } else {
-                            NoteCard(
-                                note = note,
-                                notebookName = names[note.notebookUuid],
-                                title = item.title,
-                                onOpen = onOpen,
-                                snippet = previews[note.uuid],
-                                container = container,
-                            )
+                            Column(Modifier.weight(1f)) {
+                                if (locked) {
+                                    NoteCard(
+                                        note = note,
+                                        notebookName = names[note.notebookUuid],
+                                        title = RecentOpenMath.LOCKED_TITLE,
+                                        onOpen = onOpen,
+                                        snippet = "解锁笔记本后才能看到标题。",
+                                        container = container,
+                                        selected = item.uuid in selectedIds,
+                                        selecting = selecting,
+                                    )
+                                } else {
+                                    NoteCard(
+                                        note = note,
+                                        notebookName = names[note.notebookUuid],
+                                        title = item.title,
+                                        onOpen = onOpen,
+                                        snippet = previews[note.uuid],
+                                        container = container,
+                                        selected = item.uuid in selectedIds,
+                                        selecting = selecting,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -206,6 +285,7 @@ fun RecentOpenScreen(
                 TextButton(onClick = {
                     confirmClear = false
                     query = ""
+                    selectedIds = emptySet()
                     scope.launch { container.settings.clearRecentOpens() }
                 }) { Text(RecentOpenSearch.CONFIRM_ACTION) }
             },

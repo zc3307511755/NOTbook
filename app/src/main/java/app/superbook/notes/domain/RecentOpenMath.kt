@@ -19,6 +19,12 @@ object RecentOpenMath {
     const val MAX_ITEMS = 20
     const val LOCKED_TITLE = "已锁定的笔记"
 
+    fun remove(existing: List<RecentOpenEntry>, ids: Collection<String>): List<RecentOpenEntry> {
+        val drop = ids.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        if (drop.isEmpty()) return existing
+        return existing.filter { it.uuid !in drop }
+    }
+
     fun remember(existing: List<RecentOpenEntry>, uuid: String, openedAt: Long): List<RecentOpenEntry> {
         val id = uuid.trim()
         if (id.isEmpty()) return existing.take(MAX_ITEMS)
