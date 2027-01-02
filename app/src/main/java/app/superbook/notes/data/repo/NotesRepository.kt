@@ -33,8 +33,14 @@ import app.superbook.notes.domain.BatchRemoveTagResult
 import app.superbook.notes.domain.ArchiveExportItem
 import app.superbook.notes.domain.ArchiveExportPlan
 import app.superbook.notes.domain.BatchRemoveRecentResult
+import app.superbook.notes.domain.CalendarDayExportItem
+import app.superbook.notes.domain.CalendarDayExportPlan
 import app.superbook.notes.domain.FavoriteExportItem
 import app.superbook.notes.domain.FavoriteExportPlan
+import app.superbook.notes.domain.UnfinishedTodoExportItem
+import app.superbook.notes.domain.UnfinishedTodoExportPlan
+import app.superbook.notes.domain.UpcomingReminderExport
+import app.superbook.notes.domain.UpcomingReminderExportPlan
 import app.superbook.notes.domain.FavoriteSearch
 import app.superbook.notes.domain.TagNotesExportItem
 import app.superbook.notes.domain.TagNotesExportPlan
@@ -615,6 +621,29 @@ class NotesRepository(
         db.notes().all().count { UnfinishedTodos.isLive(it.deletedAt, it.archivedAt) && isNoteLocked(it) }
     }
 
+    suspend fun unfinishedTodoExportPlan(): UnfinishedTodoExportPlan = withContext(Dispatchers.IO) {
+        val notebooks = db.notebooks().all().associateBy { it.uuid }
+        val items = mutableListOf<UnfinishedTodoExportItem>()
+        db.notes().all()
+            .filter { UnfinishedTodos.isLive(it.deletedAt, it.archivedAt) }
+            .sortedByDescending { it.updatedAt }
+            .forEach { note ->
+                if (isNoteLocked(note)) return@forEach
+                val document = decodeDocument(note)
+                val unchecked = UnfinishedTodos.uncheckedCount(document)
+                if (!UnfinishedTodos.shouldList(note.deletedAt, note.archivedAt, locked = false, unchecked = unchecked)) {
+                    return@forEach
+                }
+                items += UnfinishedTodoExportItem(
+                    title = displayTitle(note),
+                    notebookName = note.notebookUuid?.let { notebooks[it]?.name } ?: "未分类",
+                    todoText = app.superbook.notes.domain.UnfinishedTodoSearch.unfinishedText(document),
+                    unchecked = unchecked,
+                )
+            }
+        UnfinishedTodoExportPlan(items = items, skippedLocked = 0)
+    }
+
     suspend fun saveNote(
         uuid: String,
         document: NoteDocument,
@@ -1095,6 +1124,14 @@ class NotesRepository(
         )
     }
 
+    suspend fun upcomingReminderExportPlan(
+        now: Long = System.currentTimeMillis(),
+        zone: java.util.TimeZone = java.util.TimeZone.getDefault(),
+    ): UpcomingReminderExportPlan {
+        val listed = upcomingReminders(now)
+        return UpcomingReminderExportPlan(items = UpcomingReminderExport.itemsFrom(listed, zone))
+    }
+
     suspend fun deleteTag(uuid: String) {
         db.noteTags().deleteForTag(uuid)
         db.tags().delete(uuid)
@@ -1270,6 +1307,39 @@ class NotesRepository(
         return db.notes().all().filter { it.uuid in ids }.sortedByDescending {
             if (mode == CalendarTimeMode.CREATED) it.createdAt else it.updatedAt
         }
+    }
+
+    suspend fun calendarDayExportPlan(
+        year: Int,
+        month: Int,
+        day: Int,
+        mode: CalendarTimeMode,
+        zone: java.util.TimeZone = java.util.TimeZone.getDefault(),
+    ): CalendarDayExportPlan = withContext(Dispatchers.IO) {
+        val live = db.notes().all().filter { it.deletedAt == null && it.archivedAt == null }
+        var skippedLocked = 0
+        val items = mutableListOf<CalendarDayExportItem>()
+        live.sortedByDescending { if (mode == CalendarTimeMode.CREATED) it.createdAt else it.updatedAt }.forEach { note ->
+            val stamp = if (mode == CalendarTimeMode.CREATED) note.createdAt else note.updatedAt
+            val key = CalendarNotes.localDayKey(stamp, zone)
+            if (key.first != year || key.second != month || key.third != day) return@forEach
+            if (!isNoteVisible(note)) {
+                skippedLocked++
+                return@forEach
+            }
+            items += CalendarDayExportItem(
+                title = displayTitle(note),
+                body = MarkdownCodec.exportDocument(decodeDocument(note)),
+            )
+        }
+        CalendarDayExportPlan(
+            items = items,
+            skippedLocked = skippedLocked,
+            year = year,
+            month = month,
+            day = day,
+            mode = mode,
+        )
     }
 
     suspend fun createNoteForDay(year: Int, month: Int, day: Int, notebookUuid: String? = null, templateUuid: String? = null): NoteEntity {

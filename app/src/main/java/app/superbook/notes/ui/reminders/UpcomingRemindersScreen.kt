@@ -1,5 +1,7 @@
 package app.superbook.notes.ui.reminders
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +33,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -40,6 +44,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.superbook.notes.AppContainer
 import app.superbook.notes.data.prefs.AppSettings
 import app.superbook.notes.domain.AccessibilityCopy
+import app.superbook.notes.domain.UpcomingReminderExport
 import app.superbook.notes.domain.UpcomingReminderItem
 import app.superbook.notes.domain.UpcomingReminderKind
 import app.superbook.notes.domain.UpcomingReminderSearch
@@ -49,7 +54,9 @@ import app.superbook.notes.ui.components.EmptyStateMotion
 import app.superbook.notes.ui.components.GlassSurface
 import app.superbook.notes.ui.components.SearchBarField
 import app.superbook.notes.ui.components.SecondaryScaffold
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.TimeZone
 
 @Composable
@@ -63,10 +70,14 @@ fun UpcomingRemindersScreen(
     val settings by container.settings.settings.collectAsState(initial = AppSettings())
     val sort = UpcomingReminderSort.normalize(settings.upcomingReminderSort)
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var items by remember { mutableStateOf<List<UpcomingReminderItem>>(emptyList()) }
     var resumeTick by remember { mutableIntStateOf(0) }
     var notice by remember { mutableStateOf<String?>(null) }
+    var noticeError by remember { mutableStateOf(true) }
     var query by remember { mutableStateOf("") }
+    var exportConfirm by remember { mutableStateOf(false) }
+    var exportPreview by remember { mutableStateOf("") }
     val lifecycleOwner = LocalLifecycleOwner.current
     val zone = remember { TimeZone.getDefault() }
     val searching = query.isNotBlank()
@@ -75,6 +86,33 @@ fun UpcomingRemindersScreen(
         UpcomingReminderSort.arrange(filteredItems, sort)
     }
     val noSearchHits = searching && visibleItems.isEmpty() && items.isNotEmpty()
+
+    val exportSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(UpcomingReminderExport.MIME)) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                UpcomingReminderExport.refuseIfAppLocked(
+                    container.settings.lockEnabled(),
+                    container.session.appUnlocked,
+                )?.let { error(it) }
+                val plan = container.repo.upcomingReminderExportPlan(zone = zone)
+                if (plan.items.isEmpty()) error(UpcomingReminderExport.EMPTY)
+                val markdown = UpcomingReminderExport.markdown(plan.items)
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(markdown.toByteArray(Charsets.UTF_8))
+                    } ?: error(UpcomingReminderExport.WRITE_FAILED)
+                }
+                plan
+            }.onSuccess { plan ->
+                noticeError = false
+                notice = UpcomingReminderExport.resultMessage(plan.exported)
+            }.onFailure {
+                noticeError = true
+                notice = it.message ?: "无法导出即将到来的提醒"
+            }
+        }
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -96,13 +134,6 @@ fun UpcomingRemindersScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
             )
-            if (notice != null) {
-                Text(
-                    notice!!,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
             if (items.isNotEmpty() || searching) {
                 SearchBarField(
                     value = query,
@@ -141,6 +172,42 @@ fun UpcomingRemindersScreen(
                     }
                 }
             }
+            TextButton(
+                onClick = {
+                    scope.launch {
+                        UpcomingReminderExport.refuseIfAppLocked(
+                            container.settings.lockEnabled(),
+                            container.session.appUnlocked,
+                        )?.let { message ->
+                            noticeError = true
+                            notice = message
+                            return@launch
+                        }
+                        val plan = container.repo.upcomingReminderExportPlan(zone = zone)
+                        if (plan.items.isEmpty()) {
+                            noticeError = true
+                            notice = UpcomingReminderExport.EMPTY
+                        } else {
+                            exportPreview = UpcomingReminderExport.confirmBody(plan.exported)
+                            exportConfirm = true
+                        }
+                    }
+                },
+                modifier = Modifier.padding(horizontal = 8.dp),
+            ) { Text(UpcomingReminderExport.ACTION) }
+            Text(
+                UpcomingReminderExport.notice(),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+            )
+            if (notice != null) {
+                Text(
+                    notice!!,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    color = if (noticeError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             if (items.isEmpty() && !searching) {
                 EmptyStateMotion(UpcomingReminders.EMPTY_TITLE, UpcomingReminders.EMPTY_BODY, Modifier.weight(1f))
             } else if (noSearchHits) {
@@ -169,11 +236,13 @@ fun UpcomingRemindersScreen(
                                         } else if (noteId != null && item.canOpen && item.titleHidden && container.session.appUnlocked) {
                                             onOpenNote(noteId)
                                         } else {
+                                            noticeError = true
                                             notice = UpcomingReminders.LOCKED_OPEN
                                         }
                                     }
                                     UpcomingReminderKind.COUNTDOWN -> {
                                         if (item.titleHidden && !container.session.appUnlocked) {
+                                            noticeError = true
                                             notice = UpcomingReminders.LOCKED_OPEN
                                         } else {
                                             item.countdownUuid?.let(onOpenCountdown)
@@ -196,5 +265,19 @@ fun UpcomingRemindersScreen(
                 }
             }
         }
+    }
+    if (exportConfirm) {
+        AlertDialog(
+            onDismissRequest = { exportConfirm = false },
+            title = { Text(UpcomingReminderExport.ACTION) },
+            text = { Text(exportPreview) },
+            confirmButton = {
+                TextButton(onClick = {
+                    exportConfirm = false
+                    exportSaver.launch(UpcomingReminderExport.FILE_NAME)
+                }) { Text(UpcomingReminderExport.CONFIRM) }
+            },
+            dismissButton = { TextButton(onClick = { exportConfirm = false }) { Text("取消") } },
+        )
     }
 }
