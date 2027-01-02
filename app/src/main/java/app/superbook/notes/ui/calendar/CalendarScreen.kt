@@ -2,6 +2,7 @@ package app.superbook.notes.ui.calendar
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,9 +16,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -33,10 +38,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.superbook.notes.AppContainer
 import app.superbook.notes.data.db.NoteEntity
 import app.superbook.notes.data.prefs.AppSettings
+import app.superbook.notes.domain.CalendarMonthJump
 import app.superbook.notes.domain.CalendarNoteStamp
 import app.superbook.notes.domain.CalendarNotes
 import app.superbook.notes.domain.CalendarTimeMode
@@ -64,6 +71,10 @@ fun CalendarScreen(
     var month by remember { mutableIntStateOf(today.get(Calendar.MONTH) + 1) }
     var selectedDay by remember { mutableIntStateOf(today.get(Calendar.DAY_OF_MONTH)) }
     var mode by remember { mutableStateOf(CalendarTimeMode.UPDATED) }
+    var jumpOpen by remember { mutableStateOf(false) }
+    var jumpYear by remember { mutableStateOf("") }
+    var jumpMonth by remember { mutableIntStateOf(1) }
+    var jumpError by remember { mutableStateOf<String?>(null) }
     var stamps by remember { mutableStateOf<List<CalendarNoteStamp>>(emptyList()) }
     var dayNotes by remember { mutableStateOf<List<NoteEntity>>(emptyList()) }
     var notebooks by remember { mutableStateOf(emptyMap<String, String>()) }
@@ -130,6 +141,12 @@ fun CalendarScreen(
                     selectedDay = 1
                 }) { Text("下月") }
             }
+            TextButton(onClick = {
+                jumpYear = year.toString()
+                jumpMonth = month
+                jumpError = null
+                jumpOpen = true
+            }) { Text(CalendarMonthJump.ACTION) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = mode == CalendarTimeMode.CREATED, onClick = { mode = CalendarTimeMode.CREATED }, label = { Text("创建时间") })
                 FilterChip(selected = mode == CalendarTimeMode.UPDATED, onClick = { mode = CalendarTimeMode.UPDATED }, label = { Text("更新时间") })
@@ -207,5 +224,71 @@ fun CalendarScreen(
                 }
             }
         }
+    }
+    if (jumpOpen) {
+        AlertDialog(
+            onDismissRequest = {
+                jumpOpen = false
+                jumpError = null
+            },
+            title = { Text(CalendarMonthJump.ACTION) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = jumpYear,
+                        onValueChange = {
+                            jumpYear = it
+                            jumpError = null
+                        },
+                        label = { Text(CalendarMonthJump.YEAR_LABEL) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    )
+                    Text(CalendarMonthJump.MONTH_LABEL, style = MaterialTheme.typography.bodySmall)
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        (1..12).forEach { value ->
+                            FilterChip(
+                                selected = jumpMonth == value,
+                                onClick = {
+                                    jumpMonth = value
+                                    jumpError = null
+                                },
+                                label = { Text("${value}月") },
+                            )
+                        }
+                    }
+                    if (jumpError != null) {
+                        Text(jumpError!!, color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val jumped = CalendarMonthJump.apply(
+                        yearRaw = jumpYear,
+                        monthRaw = jumpMonth.toString(),
+                        today = CalendarNotes.today(zone = zone),
+                    )
+                    if (jumped == null) {
+                        jumpError = CalendarMonthJump.INVALID
+                    } else {
+                        year = jumped.year
+                        month = jumped.month
+                        selectedDay = jumped.selectedDay
+                        jumpOpen = false
+                        jumpError = null
+                    }
+                }) { Text(CalendarMonthJump.CONFIRM) }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    jumpOpen = false
+                    jumpError = null
+                }) { Text(CalendarMonthJump.CANCEL) }
+            },
+        )
     }
 }

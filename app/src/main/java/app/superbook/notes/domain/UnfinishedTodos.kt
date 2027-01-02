@@ -10,6 +10,7 @@ data class UnfinishedTodoItem(
     val unchecked: Int,
     val locked: Boolean,
     val todoText: String = "",
+    val updatedAt: Long = 0L,
 )
 
 object UnfinishedTodos {

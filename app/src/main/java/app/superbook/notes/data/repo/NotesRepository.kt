@@ -593,6 +593,7 @@ class NotesRepository(
                     unchecked = unchecked,
                     locked = false,
                     todoText = app.superbook.notes.domain.UnfinishedTodoSearch.unfinishedText(document),
+                    updatedAt = note.updatedAt,
                 )
             }
     }
