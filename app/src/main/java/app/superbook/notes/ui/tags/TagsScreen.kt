@@ -50,6 +50,7 @@ import app.superbook.notes.domain.TagImport
 import app.superbook.notes.domain.TagListSort
 import app.superbook.notes.domain.TagListSortItem
 import app.superbook.notes.domain.TagNameSearch
+import app.superbook.notes.domain.UnusedTags
 import app.superbook.notes.ui.components.EmptyStateMotion
 import app.superbook.notes.ui.components.SearchBarField
 import app.superbook.notes.ui.components.SecondaryScaffold
@@ -79,6 +80,10 @@ fun TagsScreen(container: AppContainer, onBack: () -> Unit, onOpenTag: (String) 
     var importError by remember { mutableStateOf<String?>(null) }
     var copyStatus by remember { mutableStateOf<String?>(null) }
     var copyError by remember { mutableStateOf<String?>(null) }
+    var unusedConfirm by remember { mutableStateOf(false) }
+    var unusedPreview by remember { mutableStateOf("") }
+    var unusedStatus by remember { mutableStateOf<String?>(null) }
+    var unusedError by remember { mutableStateOf<String?>(null) }
     val searching = query.isNotBlank()
     val searchedTags = TagNameSearch.filter(tags, query) { it.name }
     val visibleTags = remember(searchedTags, counts, sort) {
@@ -253,6 +258,50 @@ fun TagsScreen(container: AppContainer, onBack: () -> Unit, onOpenTag: (String) 
                     modifier = Modifier.padding(vertical = 4.dp),
                 )
             }
+            TextButton(
+                onClick = {
+                    scope.launch {
+                        UnusedTags.refuseIfAppLocked(
+                            container.settings.lockEnabled(),
+                            container.session.appUnlocked,
+                        )?.let { message ->
+                            unusedError = message
+                            unusedStatus = null
+                            return@launch
+                        }
+                        val count = container.repo.unusedTagCount()
+                        if (count <= 0) {
+                            unusedError = null
+                            unusedStatus = UnusedTags.EMPTY
+                        } else {
+                            unusedError = null
+                            unusedPreview = UnusedTags.confirmBody(count)
+                            unusedConfirm = true
+                        }
+                    }
+                },
+            ) { Text(UnusedTags.ACTION) }
+            Text(
+                UnusedTags.KEEP_NOTES,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 2.dp),
+            )
+            if (unusedStatus != null) {
+                Text(
+                    unusedStatus!!,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 4.dp),
+                )
+            }
+            if (unusedError != null) {
+                Text(
+                    unusedError!!,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(vertical = 4.dp),
+                )
+            }
             if (error != null) Text(error!!, color = MaterialTheme.colorScheme.error)
             if (tags.isNotEmpty() || searching) {
                 SearchBarField(
@@ -411,6 +460,36 @@ fun TagsScreen(container: AppContainer, onBack: () -> Unit, onOpenTag: (String) 
                 }) { Text(TagExport.CONFIRM) }
             },
             dismissButton = { TextButton(onClick = { exportConfirm = false }) { Text("取消") } },
+        )
+    }
+    if (unusedConfirm) {
+        AlertDialog(
+            onDismissRequest = { unusedConfirm = false },
+            title = { Text(UnusedTags.ACTION) },
+            text = { Text(unusedPreview) },
+            confirmButton = {
+                TextButton(onClick = {
+                    unusedConfirm = false
+                    scope.launch {
+                        UnusedTags.refuseIfAppLocked(
+                            container.settings.lockEnabled(),
+                            container.session.appUnlocked,
+                        )?.let { message ->
+                            unusedError = message
+                            unusedStatus = null
+                            return@launch
+                        }
+                        runCatching { container.repo.deleteUnusedTags() }
+                            .onSuccess { count ->
+                                unusedError = null
+                                unusedStatus = if (count <= 0) UnusedTags.EMPTY else UnusedTags.successMessage(count)
+                                reload()
+                            }
+                            .onFailure { unusedError = it.message ?: "无法删除未使用的标签" }
+                    }
+                }) { Text(UnusedTags.CONFIRM) }
+            },
+            dismissButton = { TextButton(onClick = { unusedConfirm = false }) { Text("取消") } },
         )
     }
 }

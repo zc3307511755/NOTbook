@@ -184,6 +184,8 @@ fun EditorScreen(
     var historyItems by remember { mutableStateOf(emptyList<app.superbook.notes.data.db.NoteHistoryEntity>()) }
     var historyPreview by remember { mutableStateOf<String?>(null) }
     var historyPreviewId by remember { mutableStateOf<String?>(null) }
+    var confirmClearHistory by remember { mutableStateOf(false) }
+    var historyStatus by remember { mutableStateOf<String?>(null) }
     val speechAvailable = remember { OnDeviceSpeech.available(context) }
 
     fun leave() {
@@ -573,6 +575,8 @@ fun EditorScreen(
                                     historyItems = runCatching { container.repo.listHistory(noteId) }.getOrDefault(emptyList())
                                     historyPreview = null
                                     historyPreviewId = null
+                                    historyStatus = null
+                                    confirmClearHistory = false
                                     showHistory = true
                                 }
                             }
@@ -872,12 +876,63 @@ fun EditorScreen(
                             }
                         }
                     }
+                    TextButton(onClick = {
+                        scope.launch {
+                            val locked = runCatching { container.repo.requireOpenNote(noteId) }.isFailure
+                            if (locked) {
+                                vm.showMessage(NoteHistory.LOCKED)
+                                showHistory = false
+                                return@launch
+                            }
+                            val items = runCatching { container.repo.listHistory(noteId) }.getOrElse {
+                                vm.showMessage(it.message ?: NoteHistory.LOCKED)
+                                showHistory = false
+                                return@launch
+                            }
+                            historyItems = items
+                            val empty = NoteHistory.clearEmptyOrNull(items.size)
+                            if (empty != null) {
+                                historyStatus = empty
+                            } else {
+                                confirmClearHistory = true
+                            }
+                        }
+                    }) { Text(NoteHistory.CLEAR) }
+                    historyStatus?.let { message ->
+                        Text(message, style = MaterialTheme.typography.bodySmall)
+                    }
                     historyPreview?.let { preview ->
                         Text(preview, style = MaterialTheme.typography.bodySmall)
                     }
                 }
             },
             confirmButton = { TextButton(onClick = { showHistory = false }) { Text("关闭") } },
+        )
+    }
+    if (confirmClearHistory) {
+        AlertDialog(
+            onDismissRequest = { confirmClearHistory = false },
+            title = { Text(NoteHistory.CLEAR) },
+            text = { Text(NoteHistory.CLEAR_BODY) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmClearHistory = false
+                    scope.launch {
+                        runCatching { vm.clearHistoryVersions() }
+                            .onSuccess { cleared ->
+                                historyItems = emptyList()
+                                historyPreview = null
+                                historyPreviewId = null
+                                historyStatus = if (cleared <= 0) NoteHistory.CLEAR_EMPTY else NoteHistory.CLEARED
+                            }
+                            .onFailure {
+                                historyStatus = it.message ?: NoteHistory.LOCKED
+                                showHistory = false
+                            }
+                    }
+                }) { Text(NoteHistory.CLEAR_CONFIRM) }
+            },
+            dismissButton = { TextButton(onClick = { confirmClearHistory = false }) { Text("取消") } },
         )
     }
     if (confirmDelete) {

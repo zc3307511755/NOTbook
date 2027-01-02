@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -26,6 +27,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -37,6 +39,7 @@ import app.superbook.notes.domain.AccessibilityCopy
 import app.superbook.notes.domain.ArchiveSearch
 import app.superbook.notes.domain.ArchiveSort
 import app.superbook.notes.domain.ArchiveSortNote
+import app.superbook.notes.domain.BatchUnarchive
 import app.superbook.notes.domain.NoteArchive
 import app.superbook.notes.ui.components.EmptyStateMotion
 import app.superbook.notes.ui.components.GlassSurface
@@ -58,8 +61,10 @@ fun ArchiveScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String) 
     val scope = rememberCoroutineScope()
     var lockedIds by remember { mutableStateOf(setOf<String>()) }
     var status by remember { mutableStateOf<String?>(null) }
+    var statusError by remember { mutableStateOf(true) }
     var query by remember { mutableStateOf("") }
     var searchedNotes by remember { mutableStateOf(notes) }
+    var selectedIds by remember { mutableStateOf(setOf<String>()) }
     val searching = query.isNotBlank()
     val source = if (query.isBlank()) notes else searchedNotes
     val visibleNotes = remember(source, sort, lockedIds, sessionRev) {
@@ -77,6 +82,9 @@ fun ArchiveScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String) 
         val byId = source.associateBy { it.uuid }
         arranged.mapNotNull { byId[it.uuid] }
     }
+    val visibleIds = visibleNotes.map { it.uuid }
+    val selectableIds = BatchUnarchive.selectableIds(visibleIds, lockedIds)
+    val selecting = selectedIds.isNotEmpty()
     val noSearchHits = searching && visibleNotes.isEmpty()
 
     LaunchedEffect(notes, sessionRev) {
@@ -85,6 +93,10 @@ fun ArchiveScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String) 
 
     LaunchedEffect(query, notes, sessionRev) {
         searchedNotes = if (query.isBlank()) notes else container.repo.searchArchived(query)
+    }
+
+    LaunchedEffect(visibleIds, lockedIds) {
+        selectedIds = BatchUnarchive.pruneSelection(selectedIds, visibleIds, lockedIds)
     }
 
     SecondaryScaffold(title = "已归档", onBack = onBack) { padding ->
@@ -132,8 +144,39 @@ fun ArchiveScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String) 
                     }
                 }
             }
+            if (notes.isNotEmpty()) {
+                Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = {
+                        selectedIds = if (selecting) emptySet() else selectableIds.toSet()
+                    }) { Text(if (selecting) BatchUnarchive.CLEAR_SELECTION else BatchUnarchive.SELECT_ALL) }
+                    TextButton(onClick = {
+                        scope.launch {
+                            if (selectedIds.isEmpty()) {
+                                statusError = true
+                                status = BatchUnarchive.NONE_SELECTED
+                                return@launch
+                            }
+                            val ids = selectedIds.toList()
+                            runCatching { container.repo.unarchiveSelected(ids) }
+                                .onSuccess { result ->
+                                    selectedIds = emptySet()
+                                    statusError = result.unarchivedCount == 0
+                                    status = BatchUnarchive.successMessage(result)
+                                }
+                                .onFailure {
+                                    statusError = true
+                                    status = it.message ?: NoteArchive.ARCHIVE_LOCKED
+                                }
+                        }
+                    }) { Text(BatchUnarchive.ACTION) }
+                }
+            }
             if (status != null) {
-                Text(status!!, modifier = Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error)
+                Text(
+                    status!!,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    color = if (statusError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             if (notes.isEmpty()) {
                 EmptyStateMotion(NoteArchive.EMPTY_TITLE, NoteArchive.EMPTY_BODY, Modifier.weight(1f))
@@ -150,24 +193,41 @@ fun ArchiveScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String) 
                         val archivedAt = note.archivedAt ?: note.updatedAt
                         GlassSurface(Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(16.dp)) {
-                                Text(
-                                    if (locked) NoteArchive.LOCKED_TITLE else container.repo.displayTitle(note),
-                                    style = MaterialTheme.typography.titleMedium,
-                                )
-                                Text(
-                                    if (locked) {
-                                        NoteArchive.LOCKED_HINT
-                                    } else {
-                                        (names[note.notebookUuid] ?: "未分类") + " · 归档于 " +
-                                            SimpleDateFormat("M月d日 HH:mm", Locale.CHINA).format(Date(archivedAt))
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Checkbox(
+                                        checked = note.uuid in selectedIds,
+                                        onCheckedChange = { checked ->
+                                            if (locked) {
+                                                statusError = true
+                                                status = BatchUnarchive.LOCKED_HINT
+                                            } else {
+                                                selectedIds = if (checked) selectedIds + note.uuid else selectedIds - note.uuid
+                                            }
+                                        },
+                                        enabled = !locked,
+                                    )
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            if (locked) NoteArchive.LOCKED_TITLE else container.repo.displayTitle(note),
+                                            style = MaterialTheme.typography.titleMedium,
+                                        )
+                                        Text(
+                                            if (locked) {
+                                                NoteArchive.LOCKED_HINT
+                                            } else {
+                                                (names[note.notebookUuid] ?: "未分类") + " · 归档于 " +
+                                                    SimpleDateFormat("M月d日 HH:mm", Locale.CHINA).format(Date(archivedAt))
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
                                 Row {
                                     TextButton(
                                         onClick = {
                                             if (locked) {
+                                                statusError = true
                                                 status = NoteArchive.LOCKED_HINT
                                             } else {
                                                 status = null
@@ -180,8 +240,14 @@ fun ArchiveScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String) 
                                         onClick = {
                                             scope.launch {
                                                 runCatching { container.repo.unarchive(note.uuid) }
-                                                    .onSuccess { status = null }
-                                                    .onFailure { status = it.message ?: NoteArchive.ARCHIVE_LOCKED }
+                                                    .onSuccess {
+                                                        selectedIds = selectedIds - note.uuid
+                                                        status = null
+                                                    }
+                                                    .onFailure {
+                                                        statusError = true
+                                                        status = it.message ?: NoteArchive.ARCHIVE_LOCKED
+                                                    }
                                             }
                                         },
                                         enabled = !locked,
