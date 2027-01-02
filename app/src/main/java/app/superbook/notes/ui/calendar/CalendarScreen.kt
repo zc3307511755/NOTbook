@@ -48,6 +48,7 @@ import app.superbook.notes.AppContainer
 import app.superbook.notes.data.db.NoteEntity
 import app.superbook.notes.data.prefs.AppSettings
 import app.superbook.notes.domain.CalendarDayExport
+import app.superbook.notes.domain.CalendarMonthExport
 import app.superbook.notes.domain.CalendarMonthJump
 import app.superbook.notes.domain.CalendarNoteStamp
 import app.superbook.notes.domain.CalendarNotes
@@ -88,6 +89,8 @@ fun CalendarScreen(
     var todoProgress by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var exportConfirm by remember { mutableStateOf(false) }
     var exportPreview by remember { mutableStateOf("") }
+    var monthExportConfirm by remember { mutableStateOf(false) }
+    var monthExportPreview by remember { mutableStateOf("") }
     var exportStatus by remember { mutableStateOf<String?>(null) }
     var exportStatusError by remember { mutableStateOf(true) }
     val scope = rememberCoroutineScope()
@@ -128,6 +131,41 @@ fun CalendarScreen(
             }.onFailure {
                 exportStatusError = true
                 exportStatus = it.message ?: "无法导出这一天"
+            }
+        }
+    }
+
+    val monthExportSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(CalendarMonthExport.MIME)) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                CalendarMonthExport.refuseIfAppLocked(
+                    container.settings.lockEnabled(),
+                    container.session.appUnlocked,
+                )?.let { error(it) }
+                val plan = container.repo.calendarMonthExportPlan(yearNow.value, monthNow.value, modeNow.value, zone)
+                if (plan.items.isEmpty()) {
+                    error(
+                        if (plan.skippedLocked > 0) {
+                            CalendarMonthExport.resultMessage(0, plan.skippedLocked)
+                        } else {
+                            CalendarMonthExport.EMPTY
+                        },
+                    )
+                }
+                val markdown = CalendarMonthExport.markdown(plan.items, plan.year, plan.month, plan.mode)
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(markdown.toByteArray(Charsets.UTF_8))
+                    } ?: error(CalendarMonthExport.WRITE_FAILED)
+                }
+                plan
+            }.onSuccess { plan ->
+                exportStatusError = false
+                exportStatus = CalendarMonthExport.resultMessage(plan.exported, plan.skippedLocked)
+            }.onFailure {
+                exportStatusError = true
+                exportStatus = it.message ?: "无法导出这个月"
             }
         }
     }
@@ -192,12 +230,49 @@ fun CalendarScreen(
                     selectedDay = 1
                 }) { Text("下月") }
             }
-            TextButton(onClick = {
-                jumpYear = year.toString()
-                jumpMonth = month
-                jumpError = null
-                jumpOpen = true
-            }) { Text(CalendarMonthJump.ACTION) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = {
+                    jumpYear = year.toString()
+                    jumpMonth = month
+                    jumpError = null
+                    jumpOpen = true
+                }) { Text(CalendarMonthJump.ACTION) }
+                TextButton(onClick = {
+                    scope.launch {
+                        CalendarMonthExport.refuseIfAppLocked(
+                            container.settings.lockEnabled(),
+                            container.session.appUnlocked,
+                        )?.let { message ->
+                            exportStatusError = true
+                            exportStatus = message
+                            return@launch
+                        }
+                        val plan = container.repo.calendarMonthExportPlan(year, month, mode, zone)
+                        if (plan.items.isEmpty()) {
+                            exportStatusError = true
+                            exportStatus = if (plan.skippedLocked > 0) {
+                                CalendarMonthExport.resultMessage(0, plan.skippedLocked)
+                            } else {
+                                CalendarMonthExport.EMPTY
+                            }
+                        } else {
+                            monthExportPreview = CalendarMonthExport.confirmBody(
+                                plan.exported,
+                                plan.year,
+                                plan.month,
+                                plan.mode,
+                                plan.skippedLocked,
+                            )
+                            monthExportConfirm = true
+                        }
+                    }
+                }) { Text(CalendarMonthExport.ACTION) }
+            }
+            Text(
+                CalendarMonthExport.notice(),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = mode == CalendarTimeMode.CREATED, onClick = { mode = CalendarTimeMode.CREATED }, label = { Text("创建时间") })
                 FilterChip(selected = mode == CalendarTimeMode.UPDATED, onClick = { mode = CalendarTimeMode.UPDATED }, label = { Text("更新时间") })
@@ -399,6 +474,20 @@ fun CalendarScreen(
                 }) { Text(CalendarDayExport.CONFIRM) }
             },
             dismissButton = { TextButton(onClick = { exportConfirm = false }) { Text("取消") } },
+        )
+    }
+    if (monthExportConfirm) {
+        AlertDialog(
+            onDismissRequest = { monthExportConfirm = false },
+            title = { Text(CalendarMonthExport.ACTION) },
+            text = { Text(monthExportPreview) },
+            confirmButton = {
+                TextButton(onClick = {
+                    monthExportConfirm = false
+                    monthExportSaver.launch(CalendarMonthExport.FILE_NAME)
+                }) { Text(CalendarMonthExport.CONFIRM) }
+            },
+            dismissButton = { TextButton(onClick = { monthExportConfirm = false }) { Text("取消") } },
         )
     }
 }

@@ -35,6 +35,10 @@ import app.superbook.notes.domain.ArchiveExportPlan
 import app.superbook.notes.domain.BatchRemoveRecentResult
 import app.superbook.notes.domain.CalendarDayExportItem
 import app.superbook.notes.domain.CalendarDayExportPlan
+import app.superbook.notes.domain.CalendarMonthExportItem
+import app.superbook.notes.domain.CalendarMonthExportPlan
+import app.superbook.notes.domain.SearchResultsExportItem
+import app.superbook.notes.domain.SearchResultsExportPlan
 import app.superbook.notes.domain.FavoriteExportItem
 import app.superbook.notes.domain.FavoriteExportPlan
 import app.superbook.notes.domain.UnfinishedTodoExportItem
@@ -1294,6 +1298,34 @@ class NotesRepository(
         changed()
     }
 
+    suspend fun pinTemplate(uuid: String, pinned: Boolean) {
+        val item = db.templates().get(uuid) ?: return
+        db.templates().upsert(
+            item.copy(pinnedAt = if (pinned) System.currentTimeMillis() else null),
+        )
+        changed()
+    }
+
+    suspend fun searchExportPlan(
+        query: String,
+        filters: SearchFilters = SearchFilters(),
+    ): SearchResultsExportPlan = withContext(Dispatchers.IO) {
+        val filteredOnly = query.isBlank() && filters.isActive()
+        val results = search(query, filters)
+        val items = results.map { note ->
+            SearchResultsExportItem(
+                title = displayTitle(note),
+                body = MarkdownCodec.exportDocument(decodeDocument(note)),
+            )
+        }
+        SearchResultsExportPlan(
+            items = items,
+            skippedLocked = 0,
+            query = query,
+            filteredOnly = filteredOnly,
+        )
+    }
+
     suspend fun calendarNotes(mode: CalendarTimeMode): List<Pair<NoteEntity, Boolean>> {
         val notes = db.notes().all().filter { it.deletedAt == null && it.archivedAt == null }
         return notes.map { it to isNoteVisible(it) }
@@ -1338,6 +1370,39 @@ class NotesRepository(
             year = year,
             month = month,
             day = day,
+            mode = mode,
+        )
+    }
+
+    suspend fun calendarMonthExportPlan(
+        year: Int,
+        month: Int,
+        mode: CalendarTimeMode,
+        zone: java.util.TimeZone = java.util.TimeZone.getDefault(),
+    ): CalendarMonthExportPlan = withContext(Dispatchers.IO) {
+        val live = db.notes().all().filter { it.deletedAt == null && it.archivedAt == null }
+        var skippedLocked = 0
+        val grouped = linkedMapOf<Int, MutableList<CalendarMonthExportItem>>()
+        live.sortedByDescending { if (mode == CalendarTimeMode.CREATED) it.createdAt else it.updatedAt }.forEach { note ->
+            val stamp = if (mode == CalendarTimeMode.CREATED) note.createdAt else note.updatedAt
+            val key = CalendarNotes.localDayKey(stamp, zone)
+            if (key.first != year || key.second != month) return@forEach
+            if (!isNoteVisible(note)) {
+                skippedLocked++
+                return@forEach
+            }
+            grouped.getOrPut(key.third) { mutableListOf() } += CalendarMonthExportItem(
+                day = key.third,
+                title = displayTitle(note),
+                body = MarkdownCodec.exportDocument(decodeDocument(note)),
+            )
+        }
+        val items = grouped.toSortedMap().values.flatten()
+        CalendarMonthExportPlan(
+            items = items,
+            skippedLocked = skippedLocked,
+            year = year,
+            month = month,
             mode = mode,
         )
     }

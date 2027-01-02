@@ -1,5 +1,7 @@
 package app.superbook.notes.ui.search
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,6 +17,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -26,8 +29,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -40,14 +45,17 @@ import app.superbook.notes.data.prefs.AppSettings
 import app.superbook.notes.domain.RecentSearchMath
 import app.superbook.notes.domain.SearchFilters
 import app.superbook.notes.domain.SearchHighlight
+import app.superbook.notes.domain.SearchResultsExport
 import app.superbook.notes.domain.model.AttachmentKind
 import app.superbook.notes.ui.components.EmptyStateMotion
 import app.superbook.notes.ui.components.SearchBarField
 import app.superbook.notes.ui.components.SecondaryScaffold
 import app.superbook.notes.ui.components.SkeletonNoteList
 import app.superbook.notes.ui.home.NoteCard
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(androidx.compose.animation.ExperimentalSharedTransitionApi::class)
 @Composable
@@ -62,11 +70,52 @@ fun SearchScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String, S
     var filters by remember { mutableStateOf(SearchFilters()) }
     var tags by remember { mutableStateOf<List<TagEntity>>(emptyList()) }
     var lockedNames by remember { mutableStateOf<List<String>>(emptyList()) }
+    var exportConfirm by remember { mutableStateOf(false) }
+    var exportPreview by remember { mutableStateOf("") }
+    var exportStatus by remember { mutableStateOf<String?>(null) }
+    var exportStatusError by remember { mutableStateOf(true) }
     val notebooks by container.repo.notebooks().collectAsState(initial = emptyList())
     val settings by container.settings.settings.collectAsState(initial = AppSettings())
     val names = notebooks.associate { it.uuid to it.name }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val sessionRev by container.session.revision.collectAsState()
+    val queryNow = rememberUpdatedState(query)
+    val filtersNow = rememberUpdatedState(filters)
+    val exportSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(SearchResultsExport.MIME)) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                SearchResultsExport.refuseIfAppLocked(
+                    container.settings.lockEnabled(),
+                    container.session.appUnlocked,
+                )?.let { error(it) }
+                val plan = container.repo.searchExportPlan(queryNow.value, filtersNow.value)
+                if (plan.items.isEmpty()) {
+                    error(
+                        if (plan.skippedLocked > 0) {
+                            SearchResultsExport.resultMessage(0, plan.skippedLocked, plan.filteredOnly)
+                        } else {
+                            SearchResultsExport.EMPTY
+                        },
+                    )
+                }
+                val markdown = SearchResultsExport.markdown(plan.items, plan.query, plan.filteredOnly)
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(markdown.toByteArray(Charsets.UTF_8))
+                    } ?: error(SearchResultsExport.WRITE_FAILED)
+                }
+                plan
+            }.onSuccess { plan ->
+                exportStatusError = false
+                exportStatus = SearchResultsExport.resultMessage(plan.exported, plan.skippedLocked, plan.filteredOnly)
+            }.onFailure {
+                exportStatusError = true
+                exportStatus = it.message ?: "无法导出搜索结果"
+            }
+        }
+    }
     LaunchedEffect(Unit) { tags = container.repo.visibleTags() }
     LaunchedEffect(sessionRev, notebooks) {
         lockedNames = container.repo.lockedNotebookNames()
@@ -108,6 +157,47 @@ fun SearchScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String, S
                 onValueChange = { query = it },
                 placeholder = "标题、正文或笔记本",
             )
+            TextButton(onClick = {
+                scope.launch {
+                    SearchResultsExport.refuseIfAppLocked(
+                        container.settings.lockEnabled(),
+                        container.session.appUnlocked,
+                    )?.let { message ->
+                        exportStatusError = true
+                        exportStatus = message
+                        return@launch
+                    }
+                    val plan = container.repo.searchExportPlan(query, filters)
+                    if (plan.items.isEmpty()) {
+                        exportStatusError = true
+                        exportStatus = if (plan.skippedLocked > 0) {
+                            SearchResultsExport.resultMessage(0, plan.skippedLocked, plan.filteredOnly)
+                        } else {
+                            SearchResultsExport.EMPTY
+                        }
+                    } else {
+                        exportPreview = SearchResultsExport.confirmBody(
+                            plan.exported,
+                            plan.query,
+                            plan.filteredOnly,
+                            plan.skippedLocked,
+                        )
+                        exportConfirm = true
+                    }
+                }
+            }) { Text(SearchResultsExport.ACTION) }
+            Text(
+                SearchResultsExport.notice(),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (exportStatus != null) {
+                Text(
+                    exportStatus!!,
+                    color = if (exportStatusError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 notebooks.filter { !it.encrypted || container.session.isNotebookUnlocked(it.uuid) }.forEach { nb ->
                     FilterChip(
@@ -238,6 +328,20 @@ fun SearchScreen(container: AppContainer, onBack: () -> Unit, onOpen: (String, S
                 }
             }
         }
+    }
+    if (exportConfirm) {
+        AlertDialog(
+            onDismissRequest = { exportConfirm = false },
+            title = { Text(SearchResultsExport.ACTION) },
+            text = { Text(exportPreview) },
+            confirmButton = {
+                TextButton(onClick = {
+                    exportConfirm = false
+                    exportSaver.launch(SearchResultsExport.FILE_NAME)
+                }) { Text(SearchResultsExport.CONFIRM) }
+            },
+            dismissButton = { TextButton(onClick = { exportConfirm = false }) { Text("取消") } },
+        )
     }
 }
 

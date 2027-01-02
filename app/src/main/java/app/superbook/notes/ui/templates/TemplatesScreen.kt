@@ -46,6 +46,7 @@ import app.superbook.notes.domain.TemplateImport
 import app.superbook.notes.domain.TemplateListSort
 import app.superbook.notes.domain.TemplateListSortItem
 import app.superbook.notes.domain.TemplateNameSearch
+import app.superbook.notes.domain.TemplatePin
 import app.superbook.notes.domain.model.NoteBlock
 import app.superbook.notes.domain.model.NoteDocument
 import app.superbook.notes.ui.components.EmptyStateMotion
@@ -71,6 +72,7 @@ fun TemplatesScreen(
     var copiedName by remember { mutableStateOf<String?>(null) }
     var copiedBody by remember { mutableStateOf("") }
     var copyError by remember { mutableStateOf<String?>(null) }
+    var pinError by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
     var exportConfirm by remember { mutableStateOf(false) }
     var exportPreview by remember { mutableStateOf("") }
@@ -87,6 +89,7 @@ fun TemplatesScreen(
                     name = item.name,
                     builtIn = item.builtIn,
                     savedIndex = index,
+                    pinned = item.pinnedAt != null,
                 )
             },
             sort,
@@ -242,6 +245,13 @@ fun TemplatesScreen(
                     modifier = Modifier.padding(bottom = 8.dp),
                 )
             }
+            if (pinError != null) {
+                Text(
+                    pinError!!,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+            }
             SearchBarField(
                 value = query,
                 onValueChange = { query = it },
@@ -291,12 +301,32 @@ fun TemplatesScreen(
                     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                         Text(item.name, style = MaterialTheme.typography.titleMedium)
                         Text(
-                            if (item.builtIn) "内置模板" else "自定义模板",
+                            buildString {
+                                append(if (item.builtIn) "内置模板" else "自定义模板")
+                                if (item.pinnedAt != null) {
+                                    append(" · ")
+                                    append(TemplatePin.PINNED)
+                                }
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Row(Modifier.horizontalScroll(rememberScrollState())) {
                             TextButton(onClick = { onUse(item.uuid) }) { Text("用此模板新建") }
+                            TextButton(onClick = {
+                                scope.launch {
+                                    TemplatePin.refuseIfAppLocked(
+                                        container.settings.lockEnabled(),
+                                        container.session.appUnlocked,
+                                    )?.let { message ->
+                                        pinError = message
+                                        return@launch
+                                    }
+                                    runCatching { container.repo.pinTemplate(item.uuid, item.pinnedAt == null) }
+                                        .onSuccess { pinError = null }
+                                        .onFailure { pinError = it.message ?: "无法更新模板置顶" }
+                                }
+                            }) { Text(TemplatePin.actionLabel(item.pinnedAt != null)) }
                             TextButton(onClick = {
                                 scope.launch {
                                     runCatching { container.repo.duplicateTemplate(item.uuid) }

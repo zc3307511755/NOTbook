@@ -297,7 +297,7 @@ class BackupService(
                 val local = repo.getTemplate(remote.uuid)
                 if (preserveExistingAuxiliary && local != null) return@forEach
                 if (!preferBackup && local != null && local.updatedAt > remote.updatedAt) return@forEach
-                repo.upsertTemplateEntity(remote.toEntity())
+                repo.upsertTemplateEntity(remote.toEntity().copy(pinnedAt = local?.pinnedAt))
             }
             payload.noteTags.forEach { remote ->
                 if (remote.noteUuid in skippedNotes) return@forEach
