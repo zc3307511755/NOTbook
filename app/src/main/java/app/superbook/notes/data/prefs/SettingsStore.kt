@@ -26,6 +26,7 @@ import app.superbook.notes.domain.TagNotesSort
 import app.superbook.notes.domain.TimelineSort
 import app.superbook.notes.domain.TrashSort
 import app.superbook.notes.domain.UnfinishedTodoSort
+import app.superbook.notes.domain.UpcomingReminderSort
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -88,6 +89,7 @@ data class AppSettings(
     val notebookListSort: String = NotebookListSort.DEFAULT,
     val countdownListSort: String = CountdownListSort.DEFAULT,
     val unfinishedTodoSort: String = UnfinishedTodoSort.DEFAULT,
+    val upcomingReminderSort: String = UpcomingReminderSort.DEFAULT,
 )
 
 class SettingsStore(private val context: Context) {
@@ -144,6 +146,7 @@ class SettingsStore(private val context: Context) {
         val notebookListSort = stringPreferencesKey("notebook_list_sort")
         val countdownListSort = stringPreferencesKey("countdown_list_sort")
         val unfinishedTodoSort = stringPreferencesKey("unfinished_todo_sort")
+        val upcomingReminderSort = stringPreferencesKey("upcoming_reminder_sort")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { p ->
@@ -198,6 +201,7 @@ class SettingsStore(private val context: Context) {
             notebookListSort = NotebookListSort.normalize(p[Keys.notebookListSort]),
             countdownListSort = CountdownListSort.normalize(p[Keys.countdownListSort]),
             unfinishedTodoSort = UnfinishedTodoSort.normalize(p[Keys.unfinishedTodoSort]),
+            upcomingReminderSort = UpcomingReminderSort.normalize(p[Keys.upcomingReminderSort]),
         )
     }
 
@@ -393,6 +397,10 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setUnfinishedTodoSort(value: String) = context.dataStore.edit {
         it[Keys.unfinishedTodoSort] = UnfinishedTodoSort.normalize(value)
+    }
+
+    suspend fun setUpcomingReminderSort(value: String) = context.dataStore.edit {
+        it[Keys.upcomingReminderSort] = UpcomingReminderSort.normalize(value)
     }
 
     suspend fun rememberRecentOpen(uuid: String, openedAt: Long = System.currentTimeMillis()) {
