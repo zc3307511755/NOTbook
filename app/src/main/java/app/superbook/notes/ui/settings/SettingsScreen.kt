@@ -74,6 +74,8 @@ import app.superbook.notes.domain.AllNotesMarkdownImport
 import app.superbook.notes.domain.ArchiveExport
 import app.superbook.notes.domain.CalendarWeekStart
 import app.superbook.notes.domain.CountdownExport
+import app.superbook.notes.domain.UnfinishedTodoExport
+import app.superbook.notes.domain.UpcomingReminderExport
 import app.superbook.notes.domain.CountdownExportItem
 import app.superbook.notes.domain.CountdownImport
 import app.superbook.notes.domain.FavoriteExport
@@ -170,6 +172,12 @@ fun SettingsScreen(
     var exportArchivedConfirm by remember { mutableStateOf(false) }
     var exportArchivedPreview by remember { mutableStateOf("") }
     var exportArchivedStatus by remember { mutableStateOf<String?>(null) }
+    var exportUnfinishedConfirm by remember { mutableStateOf(false) }
+    var exportUnfinishedPreview by remember { mutableStateOf("") }
+    var exportUnfinishedStatus by remember { mutableStateOf<String?>(null) }
+    var exportUpcomingConfirm by remember { mutableStateOf(false) }
+    var exportUpcomingPreview by remember { mutableStateOf("") }
+    var exportUpcomingStatus by remember { mutableStateOf<String?>(null) }
     var importTagStatus by remember { mutableStateOf<String?>(null) }
     var importTagError by remember { mutableStateOf<String?>(null) }
     val exportAllSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
@@ -332,6 +340,54 @@ fun SettingsScreen(
                 exportArchivedStatus = ArchiveExport.resultMessage(plan.exported, plan.skippedLocked)
             }.onFailure {
                 exportArchivedStatus = it.message ?: "无法导出已归档"
+            }
+        }
+    }
+    val exportUnfinishedSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(UnfinishedTodoExport.MIME)) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                UnfinishedTodoExport.refuseIfAppLocked(
+                    container.settings.lockEnabled(),
+                    container.session.appUnlocked,
+                )?.let { error(it) }
+                val plan = container.repo.unfinishedTodoExportPlan()
+                if (plan.items.isEmpty()) error(UnfinishedTodoExport.EMPTY)
+                val markdown = UnfinishedTodoExport.markdown(plan.items)
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(markdown.toByteArray(Charsets.UTF_8))
+                    } ?: error(UnfinishedTodoExport.WRITE_FAILED)
+                }
+                plan
+            }.onSuccess { plan ->
+                exportUnfinishedStatus = UnfinishedTodoExport.resultMessage(plan.exported, plan.skippedLocked)
+            }.onFailure {
+                exportUnfinishedStatus = it.message ?: "无法导出未完成待办"
+            }
+        }
+    }
+    val exportUpcomingSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(UpcomingReminderExport.MIME)) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                UpcomingReminderExport.refuseIfAppLocked(
+                    container.settings.lockEnabled(),
+                    container.session.appUnlocked,
+                )?.let { error(it) }
+                val plan = container.repo.upcomingReminderExportPlan()
+                if (plan.items.isEmpty()) error(UpcomingReminderExport.EMPTY)
+                val markdown = UpcomingReminderExport.markdown(plan.items)
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(markdown.toByteArray(Charsets.UTF_8))
+                    } ?: error(UpcomingReminderExport.WRITE_FAILED)
+                }
+                plan
+            }.onSuccess { plan ->
+                exportUpcomingStatus = UpcomingReminderExport.resultMessage(plan.exported)
+            }.onFailure {
+                exportUpcomingStatus = it.message ?: "无法导出即将到来的提醒"
             }
         }
     }
@@ -546,6 +602,8 @@ fun SettingsScreen(
                                         SettingsSearchTarget.IMPORT_TAGS -> settingsQuery = ""
                                         SettingsSearchTarget.EXPORT_FAVORITES -> settingsQuery = ""
                                         SettingsSearchTarget.EXPORT_ARCHIVED -> settingsQuery = ""
+                                        SettingsSearchTarget.EXPORT_UNFINISHED_TODOS -> settingsQuery = ""
+                                        SettingsSearchTarget.EXPORT_UPCOMING_REMINDERS -> settingsQuery = ""
                                         SettingsSearchTarget.CALENDAR_WEEK_START -> settingsQuery = ""
                                         SettingsSearchTarget.IMPORT_MARKDOWN_ZIP -> settingsQuery = ""
                                         SettingsSearchTarget.MIGRATE -> onMigrate()
@@ -896,6 +954,39 @@ fun SettingsScreen(
                 Column {
                     SettingsNavRow(app.superbook.notes.domain.UpcomingReminders.ENTRY, onUpcomingReminders)
                     SettingsRowDivider()
+                    SettingsNavRow(UpcomingReminderExport.ACTION) {
+                        scope.launch {
+                            UpcomingReminderExport.refuseIfAppLocked(
+                                container.settings.lockEnabled(),
+                                container.session.appUnlocked,
+                            )?.let { message ->
+                                exportUpcomingStatus = message
+                                return@launch
+                            }
+                            val plan = container.repo.upcomingReminderExportPlan()
+                            if (plan.items.isEmpty()) {
+                                exportUpcomingStatus = UpcomingReminderExport.EMPTY
+                            } else {
+                                exportUpcomingPreview = UpcomingReminderExport.confirmBody(plan.exported)
+                                exportUpcomingConfirm = true
+                            }
+                        }
+                    }
+                    Text(
+                        UpcomingReminderExport.notice(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                    if (exportUpcomingStatus != null) {
+                        Text(
+                            exportUpcomingStatus!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
+                    }
+                    SettingsRowDivider()
                     SettingSwitch("每日写作提醒", settings.dailyReminderEnabled) { enabled ->
                         scope.launch { applyDailyReminder(container, enabled, settings.dailyReminderHour, settings.dailyReminderMinute) }
                     }
@@ -1074,6 +1165,39 @@ fun SettingsScreen(
                     }
                     SettingsRowDivider()
                     SettingsNavRow(UnfinishedTodos.TITLE, onUnfinishedTodos)
+                    SettingsRowDivider()
+                    SettingsNavRow(UnfinishedTodoExport.ACTION) {
+                        scope.launch {
+                            UnfinishedTodoExport.refuseIfAppLocked(
+                                container.settings.lockEnabled(),
+                                container.session.appUnlocked,
+                            )?.let { message ->
+                                exportUnfinishedStatus = message
+                                return@launch
+                            }
+                            val plan = container.repo.unfinishedTodoExportPlan()
+                            if (plan.items.isEmpty()) {
+                                exportUnfinishedStatus = UnfinishedTodoExport.EMPTY
+                            } else {
+                                exportUnfinishedPreview = UnfinishedTodoExport.confirmBody(plan.exported, plan.skippedLocked)
+                                exportUnfinishedConfirm = true
+                            }
+                        }
+                    }
+                    Text(
+                        UnfinishedTodoExport.notice(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                    if (exportUnfinishedStatus != null) {
+                        Text(
+                            exportUnfinishedStatus!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
+                    }
                     SettingsRowDivider()
                     SettingsNavRow("标签", onTags)
                     SettingsRowDivider()
@@ -1618,6 +1742,34 @@ fun SettingsScreen(
                 }) { Text(ArchiveExport.CONFIRM) }
             },
             dismissButton = { TextButton(onClick = { exportArchivedConfirm = false }) { Text("取消") } },
+        )
+    }
+    if (exportUnfinishedConfirm) {
+        AlertDialog(
+            onDismissRequest = { exportUnfinishedConfirm = false },
+            title = { Text(UnfinishedTodoExport.ACTION) },
+            text = { Text(exportUnfinishedPreview) },
+            confirmButton = {
+                TextButton(onClick = {
+                    exportUnfinishedConfirm = false
+                    exportUnfinishedSaver.launch(UnfinishedTodoExport.FILE_NAME)
+                }) { Text(UnfinishedTodoExport.CONFIRM) }
+            },
+            dismissButton = { TextButton(onClick = { exportUnfinishedConfirm = false }) { Text("取消") } },
+        )
+    }
+    if (exportUpcomingConfirm) {
+        AlertDialog(
+            onDismissRequest = { exportUpcomingConfirm = false },
+            title = { Text(UpcomingReminderExport.ACTION) },
+            text = { Text(exportUpcomingPreview) },
+            confirmButton = {
+                TextButton(onClick = {
+                    exportUpcomingConfirm = false
+                    exportUpcomingSaver.launch(UpcomingReminderExport.FILE_NAME)
+                }) { Text(UpcomingReminderExport.CONFIRM) }
+            },
+            dismissButton = { TextButton(onClick = { exportUpcomingConfirm = false }) { Text("取消") } },
         )
     }
 }

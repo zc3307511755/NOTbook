@@ -1,5 +1,7 @@
 package app.superbook.notes.ui.calendar
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -33,16 +35,19 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.superbook.notes.AppContainer
 import app.superbook.notes.data.db.NoteEntity
 import app.superbook.notes.data.prefs.AppSettings
+import app.superbook.notes.domain.CalendarDayExport
 import app.superbook.notes.domain.CalendarMonthJump
 import app.superbook.notes.domain.CalendarNoteStamp
 import app.superbook.notes.domain.CalendarNotes
@@ -51,7 +56,9 @@ import app.superbook.notes.domain.CalendarWeekStart
 import app.superbook.notes.ui.components.EmptyStateMotion
 import app.superbook.notes.ui.components.SecondaryScaffold
 import app.superbook.notes.ui.home.NoteCard
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Calendar
 import java.util.TimeZone
 
@@ -79,7 +86,51 @@ fun CalendarScreen(
     var dayNotes by remember { mutableStateOf<List<NoteEntity>>(emptyList()) }
     var notebooks by remember { mutableStateOf(emptyMap<String, String>()) }
     var todoProgress by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var exportConfirm by remember { mutableStateOf(false) }
+    var exportPreview by remember { mutableStateOf("") }
+    var exportStatus by remember { mutableStateOf<String?>(null) }
+    var exportStatusError by remember { mutableStateOf(true) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val yearNow = rememberUpdatedState(year)
+    val monthNow = rememberUpdatedState(month)
+    val dayNow = rememberUpdatedState(selectedDay)
+    val modeNow = rememberUpdatedState(mode)
+
+    val exportSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(CalendarDayExport.MIME)) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                CalendarDayExport.refuseIfAppLocked(
+                    container.settings.lockEnabled(),
+                    container.session.appUnlocked,
+                )?.let { error(it) }
+                val plan = container.repo.calendarDayExportPlan(yearNow.value, monthNow.value, dayNow.value, modeNow.value, zone)
+                if (plan.items.isEmpty()) {
+                    error(
+                        if (plan.skippedLocked > 0) {
+                            CalendarDayExport.resultMessage(0, plan.skippedLocked)
+                        } else {
+                            CalendarDayExport.EMPTY
+                        },
+                    )
+                }
+                val markdown = CalendarDayExport.markdown(plan.items, plan.year, plan.month, plan.day, plan.mode)
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(markdown.toByteArray(Charsets.UTF_8))
+                    } ?: error(CalendarDayExport.WRITE_FAILED)
+                }
+                plan
+            }.onSuccess { plan ->
+                exportStatusError = false
+                exportStatus = CalendarDayExport.resultMessage(plan.exported, plan.skippedLocked)
+            }.onFailure {
+                exportStatusError = true
+                exportStatus = it.message ?: "无法导出这一天"
+            }
+        }
+    }
 
     suspend fun reload() {
         val pairs = container.repo.calendarNotes(mode)
@@ -202,7 +253,52 @@ fun CalendarScreen(
                 }
             }
             Spacer(Modifier.height(8.dp))
-            Text("${month}月${selectedDay}日", style = MaterialTheme.typography.titleSmall)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("${month}月${selectedDay}日", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                TextButton(onClick = {
+                    scope.launch {
+                        CalendarDayExport.refuseIfAppLocked(
+                            container.settings.lockEnabled(),
+                            container.session.appUnlocked,
+                        )?.let { message ->
+                            exportStatusError = true
+                            exportStatus = message
+                            return@launch
+                        }
+                        val plan = container.repo.calendarDayExportPlan(year, month, selectedDay, mode, zone)
+                        if (plan.items.isEmpty()) {
+                            exportStatusError = true
+                            exportStatus = if (plan.skippedLocked > 0) {
+                                CalendarDayExport.resultMessage(0, plan.skippedLocked)
+                            } else {
+                                CalendarDayExport.EMPTY
+                            }
+                        } else {
+                            exportPreview = CalendarDayExport.confirmBody(
+                                plan.exported,
+                                plan.year,
+                                plan.month,
+                                plan.day,
+                                plan.mode,
+                                plan.skippedLocked,
+                            )
+                            exportConfirm = true
+                        }
+                    }
+                }) { Text(CalendarDayExport.ACTION) }
+            }
+            Text(
+                CalendarDayExport.notice(),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (exportStatus != null) {
+                Text(
+                    exportStatus!!,
+                    color = if (exportStatusError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
             if (dayNotes.isEmpty()) {
                 EmptyStateMotion("这一天还没有笔记", "可以点右上角为这一天新建。", Modifier.weight(1f))
             } else {
@@ -289,6 +385,20 @@ fun CalendarScreen(
                     jumpError = null
                 }) { Text(CalendarMonthJump.CANCEL) }
             },
+        )
+    }
+    if (exportConfirm) {
+        AlertDialog(
+            onDismissRequest = { exportConfirm = false },
+            title = { Text(CalendarDayExport.ACTION) },
+            text = { Text(exportPreview) },
+            confirmButton = {
+                TextButton(onClick = {
+                    exportConfirm = false
+                    exportSaver.launch(CalendarDayExport.FILE_NAME)
+                }) { Text(CalendarDayExport.CONFIRM) }
+            },
+            dismissButton = { TextButton(onClick = { exportConfirm = false }) { Text("取消") } },
         )
     }
 }

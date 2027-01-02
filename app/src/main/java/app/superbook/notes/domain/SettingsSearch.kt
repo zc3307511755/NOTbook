@@ -26,6 +26,8 @@ enum class SettingsSearchTarget {
     IMPORT_TAGS,
     EXPORT_FAVORITES,
     EXPORT_ARCHIVED,
+    EXPORT_UNFINISHED_TODOS,
+    EXPORT_UPCOMING_REMINDERS,
     CALENDAR_WEEK_START,
 }
 
@@ -52,6 +54,7 @@ object SettingsSearch {
         SettingsSearchItem("favorites", "收藏", "查看收藏笔记。可多选后取消收藏所选。打开收藏笔记仍然可用。", listOf("收藏", "取消收藏", "取消收藏所选", "全选"), SettingsSearchTarget.EDITOR),
         SettingsSearchItem("export-favorites", "导出收藏", "把可见收藏笔记的标题和正文写成 Markdown。这不是加密备份。", listOf("导出收藏", "收藏", "导出", "Markdown"), SettingsSearchTarget.EXPORT_FAVORITES),
         SettingsSearchItem("unfinished-todos", "未完成待办", "查看还有未勾选待办的笔记，并可搜索标题、笔记本名称和未完成待办。锁定笔记本未解锁时不显示标题和待办。", listOf("待办", "未完成", "未完成待办", "勾选", "搜索未完成待办"), SettingsSearchTarget.UNFINISHED_TODOS),
+        SettingsSearchItem("export-unfinished-todos", "导出未完成待办", "把可见未完成待办的标题、笔记本名称和未完成待办文字写成 Markdown。这不是加密备份。", listOf("导出未完成待办", "未完成待办", "待办", "导出", "Markdown"), SettingsSearchTarget.EXPORT_UNFINISHED_TODOS),
         SettingsSearchItem("move-completed-todos", "已完成待办移到后面", "打开后，勾选待办并保存时会把这项待办移到未完成待办后面。默认关闭。", listOf("已完成待办移到后面", "已完成待办", "待办", "移到后面", "勾选"), SettingsSearchTarget.EDITOR),
         SettingsSearchItem("export-all-markdown", "导出全部笔记为 Markdown", "把未归档、未删除的笔记导出为 Markdown 压缩包。这不是加密备份。", listOf("导出", "Markdown", "全部笔记", "压缩包", "zip"), SettingsSearchTarget.EXPORT_ALL_MARKDOWN),
         SettingsSearchItem("export-countdown", "导出倒数日", "把本机倒数日的名称、日期、每年重复和置顶状态写成 Markdown。这不是加密备份。", listOf("导出倒数日", "倒数日", "导出", "Markdown"), SettingsSearchTarget.EXPORT_COUNTDOWN),
@@ -64,6 +67,7 @@ object SettingsSearch {
         SettingsSearchItem("import-markdown-zip", "导入 Markdown 压缩包", "从 Markdown 压缩包新建笔记，不会覆盖已有笔记。导入只留在本机。", listOf("导入", "Markdown", "压缩包", "zip", "笔记本"), SettingsSearchTarget.IMPORT_MARKDOWN_ZIP),
         SettingsSearchItem("reminders", "提醒", "每日写作提醒、通知、精确闹钟和稍后提醒。", listOf("提醒", "通知", "闹钟", "每日", "稍后", "推迟", "10分钟", "1小时"), SettingsSearchTarget.REMINDERS),
         SettingsSearchItem("upcoming-reminders", "即将到来的提醒", "查看本机即将到来的笔记提醒和倒数日提醒，并可搜索允许看到的标题和时间。可按提醒时间或标题排序。安排成功不等于保证送达。", listOf("即将到来", "提醒列表", "倒数日提醒", "笔记提醒", "即将到来的提醒", "搜索提醒", "提醒排序", "提醒时间", "标题"), SettingsSearchTarget.UPCOMING_REMINDERS),
+        SettingsSearchItem("export-upcoming-reminders", "导出即将到来的提醒", "把即将到来的提醒时间和当前允许看到的标题写成 Markdown。这不是加密备份。", listOf("导出即将到来的提醒", "即将到来的提醒", "提醒", "导出", "Markdown"), SettingsSearchTarget.EXPORT_UPCOMING_REMINDERS),
         SettingsSearchItem("backup", "备份", "本地加密备份与恢复。", listOf("备份", "恢复", "sbk", "自动备份"), SettingsSearchTarget.BACKUP),
         SettingsSearchItem("password", "密码", "应用密码锁。笔记本密码在对应笔记本里设置。", listOf("密码", "应用锁", "锁屏", "指纹", "面容"), SettingsSearchTarget.PASSWORD),
         SettingsSearchItem("account-password", "修改账号密码", "已登录时可修改账号密码。登录不会同步笔记。", listOf("密码", "账号", "修改密码"), SettingsSearchTarget.ACCOUNT),
