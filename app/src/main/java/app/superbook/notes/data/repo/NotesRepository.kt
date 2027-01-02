@@ -1536,6 +1536,19 @@ class NotesRepository(
 
     suspend fun upsertReminder(reminder: ReminderEntity) = db.reminders().upsert(reminder)
     suspend fun deleteReminder(uuid: String) = db.reminders().delete(uuid)
+    suspend fun importTemplates(items: List<app.superbook.notes.domain.TemplateImportItem>): Int {
+        items.forEach { item ->
+            val body = item.body.trim()
+            val document = if (body.isBlank()) {
+                NoteDocument(listOf(app.superbook.notes.domain.model.NoteBlock.Paragraph(text = item.name)))
+            } else {
+                app.superbook.notes.domain.MarkdownCodec.importAsNewDocument(body)
+            }
+            createTemplate(item.name, document)
+        }
+        return items.size
+    }
+
     suspend fun importCountdownDays(items: List<app.superbook.notes.domain.CountdownImportItem>): Int {
         val now = System.currentTimeMillis()
         items.forEachIndexed { index, item ->

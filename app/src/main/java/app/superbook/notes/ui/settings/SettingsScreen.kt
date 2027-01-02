@@ -76,6 +76,10 @@ import app.superbook.notes.domain.CountdownExport
 import app.superbook.notes.domain.CountdownExportItem
 import app.superbook.notes.domain.CountdownImport
 import app.superbook.notes.domain.MarkdownCodec
+import app.superbook.notes.domain.TemplateExport
+import app.superbook.notes.domain.TemplateExportItem
+import app.superbook.notes.domain.TemplateImport
+import app.superbook.notes.domain.model.NoteDocument
 import app.superbook.notes.export.MarkdownZipImporter
 import app.superbook.notes.domain.SettingsSearch
 import app.superbook.notes.domain.UnfinishedTodos
@@ -148,6 +152,11 @@ fun SettingsScreen(
     var exportCountdownStatus by remember { mutableStateOf<String?>(null) }
     var importCountdownStatus by remember { mutableStateOf<String?>(null) }
     var importCountdownError by remember { mutableStateOf<String?>(null) }
+    var exportTemplateConfirm by remember { mutableStateOf(false) }
+    var exportTemplatePreview by remember { mutableStateOf("") }
+    var exportTemplateStatus by remember { mutableStateOf<String?>(null) }
+    var importTemplateStatus by remember { mutableStateOf<String?>(null) }
+    var importTemplateError by remember { mutableStateOf<String?>(null) }
     val exportAllSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
@@ -220,6 +229,62 @@ fun SettingsScreen(
             }.onFailure {
                 importCountdownStatus = null
                 importCountdownError = it.message ?: CountdownImport.UNREADABLE
+            }
+        }
+    }
+    val exportTemplateSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(TemplateExport.MIME)) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                TemplateExport.refuseIfAppLocked(
+                    container.settings.lockEnabled(),
+                    container.session.appUnlocked,
+                )?.let { error(it) }
+                val items = container.repo.allTemplates().map { item ->
+                    TemplateExportItem(
+                        name = item.name,
+                        body = MarkdownCodec.exportDocument(NoteDocument.parse(item.bodyJson)),
+                        builtIn = item.builtIn,
+                    )
+                }
+                if (items.isEmpty()) error(TemplateExport.EMPTY)
+                val markdown = TemplateExport.markdown(items)
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(markdown.toByteArray(Charsets.UTF_8))
+                    } ?: error(TemplateExport.WRITE_FAILED)
+                }
+                items.size
+            }.onSuccess { count ->
+                exportTemplateStatus = "${TemplateExport.SUCCESS} 共 $count 个。"
+            }.onFailure {
+                exportTemplateStatus = it.message ?: "无法导出模板"
+            }
+        }
+    }
+    val importTemplatePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                TemplateImport.refuseIfAppLocked(
+                    container.settings.lockEnabled(),
+                    container.session.appUnlocked,
+                )?.let { error(it) }
+                val length = container.files.lengthOf(uri)
+                if (length > Limits.MAX_TEMPLATE_IMPORT_BYTES) error(TemplateImport.TOO_LARGE)
+                val text = withContext(Dispatchers.IO) {
+                    container.files.readUriCapped(uri, Limits.MAX_TEMPLATE_IMPORT_BYTES).toString(Charsets.UTF_8)
+                }
+                val parsed = TemplateImport.parse(text)
+                if (parsed.items.isEmpty()) error(TemplateImport.EMPTY)
+                val imported = container.repo.importTemplates(parsed.items)
+                TemplateImport.resultMessage(imported, parsed.skipped)
+            }.onSuccess { message ->
+                importTemplateError = null
+                importTemplateStatus = message
+            }.onFailure {
+                importTemplateStatus = null
+                importTemplateError = it.message ?: TemplateImport.UNREADABLE
             }
         }
     }
@@ -353,6 +418,8 @@ fun SettingsScreen(
                                         SettingsSearchTarget.EXPORT_ALL_MARKDOWN -> settingsQuery = ""
                                         SettingsSearchTarget.EXPORT_COUNTDOWN -> settingsQuery = ""
                                         SettingsSearchTarget.IMPORT_COUNTDOWN -> settingsQuery = ""
+                                        SettingsSearchTarget.EXPORT_TEMPLATES -> settingsQuery = ""
+                                        SettingsSearchTarget.IMPORT_TEMPLATES -> settingsQuery = ""
                                         SettingsSearchTarget.CALENDAR_WEEK_START -> settingsQuery = ""
                                         SettingsSearchTarget.IMPORT_MARKDOWN_ZIP -> settingsQuery = ""
                                         SettingsSearchTarget.MIGRATE -> onMigrate()
@@ -816,6 +883,75 @@ fun SettingsScreen(
                     SettingsRowDivider()
                     SettingsNavRow("笔记模板", onTemplates)
                     SettingsRowDivider()
+                    SettingsNavRow(TemplateExport.ACTION) {
+                        scope.launch {
+                            TemplateExport.refuseIfAppLocked(
+                                container.settings.lockEnabled(),
+                                container.session.appUnlocked,
+                            )?.let { message ->
+                                exportTemplateStatus = message
+                                return@launch
+                            }
+                            val count = container.repo.allTemplates().size
+                            if (count <= 0) {
+                                exportTemplateStatus = TemplateExport.EMPTY
+                            } else {
+                                exportTemplatePreview = TemplateExport.confirmBody(count)
+                                exportTemplateConfirm = true
+                            }
+                        }
+                    }
+                    Text(
+                        TemplateExport.notice(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                    if (exportTemplateStatus != null) {
+                        Text(
+                            exportTemplateStatus!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
+                    }
+                    SettingsRowDivider()
+                    SettingsNavRow(TemplateImport.ACTION) {
+                        scope.launch {
+                            TemplateImport.refuseIfAppLocked(
+                                container.settings.lockEnabled(),
+                                container.session.appUnlocked,
+                            )?.let { message ->
+                                importTemplateError = message
+                                importTemplateStatus = null
+                                return@launch
+                            }
+                            importTemplateError = null
+                            importTemplatePicker.launch(TemplateImport.PICKER_TYPES)
+                        }
+                    }
+                    Text(
+                        TemplateImport.NOTICE,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                    if (importTemplateStatus != null) {
+                        Text(
+                            importTemplateStatus!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
+                    }
+                    if (importTemplateError != null) {
+                        Text(
+                            importTemplateError!!,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
+                    }
+                    SettingsRowDivider()
                     SettingsNavRow("本地备份与恢复", onBackup)
                     SettingsRowDivider()
                     SettingsNavRow("导入 Markdown 为新笔记") { markdownPicker.launch("text/*") }
@@ -1161,6 +1297,20 @@ fun SettingsScreen(
                 }) { Text(CountdownExport.CONFIRM) }
             },
             dismissButton = { TextButton(onClick = { exportCountdownConfirm = false }) { Text("取消") } },
+        )
+    }
+    if (exportTemplateConfirm) {
+        AlertDialog(
+            onDismissRequest = { exportTemplateConfirm = false },
+            title = { Text(TemplateExport.ACTION) },
+            text = { Text(exportTemplatePreview) },
+            confirmButton = {
+                TextButton(onClick = {
+                    exportTemplateConfirm = false
+                    exportTemplateSaver.launch(TemplateExport.FILE_NAME)
+                }) { Text(TemplateExport.CONFIRM) }
+            },
+            dismissButton = { TextButton(onClick = { exportTemplateConfirm = false }) { Text("取消") } },
         )
     }
 }

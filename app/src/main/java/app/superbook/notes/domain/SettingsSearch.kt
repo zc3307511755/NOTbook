@@ -20,6 +20,8 @@ enum class SettingsSearchTarget {
     UPCOMING_REMINDERS,
     EXPORT_COUNTDOWN,
     IMPORT_COUNTDOWN,
+    EXPORT_TEMPLATES,
+    IMPORT_TEMPLATES,
     CALENDAR_WEEK_START,
 }
 
@@ -46,10 +48,12 @@ object SettingsSearch {
         SettingsSearchItem("export-all-markdown", "导出全部笔记为 Markdown", "把未归档、未删除的笔记导出为 Markdown 压缩包。这不是加密备份。", listOf("导出", "Markdown", "全部笔记", "压缩包", "zip"), SettingsSearchTarget.EXPORT_ALL_MARKDOWN),
         SettingsSearchItem("export-countdown", "导出倒数日", "把本机倒数日的名称、日期、每年重复和置顶状态写成 Markdown。这不是加密备份。", listOf("导出倒数日", "倒数日", "导出", "Markdown"), SettingsSearchTarget.EXPORT_COUNTDOWN),
         SettingsSearchItem("import-countdown", "导入倒数日", "从 Markdown 或文本文件新建倒数日，不会覆盖或删除已有倒数日。导入只留在本机。", listOf("导入倒数日", "倒数日", "导入", "Markdown", "文本"), SettingsSearchTarget.IMPORT_COUNTDOWN),
+        SettingsSearchItem("export-templates", "导出模板", "把本机模板的名称和正文写成 Markdown。这不是加密备份。", listOf("导出模板", "模板", "导出", "Markdown"), SettingsSearchTarget.EXPORT_TEMPLATES),
+        SettingsSearchItem("import-templates", "导入模板", "从 Markdown 或文本文件新建自定义模板，不会覆盖、重命名或删除已有模板。导入只留在本机。", listOf("导入模板", "模板", "导入", "Markdown", "文本"), SettingsSearchTarget.IMPORT_TEMPLATES),
         SettingsSearchItem("calendar-week-start", "一周从哪天开始", "日历可以从周一或周日开始。默认仍是周一。这项选择只留在这台手机。", listOf("一周从哪天开始", "一周", "周一", "周日", "日历", "星期"), SettingsSearchTarget.CALENDAR_WEEK_START),
         SettingsSearchItem("import-markdown-zip", "导入 Markdown 压缩包", "从 Markdown 压缩包新建笔记，不会覆盖已有笔记。导入只留在本机。", listOf("导入", "Markdown", "压缩包", "zip", "笔记本"), SettingsSearchTarget.IMPORT_MARKDOWN_ZIP),
         SettingsSearchItem("reminders", "提醒", "每日写作提醒、通知、精确闹钟和稍后提醒。", listOf("提醒", "通知", "闹钟", "每日", "稍后", "推迟", "10分钟", "1小时"), SettingsSearchTarget.REMINDERS),
-        SettingsSearchItem("upcoming-reminders", "即将到来的提醒", "查看本机即将到来的笔记提醒和倒数日提醒，并可搜索允许看到的标题和时间。安排成功不等于保证送达。", listOf("即将到来", "提醒列表", "倒数日提醒", "笔记提醒", "即将到来的提醒", "搜索提醒"), SettingsSearchTarget.UPCOMING_REMINDERS),
+        SettingsSearchItem("upcoming-reminders", "即将到来的提醒", "查看本机即将到来的笔记提醒和倒数日提醒，并可搜索允许看到的标题和时间。可按提醒时间或标题排序。安排成功不等于保证送达。", listOf("即将到来", "提醒列表", "倒数日提醒", "笔记提醒", "即将到来的提醒", "搜索提醒", "提醒排序", "提醒时间", "标题"), SettingsSearchTarget.UPCOMING_REMINDERS),
         SettingsSearchItem("backup", "备份", "本地加密备份与恢复。", listOf("备份", "恢复", "sbk", "自动备份"), SettingsSearchTarget.BACKUP),
         SettingsSearchItem("password", "密码", "应用密码锁。笔记本密码在对应笔记本里设置。", listOf("密码", "应用锁", "锁屏", "指纹", "面容"), SettingsSearchTarget.PASSWORD),
         SettingsSearchItem("account-password", "修改账号密码", "已登录时可修改账号密码。登录不会同步笔记。", listOf("密码", "账号", "修改密码"), SettingsSearchTarget.ACCOUNT),
