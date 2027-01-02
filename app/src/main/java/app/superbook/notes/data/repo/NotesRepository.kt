@@ -919,6 +919,72 @@ class NotesRepository(
         changed()
     }
 
+    suspend fun visibleTagExportItems(): List<app.superbook.notes.domain.TagExportItem> {
+        val counts = visibleTagNoteCounts()
+        return visibleTags().map { tag ->
+            app.superbook.notes.domain.TagExportItem(
+                name = tag.name,
+                color = tag.color,
+                visibleCount = counts[tag.uuid] ?: 0,
+            )
+        }
+    }
+
+    suspend fun importTags(items: List<app.superbook.notes.domain.TagImportItem>): app.superbook.notes.domain.TagImportResult {
+        var imported = 0
+        var skippedExisting = 0
+        items.forEach { item ->
+            if (!TagNames.isValid(item.name)) return@forEach
+            val key = TagNames.key(item.name)
+            if (db.tags().byKey(key) != null) {
+                skippedExisting += 1
+                return@forEach
+            }
+            val now = System.currentTimeMillis()
+            val tag = TagEntity(
+                uuid = UUID.randomUUID().toString(),
+                name = TagNames.normalize(item.name),
+                nameKey = key,
+                createdAt = now,
+                updatedAt = now,
+                color = app.superbook.notes.domain.TagColors.normalize(item.color)
+                    ?: app.superbook.notes.domain.TagImport.restoreColor(item.color),
+            )
+            db.tags().upsert(tag)
+            imported += 1
+        }
+        if (imported > 0) changed()
+        return app.superbook.notes.domain.TagImportResult(
+            imported = imported,
+            skippedUnreadable = 0,
+            skippedExisting = skippedExisting,
+        )
+    }
+
+    suspend fun duplicateTag(uuid: String): TagEntity {
+        val source = db.tags().get(uuid) ?: error(app.superbook.notes.domain.TagDuplicate.MISSING)
+        if (visibleTags().none { it.uuid == uuid }) {
+            error(app.superbook.notes.domain.TagDuplicate.HIDDEN)
+        }
+        val existingKeys = db.tags().all().map { it.nameKey }.toSet()
+        val name = app.superbook.notes.domain.TagDuplicate.uniqueCopyName(source.name, existingKeys)
+        val now = System.currentTimeMillis()
+        val copy = TagEntity(
+            uuid = UUID.randomUUID().toString(),
+            name = name,
+            nameKey = TagNames.key(name),
+            createdAt = now,
+            updatedAt = now,
+            color = app.superbook.notes.domain.TagColors.normalize(source.color),
+        )
+        db.tags().upsert(copy)
+        db.noteTags().noteIdsForTag(source.uuid).forEach { noteId ->
+            db.noteTags().upsert(NoteTagEntity(noteId, copy.uuid))
+        }
+        changed()
+        return copy
+    }
+
     suspend fun setNoteTags(noteUuid: String, tagUuids: Collection<String>) {
         requireOpenNote(noteUuid)
         db.noteTags().deleteForNote(noteUuid)

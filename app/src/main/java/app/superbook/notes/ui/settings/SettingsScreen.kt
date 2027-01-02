@@ -79,6 +79,8 @@ import app.superbook.notes.domain.MarkdownCodec
 import app.superbook.notes.domain.TemplateExport
 import app.superbook.notes.domain.TemplateExportItem
 import app.superbook.notes.domain.TemplateImport
+import app.superbook.notes.domain.TagExport
+import app.superbook.notes.domain.TagImport
 import app.superbook.notes.domain.model.NoteDocument
 import app.superbook.notes.export.MarkdownZipImporter
 import app.superbook.notes.domain.SettingsSearch
@@ -157,6 +159,11 @@ fun SettingsScreen(
     var exportTemplateStatus by remember { mutableStateOf<String?>(null) }
     var importTemplateStatus by remember { mutableStateOf<String?>(null) }
     var importTemplateError by remember { mutableStateOf<String?>(null) }
+    var exportTagConfirm by remember { mutableStateOf(false) }
+    var exportTagPreview by remember { mutableStateOf("") }
+    var exportTagStatus by remember { mutableStateOf<String?>(null) }
+    var importTagStatus by remember { mutableStateOf<String?>(null) }
+    var importTagError by remember { mutableStateOf<String?>(null) }
     val exportAllSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
@@ -285,6 +292,57 @@ fun SettingsScreen(
             }.onFailure {
                 importTemplateStatus = null
                 importTemplateError = it.message ?: TemplateImport.UNREADABLE
+            }
+        }
+    }
+    val exportTagSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(TagExport.MIME)) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                TagExport.refuseIfAppLocked(
+                    container.settings.lockEnabled(),
+                    container.session.appUnlocked,
+                )?.let { error(it) }
+                val items = container.repo.visibleTagExportItems()
+                if (items.isEmpty()) error(TagExport.EMPTY)
+                val markdown = TagExport.markdown(items)
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(markdown.toByteArray(Charsets.UTF_8))
+                    } ?: error(TagExport.WRITE_FAILED)
+                }
+                items.size
+            }.onSuccess { count ->
+                exportTagStatus = "${TagExport.SUCCESS} 共 $count 个。"
+            }.onFailure {
+                exportTagStatus = it.message ?: "无法导出标签"
+            }
+        }
+    }
+    val importTagPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                TagImport.refuseIfAppLocked(
+                    container.settings.lockEnabled(),
+                    container.session.appUnlocked,
+                )?.let { error(it) }
+                val length = container.files.lengthOf(uri)
+                if (length > Limits.MAX_TAG_IMPORT_BYTES) error(TagImport.TOO_LARGE)
+                val text = withContext(Dispatchers.IO) {
+                    container.files.readUriCapped(uri, Limits.MAX_TAG_IMPORT_BYTES).toString(Charsets.UTF_8)
+                }
+                val parsed = TagImport.parse(text)
+                if (parsed.items.isEmpty()) error(TagImport.EMPTY)
+                val result = container.repo.importTags(parsed.items)
+                if (result.imported <= 0) error(TagImport.EMPTY)
+                TagImport.resultMessage(result.imported, parsed.skipped, result.skippedExisting)
+            }.onSuccess { message ->
+                importTagError = null
+                importTagStatus = message
+            }.onFailure {
+                importTagStatus = null
+                importTagError = it.message ?: TagImport.UNREADABLE
             }
         }
     }
@@ -420,6 +478,8 @@ fun SettingsScreen(
                                         SettingsSearchTarget.IMPORT_COUNTDOWN -> settingsQuery = ""
                                         SettingsSearchTarget.EXPORT_TEMPLATES -> settingsQuery = ""
                                         SettingsSearchTarget.IMPORT_TEMPLATES -> settingsQuery = ""
+                                        SettingsSearchTarget.EXPORT_TAGS -> settingsQuery = ""
+                                        SettingsSearchTarget.IMPORT_TAGS -> settingsQuery = ""
                                         SettingsSearchTarget.CALENDAR_WEEK_START -> settingsQuery = ""
                                         SettingsSearchTarget.IMPORT_MARKDOWN_ZIP -> settingsQuery = ""
                                         SettingsSearchTarget.MIGRATE -> onMigrate()
@@ -881,6 +941,75 @@ fun SettingsScreen(
                     SettingsRowDivider()
                     SettingsNavRow("标签", onTags)
                     SettingsRowDivider()
+                    SettingsNavRow(TagExport.ACTION) {
+                        scope.launch {
+                            TagExport.refuseIfAppLocked(
+                                container.settings.lockEnabled(),
+                                container.session.appUnlocked,
+                            )?.let { message ->
+                                exportTagStatus = message
+                                return@launch
+                            }
+                            val count = container.repo.visibleTagExportItems().size
+                            if (count <= 0) {
+                                exportTagStatus = TagExport.EMPTY
+                            } else {
+                                exportTagPreview = TagExport.confirmBody(count)
+                                exportTagConfirm = true
+                            }
+                        }
+                    }
+                    Text(
+                        TagExport.notice(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                    if (exportTagStatus != null) {
+                        Text(
+                            exportTagStatus!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
+                    }
+                    SettingsRowDivider()
+                    SettingsNavRow(TagImport.ACTION) {
+                        scope.launch {
+                            TagImport.refuseIfAppLocked(
+                                container.settings.lockEnabled(),
+                                container.session.appUnlocked,
+                            )?.let { message ->
+                                importTagError = message
+                                importTagStatus = null
+                                return@launch
+                            }
+                            importTagError = null
+                            importTagPicker.launch(TagImport.PICKER_TYPES)
+                        }
+                    }
+                    Text(
+                        TagImport.NOTICE,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                    if (importTagStatus != null) {
+                        Text(
+                            importTagStatus!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
+                    }
+                    if (importTagError != null) {
+                        Text(
+                            importTagError!!,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
+                    }
+                    SettingsRowDivider()
                     SettingsNavRow("笔记模板", onTemplates)
                     SettingsRowDivider()
                     SettingsNavRow(TemplateExport.ACTION) {
@@ -1311,6 +1440,20 @@ fun SettingsScreen(
                 }) { Text(TemplateExport.CONFIRM) }
             },
             dismissButton = { TextButton(onClick = { exportTemplateConfirm = false }) { Text("取消") } },
+        )
+    }
+    if (exportTagConfirm) {
+        AlertDialog(
+            onDismissRequest = { exportTagConfirm = false },
+            title = { Text(TagExport.ACTION) },
+            text = { Text(exportTagPreview) },
+            confirmButton = {
+                TextButton(onClick = {
+                    exportTagConfirm = false
+                    exportTagSaver.launch(TagExport.FILE_NAME)
+                }) { Text(TagExport.CONFIRM) }
+            },
+            dismissButton = { TextButton(onClick = { exportTagConfirm = false }) { Text("取消") } },
         )
     }
 }
