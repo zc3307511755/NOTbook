@@ -27,6 +27,8 @@ import app.superbook.notes.domain.BatchArchiveResult
 import app.superbook.notes.domain.BatchFavorite
 import app.superbook.notes.domain.BatchFavoriteResult
 import app.superbook.notes.domain.BatchTagResult
+import app.superbook.notes.domain.BatchUnarchiveResult
+import app.superbook.notes.domain.UnusedTags
 import app.superbook.notes.domain.Limits
 import app.superbook.notes.domain.ArchiveSearch
 import app.superbook.notes.domain.NoteDuplicate
@@ -680,6 +682,19 @@ class NotesRepository(
         saveNote(noteUuid, document, note.notebookUuid, note.paperId)
     }
 
+    suspend fun clearHistory(noteUuid: String): Int = withContext(Dispatchers.IO) {
+        val note = requireHistoryNote(noteUuid)
+        val items = db.noteHistory().forNote(noteUuid)
+        if (items.isEmpty()) return@withContext 0
+        val titleBefore = note.title
+        val bodyBefore = note.bodyJson
+        db.noteHistory().deleteForNote(noteUuid)
+        val after = db.notes().get(noteUuid) ?: error("笔记不存在")
+        require(after.title == titleBefore && after.bodyJson == bodyBefore) { "清除历史版本时笔记内容被改动" }
+        changed()
+        items.size
+    }
+
     suspend fun allHistory(): List<NoteHistoryEntity> = db.noteHistory().all()
 
     suspend fun upsertHistoryEntity(item: NoteHistoryEntity) = db.noteHistory().upsert(item)
@@ -807,6 +822,29 @@ class NotesRepository(
         }
     }
 
+    suspend fun unarchiveSelected(ids: List<String>): BatchUnarchiveResult {
+        val unarchived = mutableListOf<String>()
+        var skippedLocked = 0
+        var missingNotebook = 0
+        ids.distinct().forEach { id ->
+            val note = db.notes().get(id) ?: return@forEach
+            if (note.deletedAt != null || note.archivedAt == null) return@forEach
+            if (isNoteLocked(note)) {
+                skippedLocked++
+                return@forEach
+            }
+            val notebookMissing = note.notebookUuid != null && db.notebooks().get(note.notebookUuid) == null
+            unarchive(id)
+            unarchived += id
+            if (notebookMissing) missingNotebook++
+        }
+        return BatchUnarchiveResult(
+            unarchivedIds = unarchived,
+            skippedLocked = skippedLocked,
+            missingNotebook = missingNotebook,
+        )
+    }
+
     suspend fun unarchive(uuid: String) {
         val note = db.notes().get(uuid) ?: error("笔记不存在")
         require(note.deletedAt == null) { "这条笔记在回收站里，请先恢复再操作" }
@@ -917,6 +955,23 @@ class NotesRepository(
         db.noteTags().deleteForTag(uuid)
         db.tags().delete(uuid)
         changed()
+    }
+
+    suspend fun unusedTagIds(): List<String> {
+        val used = db.noteTags().all().map { it.tagUuid }.toSet()
+        return UnusedTags.unusedIds(db.tags().all().map { it.uuid }, used)
+    }
+
+    suspend fun unusedTagCount(): Int = unusedTagIds().size
+
+    suspend fun deleteUnusedTags(): Int {
+        val unused = unusedTagIds()
+        unused.forEach { uuid ->
+            db.noteTags().deleteForTag(uuid)
+            db.tags().delete(uuid)
+        }
+        if (unused.isNotEmpty()) changed()
+        return unused.size
     }
 
     suspend fun visibleTagExportItems(): List<app.superbook.notes.domain.TagExportItem> {

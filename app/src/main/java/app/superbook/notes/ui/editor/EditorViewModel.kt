@@ -193,6 +193,22 @@ class EditorViewModel(
             .onFailure { _state.value = _state.value.copy(message = it.message ?: "无法恢复这个版本") }
     }
 
+    suspend fun clearHistoryVersions(): Int {
+        val current = _state.value
+        if (current.locked || current.missing) {
+            _state.value = current.copy(message = NoteHistory.LOCKED)
+            error(NoteHistory.LOCKED)
+        }
+        flush()
+        val cleared = container.repo.clearHistory(noteId)
+        if (cleared <= 0) {
+            _state.value = _state.value.copy(message = NoteHistory.CLEAR_EMPTY)
+        } else {
+            _state.value = _state.value.copy(message = NoteHistory.CLEARED)
+        }
+        return cleared
+    }
+
     fun showMessage(message: String) {
         _state.value = _state.value.copy(message = message)
     }
