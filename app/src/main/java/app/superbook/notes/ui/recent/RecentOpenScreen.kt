@@ -1,14 +1,21 @@
 package app.superbook.notes.ui.recent
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -21,13 +28,18 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import app.superbook.notes.AppContainer
 import app.superbook.notes.data.db.NoteEntity
 import app.superbook.notes.data.prefs.AppSettings
+import app.superbook.notes.domain.AccessibilityCopy
 import app.superbook.notes.domain.RecentOpenCandidate
 import app.superbook.notes.domain.RecentOpenMath
 import app.superbook.notes.domain.RecentOpenSearch
+import app.superbook.notes.domain.RecentOpenSort
 import app.superbook.notes.ui.components.EmptyStateMotion
 import app.superbook.notes.ui.components.SearchBarField
 import app.superbook.notes.ui.components.SecondaryScaffold
@@ -43,6 +55,7 @@ fun RecentOpenScreen(
     onUnfinishedTodos: () -> Unit = {},
 ) {
     val settings by container.settings.settings.collectAsState(initial = AppSettings())
+    val sort = RecentOpenSort.normalize(settings.recentOpenSort)
     val notebooks by container.repo.notebooks().collectAsState(initial = emptyList())
     val names = notebooks.associate { it.uuid to it.name }
     val sessionRev by container.session.revision.collectAsState()
@@ -83,7 +96,9 @@ fun RecentOpenScreen(
     val searchedVisible = searchedNotes.mapNotNull { note ->
         visible.firstOrNull { it.uuid == note.uuid && !it.locked }
     }
-    val listed = if (searching) searchedVisible else visible
+    val listed = remember(searching, searchedVisible, visible, sort) {
+        RecentOpenSort.arrange(if (searching) searchedVisible else visible, sort)
+    }
     val noSearchHits = searching && listed.isEmpty() && visible.isNotEmpty()
 
     SecondaryScaffold(
@@ -109,6 +124,31 @@ fun RecentOpenScreen(
                 if (searching) {
                     TextButton(onClick = { query = "" }, modifier = Modifier.padding(horizontal = 8.dp)) {
                         Text(RecentOpenSearch.CLEAR)
+                    }
+                }
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    listOf(RecentOpenSort.TIME, RecentOpenSort.TITLE).forEach { mode ->
+                        val selectedSort = sort == mode
+                        val label = RecentOpenSort.label(mode)
+                        FilterChip(
+                            selected = selectedSort,
+                            onClick = { scope.launch { container.settings.setRecentOpenSort(mode) } },
+                            label = {
+                                Text(if (selectedSort) "${AccessibilityCopy.selectedCue()} $label" else label)
+                            },
+                            leadingIcon = if (selectedSort) {
+                                { Icon(Icons.Filled.Check, contentDescription = null) }
+                            } else {
+                                null
+                            },
+                            modifier = Modifier.semantics {
+                                contentDescription = AccessibilityCopy.chipContentDescription("排序$label", selectedSort)
+                                stateDescription = if (selectedSort) "已选中" else "未选中"
+                            },
+                        )
                     }
                 }
             }

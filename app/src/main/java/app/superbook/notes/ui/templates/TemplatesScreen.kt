@@ -12,7 +12,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -26,14 +30,21 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import app.superbook.notes.AppContainer
+import app.superbook.notes.data.prefs.AppSettings
+import app.superbook.notes.domain.AccessibilityCopy
 import app.superbook.notes.domain.Limits
 import app.superbook.notes.domain.MarkdownCodec
 import app.superbook.notes.domain.TemplateDuplicate
 import app.superbook.notes.domain.TemplateExport
 import app.superbook.notes.domain.TemplateExportItem
 import app.superbook.notes.domain.TemplateImport
+import app.superbook.notes.domain.TemplateListSort
+import app.superbook.notes.domain.TemplateListSortItem
 import app.superbook.notes.domain.TemplateNameSearch
 import app.superbook.notes.domain.model.NoteBlock
 import app.superbook.notes.domain.model.NoteDocument
@@ -51,6 +62,8 @@ fun TemplatesScreen(
     onUse: (String) -> Unit,
 ) {
     val templates by container.repo.templates().collectAsState(initial = emptyList())
+    val settings by container.settings.settings.collectAsState(initial = AppSettings())
+    val sort = TemplateListSort.normalize(settings.templateListSort)
     var creating by remember { mutableStateOf(false) }
     var renameId by remember { mutableStateOf<String?>(null) }
     var name by remember { mutableStateOf("") }
@@ -65,7 +78,22 @@ fun TemplatesScreen(
     var importStatus by remember { mutableStateOf<String?>(null) }
     var importError by remember { mutableStateOf<String?>(null) }
     val searching = query.isNotBlank()
-    val visibleTemplates = TemplateNameSearch.filter(templates, query) { it.name }
+    val searchedTemplates = TemplateNameSearch.filter(templates, query) { it.name }
+    val visibleTemplates = remember(searchedTemplates, sort) {
+        val arranged = TemplateListSort.arrange(
+            searchedTemplates.mapIndexed { index, item ->
+                TemplateListSortItem(
+                    uuid = item.uuid,
+                    name = item.name,
+                    builtIn = item.builtIn,
+                    savedIndex = index,
+                )
+            },
+            sort,
+        )
+        val byId = searchedTemplates.associateBy { it.uuid }
+        arranged.mapNotNull { byId[it.uuid] }
+    }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val exportSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(TemplateExport.MIME)) { uri ->
@@ -222,6 +250,33 @@ fun TemplatesScreen(
             )
             if (searching) {
                 TextButton(onClick = { query = "" }) { Text(TemplateNameSearch.CLEAR) }
+            }
+            if (templates.isNotEmpty() || searching) {
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    listOf(TemplateListSort.SAVED, TemplateListSort.NAME).forEach { mode ->
+                        val selectedSort = sort == mode
+                        val label = TemplateListSort.label(mode)
+                        FilterChip(
+                            selected = selectedSort,
+                            onClick = { scope.launch { container.settings.setTemplateListSort(mode) } },
+                            label = {
+                                Text(if (selectedSort) "${AccessibilityCopy.selectedCue()} $label" else label)
+                            },
+                            leadingIcon = if (selectedSort) {
+                                { Icon(Icons.Filled.Check, contentDescription = null) }
+                            } else {
+                                null
+                            },
+                            modifier = Modifier.semantics {
+                                contentDescription = AccessibilityCopy.chipContentDescription("排序$label", selectedSort)
+                                stateDescription = if (selectedSort) "已选中" else "未选中"
+                            },
+                        )
+                    }
+                }
             }
             if (searching && visibleTemplates.isEmpty()) {
                 EmptyStateMotion(

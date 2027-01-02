@@ -860,6 +860,14 @@ class NotesRepository(
         }
     }
 
+    suspend fun visibleTagNoteCounts(): Map<String, Int> {
+        val visibleNoteIds = visibleActiveNotes().map { it.uuid }.toSet()
+        return db.noteTags().all()
+            .filter { it.noteUuid in visibleNoteIds }
+            .groupingBy { it.tagUuid }
+            .eachCount()
+    }
+
     suspend fun createTag(raw: String): TagEntity {
         require(TagNames.isValid(raw)) { "标签名称不能为空，且不超过 24 个字" }
         val name = TagNames.normalize(raw)
