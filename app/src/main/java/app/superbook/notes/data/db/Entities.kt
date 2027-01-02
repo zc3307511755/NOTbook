@@ -162,4 +162,5 @@ data class TemplateEntity(
     val sortOrder: Int,
     val createdAt: Long,
     val updatedAt: Long,
+    val pinnedAt: Long? = null,
 )

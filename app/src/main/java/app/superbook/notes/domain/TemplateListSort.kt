@@ -8,6 +8,7 @@ data class TemplateListSortItem(
     val name: String,
     val builtIn: Boolean,
     val savedIndex: Int,
+    val pinned: Boolean = false,
 )
 
 object TemplateListSort {
@@ -27,15 +28,14 @@ object TemplateListSort {
 
     fun arrange(items: List<TemplateListSortItem>, sort: String?): List<TemplateListSortItem> {
         val mode = normalize(sort)
-        return if (mode == NAME) {
-            items.sortedWith(nameComparator())
+        val withinGroup = if (mode == NAME) {
+            nameComparator()
         } else {
-            items.sortedWith(
-                compareByDescending<TemplateListSortItem> { it.builtIn }
-                    .thenBy { it.savedIndex }
-                    .thenBy { it.uuid },
-            )
+            compareByDescending<TemplateListSortItem> { it.builtIn }
+                .thenBy { it.savedIndex }
+                .thenBy { it.uuid }
         }
+        return items.sortedWith(compareByDescending<TemplateListSortItem> { it.pinned }.then(withinGroup))
     }
 
     private fun nameComparator(): Comparator<TemplateListSortItem> {

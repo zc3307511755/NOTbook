@@ -74,7 +74,7 @@ object SettingsSearch {
         SettingsSearchItem("trash", "回收站", "恢复或彻底删除笔记。也可在回收站里搜索标题和正文。", listOf("回收站", "删除", "搜索回收站"), SettingsSearchTarget.TRASH),
         SettingsSearchItem("migrate", "局域网迁移", "在同一网络里迁移加密备份。", listOf("迁移", "局域网", "二维码"), SettingsSearchTarget.MIGRATE),
         SettingsSearchItem("tags", "标签", "管理笔记标签，并可选择标签颜色。可按名称或笔记数量排序。可导出、导入、复制标签，也可删除未使用的标签。标签下的笔记可多选后从所选笔记移除标签，也可导出该标签笔记。", listOf("标签", "颜色", "标签颜色", "标签排序", "笔记数量", "导出标签", "导入标签", "复制标签", "删除未使用的标签", "未使用", "从所选笔记移除标签", "移除标签", "导出该标签笔记"), SettingsSearchTarget.TAGS),
-        SettingsSearchItem("templates", "笔记模板", "使用或编辑模板。可按默认顺序或名称排序。", listOf("模板", "模板排序", "默认顺序"), SettingsSearchTarget.TEMPLATES),
+        SettingsSearchItem("templates", "笔记模板", "使用或编辑模板。可按默认顺序或名称排序。可置顶模板，置顶的会排在未置顶的前面。", listOf("模板", "模板排序", "默认顺序", "置顶", "取消置顶"), SettingsSearchTarget.TEMPLATES),
         SettingsSearchItem("update", "软件更新", "检查并安装新版本。", listOf("更新", "版本"), SettingsSearchTarget.UPDATE),
         SettingsSearchItem("widgets", "倒数日小部件", "选择小部件显示的倒数日。不选时优先置顶，再选最近即将到来的日子。", listOf("小部件", "小组件", "倒数日", "桌面"), SettingsSearchTarget.WIDGETS),
         SettingsSearchItem("notes-widget", "笔记小部件", "选择小部件显示的一个笔记本。不选时先显示置顶笔记，再显示最近更新的笔记。", listOf("小部件", "小组件", "笔记", "笔记本", "桌面"), SettingsSearchTarget.WIDGETS),
