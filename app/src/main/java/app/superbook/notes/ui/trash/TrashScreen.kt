@@ -1,5 +1,6 @@
 package app.superbook.notes.ui.trash
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -9,9 +10,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -25,14 +31,21 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import app.superbook.notes.AppContainer
+import app.superbook.notes.data.prefs.AppSettings
+import app.superbook.notes.domain.AccessibilityCopy
 import app.superbook.notes.domain.Limits
 import app.superbook.notes.domain.TrashRestore
 import app.superbook.notes.domain.TrashSearch
+import app.superbook.notes.domain.TrashSort
+import app.superbook.notes.domain.TrashSortNote
 import app.superbook.notes.ui.components.EmptyStateMotion
 import app.superbook.notes.ui.components.GlassSurface
 import app.superbook.notes.ui.components.SearchBarField
@@ -43,6 +56,8 @@ import kotlinx.coroutines.launch
 fun TrashScreen(container: AppContainer, onBack: () -> Unit) {
     val notes by container.repo.trash().collectAsState(initial = emptyList())
     val notebooks by container.repo.trashNotebooks().collectAsState(initial = emptyList())
+    val settings by container.settings.settings.collectAsState(initial = AppSettings())
+    val sort = TrashSort.normalize(settings.trashSort)
     val scope = rememberCoroutineScope()
     var confirmId by remember { mutableStateOf<String?>(null) }
     var confirmNotebookId by remember { mutableStateOf<String?>(null) }
@@ -58,7 +73,21 @@ fun TrashScreen(container: AppContainer, onBack: () -> Unit) {
     val sessionRev by container.session.revision.collectAsState()
     val now = System.currentTimeMillis()
     val visibleNotebooks = if (query.isBlank()) notebooks else notebooks.filter { it.name.contains(query.trim(), ignoreCase = true) }
-    val visibleNotes = if (query.isBlank()) notes else searchedNotes
+    val sourceNotes = if (query.isBlank()) notes else searchedNotes
+    val visibleNotes = remember(sourceNotes, sort, sessionRev) {
+        val arranged = TrashSort.arrange(
+            sourceNotes.map { note ->
+                TrashSortNote(
+                    uuid = note.uuid,
+                    title = container.repo.displayTitle(note),
+                    deletedAt = note.deletedAt,
+                )
+            },
+            sort,
+        )
+        val byId = sourceNotes.associateBy { it.uuid }
+        arranged.mapNotNull { byId[it.uuid] }
+    }
     val selecting = selectedNotes.isNotEmpty() || selectedNotebooks.isNotEmpty()
     val searching = query.isNotBlank()
     val noSearchHits = searching && visibleNotes.isEmpty() && visibleNotebooks.isEmpty()
@@ -83,6 +112,33 @@ fun TrashScreen(container: AppContainer, onBack: () -> Unit) {
             if (searching) {
                 TextButton(onClick = { query = "" }, modifier = Modifier.padding(horizontal = 8.dp)) {
                     Text(TrashSearch.CLEAR)
+                }
+            }
+            if (notes.isNotEmpty() || notebooks.isNotEmpty() || searching) {
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    listOf(TrashSort.DELETED, TrashSort.TITLE).forEach { mode ->
+                        val selectedSort = sort == mode
+                        val label = TrashSort.label(mode)
+                        FilterChip(
+                            selected = selectedSort,
+                            onClick = { scope.launch { container.settings.setTrashSort(mode) } },
+                            label = {
+                                Text(if (selectedSort) "${AccessibilityCopy.selectedCue()} $label" else label)
+                            },
+                            leadingIcon = if (selectedSort) {
+                                { Icon(Icons.Filled.Check, contentDescription = null) }
+                            } else {
+                                null
+                            },
+                            modifier = Modifier.semantics {
+                                contentDescription = AccessibilityCopy.chipContentDescription("排序$label", selectedSort)
+                                stateDescription = if (selectedSort) "已选中" else "未选中"
+                            },
+                        )
+                    }
                 }
             }
             if (notes.isNotEmpty() || notebooks.isNotEmpty()) {

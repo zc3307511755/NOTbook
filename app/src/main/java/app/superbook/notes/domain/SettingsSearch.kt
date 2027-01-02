@@ -18,6 +18,7 @@ enum class SettingsSearchTarget {
     EXPORT_ALL_MARKDOWN,
     IMPORT_MARKDOWN_ZIP,
     UPCOMING_REMINDERS,
+    EXPORT_COUNTDOWN,
 }
 
 data class SettingsSearchItem(
@@ -41,6 +42,7 @@ object SettingsSearch {
         SettingsSearchItem("unfinished-todos", "未完成待办", "查看还有未勾选待办的笔记，并可搜索标题、笔记本名称和未完成待办。锁定笔记本未解锁时不显示标题和待办。", listOf("待办", "未完成", "未完成待办", "勾选", "搜索未完成待办"), SettingsSearchTarget.UNFINISHED_TODOS),
         SettingsSearchItem("move-completed-todos", "已完成待办移到后面", "打开后，勾选待办并保存时会把这项待办移到未完成待办后面。默认关闭。", listOf("已完成待办移到后面", "已完成待办", "待办", "移到后面", "勾选"), SettingsSearchTarget.EDITOR),
         SettingsSearchItem("export-all-markdown", "导出全部笔记为 Markdown", "把未归档、未删除的笔记导出为 Markdown 压缩包。这不是加密备份。", listOf("导出", "Markdown", "全部笔记", "压缩包", "zip"), SettingsSearchTarget.EXPORT_ALL_MARKDOWN),
+        SettingsSearchItem("export-countdown", "导出倒数日", "把本机倒数日的名称、日期、每年重复和置顶状态写成 Markdown。这不是加密备份。", listOf("导出倒数日", "倒数日", "导出", "Markdown"), SettingsSearchTarget.EXPORT_COUNTDOWN),
         SettingsSearchItem("import-markdown-zip", "导入 Markdown 压缩包", "从 Markdown 压缩包新建笔记，不会覆盖已有笔记。导入只留在本机。", listOf("导入", "Markdown", "压缩包", "zip", "笔记本"), SettingsSearchTarget.IMPORT_MARKDOWN_ZIP),
         SettingsSearchItem("reminders", "提醒", "每日写作提醒、通知、精确闹钟和稍后提醒。", listOf("提醒", "通知", "闹钟", "每日", "稍后", "推迟", "10分钟", "1小时"), SettingsSearchTarget.REMINDERS),
         SettingsSearchItem("upcoming-reminders", "即将到来的提醒", "查看本机即将到来的笔记提醒和倒数日提醒，并可搜索允许看到的标题和时间。安排成功不等于保证送达。", listOf("即将到来", "提醒列表", "倒数日提醒", "笔记提醒", "即将到来的提醒", "搜索提醒"), SettingsSearchTarget.UPCOMING_REMINDERS),

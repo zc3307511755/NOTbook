@@ -39,13 +39,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import app.superbook.notes.AppContainer
 import app.superbook.notes.data.db.CountdownEntity
 import app.superbook.notes.domain.CountdownDuplicate
+import app.superbook.notes.domain.CountdownExport
+import app.superbook.notes.domain.CountdownExportItem
 import app.superbook.notes.domain.CountdownMath
 import app.superbook.notes.domain.CountdownNameSearch
 import app.superbook.notes.domain.LocalDates
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import app.superbook.notes.ui.components.EmptyStateMotion
 import app.superbook.notes.ui.components.GlassSurface
 import app.superbook.notes.ui.components.SearchBarField
@@ -71,10 +76,45 @@ fun CountdownScreen(container: AppContainer, focusId: String? = null, createSign
     var copiedMessage by remember { mutableStateOf<String?>(null) }
     var copyError by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
+    var exportConfirm by remember { mutableStateOf(false) }
+    var exportPreview by remember { mutableStateOf("") }
+    var exportStatus by remember { mutableStateOf<String?>(null) }
     val searching = query.isNotBlank()
     val visibleItems = CountdownNameSearch.filter(items, query) { it.title }
     val noSearchHits = searching && visibleItems.isEmpty() && items.isNotEmpty()
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val exportSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(CountdownExport.MIME)) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            runCatching {
+                CountdownExport.refuseIfAppLocked(
+                    container.settings.lockEnabled(),
+                    container.session.appUnlocked,
+                )?.let { error(it) }
+                val exportItems = container.repo.allCountdowns().map { item ->
+                    CountdownExportItem(
+                        title = item.title,
+                        eventAt = item.eventAt,
+                        repeatYearly = item.repeatYearly,
+                        pinned = item.pinned,
+                    )
+                }
+                if (exportItems.isEmpty()) error(CountdownExport.EMPTY)
+                val markdown = CountdownExport.markdown(exportItems)
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(markdown.toByteArray(Charsets.UTF_8))
+                    } ?: error(CountdownExport.WRITE_FAILED)
+                }
+                exportItems.size
+            }.onSuccess { count ->
+                exportStatus = "${CountdownExport.SUCCESS} 共 $count 个。"
+            }.onFailure {
+                exportStatus = it.message ?: "无法导出倒数日"
+            }
+        }
+    }
     LaunchedEffect(items) {
         reminderIds = container.repo.enabledReminders()
             .mapNotNull { reminder ->
@@ -94,6 +134,41 @@ fun CountdownScreen(container: AppContainer, focusId: String? = null, createSign
             Text(
                 copyError!!,
                 color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
+            )
+        }
+        TextButton(
+            onClick = {
+                scope.launch {
+                    CountdownExport.refuseIfAppLocked(
+                        container.settings.lockEnabled(),
+                        container.session.appUnlocked,
+                    )?.let { message ->
+                        exportStatus = message
+                        return@launch
+                    }
+                    val count = container.repo.allCountdowns().size
+                    if (count <= 0) {
+                        exportStatus = CountdownExport.EMPTY
+                    } else {
+                        exportPreview = CountdownExport.confirmBody(count)
+                        exportConfirm = true
+                    }
+                }
+            },
+            modifier = Modifier.padding(horizontal = 8.dp),
+        ) { Text(CountdownExport.ACTION) }
+        Text(
+            CountdownExport.notice(),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp),
+        )
+        if (exportStatus != null) {
+            Text(
+                exportStatus!!,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
             )
         }
@@ -206,6 +281,20 @@ fun CountdownScreen(container: AppContainer, focusId: String? = null, createSign
             confirmButton = {
                 TextButton(onClick = { copiedTitle = null; copiedMessage = null }) { Text("完成") }
             },
+        )
+    }
+    if (exportConfirm) {
+        AlertDialog(
+            onDismissRequest = { exportConfirm = false },
+            title = { Text(CountdownExport.ACTION) },
+            text = { Text(exportPreview) },
+            confirmButton = {
+                TextButton(onClick = {
+                    exportConfirm = false
+                    exportSaver.launch(CountdownExport.FILE_NAME)
+                }) { Text(CountdownExport.CONFIRM) }
+            },
+            dismissButton = { TextButton(onClick = { exportConfirm = false }) { Text("取消") } },
         )
     }
 }
